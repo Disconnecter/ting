@@ -23,6 +23,18 @@ public struct ScheduleCalendarInfo: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Explicit RSVP from the current user. Missing or other responses leave no badge.
+public enum ScheduleRSVP: Equatable, Sendable {
+    case accepted, tentative
+
+    public var title: String {
+        switch self {
+        case .accepted: "Accepted"
+        case .tentative: "Tentative"
+        }
+    }
+}
+
 /// A privacy-minimized value copy of an EventKit event. Notes never cross the service boundary;
 /// only a recognized meeting link detected from EventKit fields may be retained in memory.
 public struct ScheduleEvent: Identifiable, Equatable, Sendable {
@@ -33,6 +45,7 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var title: String
     public var location: String?
     public var meeting: ScheduleMeetingLink?
+    public var rsvp: ScheduleRSVP?
     public var start: Date
     public var end: Date
     public var isAllDay: Bool
@@ -41,7 +54,7 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
 
     public init(id: String, calendarID: String, calendarTitle: String, calendarColorHex: String = "888888",
                 title: String, location: String? = nil, meeting: ScheduleMeetingLink? = nil,
-                start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true) {
+                start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true, rsvp: ScheduleRSVP? = nil) {
         self.id = id
         self.calendarID = calendarID
         self.calendarTitle = calendarTitle
@@ -49,6 +62,7 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
         self.title = title
         self.location = location
         self.meeting = meeting
+        self.rsvp = rsvp
         self.start = start
         self.end = end
         self.isAllDay = isAllDay

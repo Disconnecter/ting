@@ -12,12 +12,12 @@ struct LeaderScheduleFooter: View {
             if let current = glance.current {
                 let title = hideTitles ? "In an event" : current.title
                 let end = current.end.formatted(date: .omitted, time: .shortened)
-                row("Now", detail: "\(title) · until \(end)", isJoinTarget: glance.join?.isEarly == false)
+                row("Now", event: current, detail: "\(title) · until \(end)", isJoinTarget: glance.join?.isEarly == false)
             }
             if let next = glance.next {
                 let title = hideTitles ? "Event" : next.title
                 let start = next.start.formatted(date: .omitted, time: .shortened)
-                row("Next", detail: "\(title) · \(start)", isJoinTarget: glance.join?.isEarly == true)
+                row("Next", event: next, detail: "\(title) · \(start)", isJoinTarget: glance.join?.isEarly == true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -25,22 +25,29 @@ struct LeaderScheduleFooter: View {
         .accessibilityLabel("My Schedule")
     }
 
-    private func row(_ label: String, detail: String, isJoinTarget: Bool) -> some View {
+    private func row(_ label: String, event: ScheduleEvent, detail: String, isJoinTarget: Bool) -> some View {
         GridRow {
             Text(label).foregroundStyle(Color.tingMuted)
-            Text(detail).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 5) {
+                Circle().fill(ScheduleFormat.color(event.calendarColorHex))
+                    .frame(width: 7, height: 7)
+                    .help(hideTitles ? "" : event.calendarTitle)
+                    .accessibilityLabel(event.calendarTitle)
+                    .accessibilityHidden(hideTitles)
+                Text(detail).lineLimit(1).truncationMode(.middle)
+                if let response = event.rsvp { ScheduleRSVPBadge(response: response, compact: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if isJoinTarget {
                 let early = glance.join?.isEarly == true
-                let title = (early ? glance.next : glance.current)?.title
+                let joinLabel = hideTitles ? (early ? "Join next meeting" : "Join current meeting") : "Join \(event.title)"
                 Button(early ? "⌘↵ Join early" : "⌘↵ Join", action: onJoin)
                     .buttonStyle(QuietButtonStyle(palette: TingPickerStyle.palette))
-                    .accessibilityLabel(hideTitles ? (early ? "Join next meeting" : "Join current meeting") : "Join \(title ?? "meeting")")
+                    .accessibilityLabel(joinLabel)
                     .accessibilityHint("Command Return")
-                    .help(hideTitles ? (early ? "Join next meeting" : "Join current meeting") : "Join \(title ?? "meeting")")
+                    .help(joinLabel)
             }
         }
         .font(.system(size: 11))
     }
-
 }

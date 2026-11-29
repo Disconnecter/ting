@@ -129,13 +129,16 @@ With **Show Now and Next in Selecta** enabled, **Next** appears 15 minutes befor
 an event starts. **Now** shows it for the first 15 minutes, or until it ends if
 shorter. When neither row applies, the footer is hidden. Press the leader then
 **⌘↵** to join a displayed meeting with a recognized link, preferring **Now** over
-**Next**. The footer uses authorized, selected calendars, omits all-day events,
-and never opens a link automatically. Plain Return still opens the selected binding.
+**Next**. A dot matches the event’s calendar color. A checkmark means you accepted;
+a question mark means you tentatively accepted. If the calendar provider does not
+report your response, Ting shows no badge. The footer omits all-day events and
+never opens a link automatically. Plain Return still opens the selected binding.
 
 For development, launch a debug build with `TING_MOCK_CALENDAR=1` and a temporary
 `TING_CONFIG`. Choose **All** calendars and enable **Show Now and Next in Selecta**.
-The mock puts overlapping sample events in **Preview Calendar**. It never reads
-EventKit or opens a real link. Release builds ignore this environment variable.
+The mock shows overlapping events in **Preview Work** and **Preview Personal**,
+with sample RSVPs. It never reads EventKit or opens a real link. Release builds
+ignore this environment variable.
 
 Persistent clipboard history is a local binary archive in `~/Library/Application Support/Ting/Clipbawd/history.plist`,
 without additional encryption and excluded from backups. With `TING_CONFIG=/tmp/demo.json`, its isolated directory

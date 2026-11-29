@@ -67,13 +67,22 @@ actor EventKitScheduleService: ScheduleServing {
         let occurrence = Int(event.startDate.timeIntervalSinceReferenceDate)
         let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
         let meeting = ScheduleMeetingDetector.find(eventURL: event.url, location: location, notes: event.notes)
+        let rsvp = response(for: event.attendees?.first(where: \.isCurrentUser)?.participantStatus)
         return ScheduleEvent(
             id: "\(baseID)-\(occurrence)", calendarID: calendar?.calendarIdentifier ?? "",
             calendarTitle: calendar?.title ?? "Calendar",
             calendarColorHex: calendar.map { colorHex($0.cgColor) } ?? "888888",
             title: event.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Untitled event",
             location: location?.nilIfEmpty, meeting: meeting, start: event.startDate, end: event.endDate,
-            isAllDay: event.isAllDay, isBusy: event.availability != .free)
+            isAllDay: event.isAllDay, isBusy: event.availability != .free, rsvp: rsvp)
+    }
+
+    static func response(for status: EKParticipantStatus?) -> ScheduleRSVP? {
+        switch status {
+        case .accepted: .accepted
+        case .tentative: .tentative
+        default: nil
+        }
     }
 
     private static func colorHex(_ cgColor: CGColor) -> String {

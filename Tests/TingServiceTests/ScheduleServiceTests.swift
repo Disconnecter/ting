@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import Foundation
 import SwiftUI
 import XCTest
@@ -161,6 +162,14 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(requests, 0)
     }
 
+    func testOnlyExplicitAcceptedAndTentativeResponsesGetBadges() {
+        XCTAssertEqual(EventKitScheduleService.response(for: .accepted), .accepted)
+        XCTAssertEqual(EventKitScheduleService.response(for: .tentative), .tentative)
+        XCTAssertNil(EventKitScheduleService.response(for: .pending))
+        XCTAssertNil(EventKitScheduleService.response(for: .declined))
+        XCTAssertNil(EventKitScheduleService.response(for: nil))
+    }
+
     #if DEBUG
     func testMockCalendarShowsOverlappingEventsWithoutCalendarAccess() async throws {
         XCTAssertNil(SchedulePreview.service(environment: [:]))
@@ -168,17 +177,24 @@ final class ScheduleServiceTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 43_200)
         let service = MockScheduleService(startedAt: now)
         let data = try await service.load(from: now.addingTimeInterval(-600), to: now.addingTimeInterval(3_600),
-                                          calendarIDs: [MockScheduleService.calendar.id])
+                                          calendarIDs: nil)
         XCTAssertEqual(data.access, .fullAccess)
         XCTAssertEqual(data.events.map(\.title), ["Design review", "Workshop", "Team sync", "Writing block"])
         let glance = ScheduleGlance(events: data.events, now: now)
         XCTAssertEqual(glance.current?.title, "Design review")
         XCTAssertEqual(glance.next?.title, "Team sync")
+        XCTAssertEqual(glance.current?.rsvp, .accepted)
+        XCTAssertEqual(glance.next?.rsvp, .tentative)
+        XCTAssertEqual(glance.current?.calendarColorHex, MockScheduleService.work.colorHex)
+        XCTAssertEqual(glance.next?.calendarColorHex, MockScheduleService.personal.colorHex)
         let link = try XCTUnwrap(glance.join?.meeting.url)
         XCTAssertEqual(link.host, "example.invalid")
         XCTAssertTrue(SchedulePreview.simulateJoin(link))
         let noEvents = try await service.load(from: now, to: now.addingTimeInterval(3_600), calendarIDs: [])
         XCTAssertTrue(noEvents.events.isEmpty)
+        let selected = try await service.load(from: now, to: now.addingTimeInterval(3_600),
+                                              calendarIDs: [MockScheduleService.personal.id])
+        XCTAssertEqual(selected.events.map(\.title), ["Workshop", "Team sync"])
     }
     #endif
 
