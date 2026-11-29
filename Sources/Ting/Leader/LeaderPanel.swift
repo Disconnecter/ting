@@ -88,6 +88,7 @@ final class LeaderController: NSObject {
     private var showDelay = Config().showDelay
     private var panel: LeaderPanel?
     private var reveal: DispatchWorkItem?
+    private var scheduleBoundary: Task<Void, Never>?
     private let presentsWindow: Bool
 
     /// Tests exercise the controller without showing a window or taking keyboard focus.
@@ -252,7 +253,13 @@ final class LeaderController: NSObject {
             session.path = path
             session.items = machine.currentItems
             session.selection = session.items.firstIndex(where: { $0.key == returningKey }) ?? 0
-            if path.isEmpty { session.scheduleGlance = readScheduleGlance?() }
+            if path.isEmpty {
+                updateScheduleGlance(resize: false)
+            } else {
+                scheduleBoundary?.cancel()
+                scheduleBoundary = nil
+                session.scheduleGlance = nil
+            }
             resizePanel()
         case .run(let item):
             onRun?(item)
@@ -272,13 +279,24 @@ final class LeaderController: NSObject {
 
     // MARK: Panel
 
-    func updateScheduleGlance() {
+    func updateScheduleGlance(resize: Bool = true) {
         guard machine.isOpen, session.path.isEmpty else { return }
+        let previous = session.scheduleGlance
         let glance = readScheduleGlance?()
-        let resize = (glance == nil) != (session.scheduleGlance == nil) ||
-            (glance?.join == nil) != (session.scheduleGlance?.join == nil)
-        if session.scheduleGlance != glance { session.scheduleGlance = glance }
-        if resize { resizePanel() }
+        if previous != glance { session.scheduleGlance = glance }
+        scheduleBoundary?.cancel()
+        scheduleBoundary = nil
+        if presentsWindow, let boundary = glance?.nextChange {
+            let wait = max(0.05, boundary.timeIntervalSinceNow)
+            scheduleBoundary = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                self?.scheduleBoundary = nil
+                self?.updateScheduleGlance()
+            }
+        }
+        let rowsChanged = (glance?.current == nil) != (previous?.current == nil) ||
+            (glance?.next == nil) != (previous?.next == nil) || glance?.join?.isEarly != previous?.join?.isEarly
+        if resize && rowsChanged { resizePanel() }
     }
 
     private func joinMeeting() {
@@ -292,7 +310,7 @@ final class LeaderController: NSObject {
         if session.path != machine.path { session.path = machine.path }
         if session.items != machine.currentItems { session.items = machine.currentItems }
         session.selection = 0
-        session.scheduleGlance = readScheduleGlance?()
+        updateScheduleGlance(resize: false)
         refreshScheduleGlance?()
         guard presentsWindow else { return }
         let panel = self.panel ?? makePanel()
@@ -328,6 +346,8 @@ final class LeaderController: NSObject {
     private func hide() {
         reveal?.cancel()
         reveal = nil
+        scheduleBoundary?.cancel()
+        scheduleBoundary = nil
         session.isVisible = false
         session.scheduleGlance = nil
         panel?.orderOut(nil)

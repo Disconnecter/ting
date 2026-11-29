@@ -125,11 +125,12 @@ window gaps and direct window hotkeys in **Windows**, EventKit access and calend
 permissions and micro-app diagnostics in **Micro-apps**, file/import/export actions in **Advanced**.
 The menu's **Tools** submenu holds config, reload and Copy Agent Prompt; **Ting** holds About and updates.
 
-With **Show Now and Next in Selecta** enabled, press the leader then **⌘↵** to join
-an in-progress meeting with a recognized link. If no current meeting has a link,
-**⌘↵** can join the displayed next event up to ten minutes early. The footer
-uses authorized, selected calendars, omits all-day events, and never opens a link
-just because the menu appears. Plain Return still opens the selected binding.
+With **Show Now and Next in Selecta** enabled, **Next** appears 15 minutes before
+an event starts. **Now** shows it for the first 15 minutes, or until it ends if
+shorter. When neither row applies, the footer is hidden. Press the leader then
+**⌘↵** to join a displayed meeting with a recognized link, preferring **Now** over
+**Next**. The footer uses authorized, selected calendars, omits all-day events,
+and never opens a link automatically. Plain Return still opens the selected binding.
 
 Persistent clipboard history is a local binary archive in `~/Library/Application Support/Ting/Clipbawd/history.plist`,
 without additional encryption and excluded from backups. With `TING_CONFIG=/tmp/demo.json`, its isolated directory

@@ -9,8 +9,16 @@ struct LeaderScheduleFooter: View {
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
-            row("Now", detail: currentDetail, isJoinTarget: glance.join?.isEarly == false)
-            row("Next", detail: nextDetail, isJoinTarget: glance.join?.isEarly == true)
+            if let current = glance.current {
+                let title = hideTitles ? "In an event" : current.title
+                let end = current.end.formatted(date: .omitted, time: .shortened)
+                row("Now", detail: "\(title) · until \(end)", isJoinTarget: glance.join?.isEarly == false)
+            }
+            if let next = glance.next {
+                let title = hideTitles ? "Event" : next.title
+                let start = next.start.formatted(date: .omitted, time: .shortened)
+                row("Next", detail: "\(title) · \(start)", isJoinTarget: glance.join?.isEarly == true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -35,20 +43,4 @@ struct LeaderScheduleFooter: View {
         .font(.system(size: 11))
     }
 
-    private var currentDetail: String {
-        if let current = glance.current {
-            return "\(hideTitles ? "In an event" : current.title) · until \(current.end.formatted(date: .omitted, time: .shortened))"
-        }
-        guard let start = glance.next?.start else { return "Free" }
-        let minutes = Int(ceil(start.timeIntervalSince(glance.now) / 60))
-        let hours = minutes / 60
-        let rest = minutes % 60
-        let duration = hours == 0 ? "\(rest)m" : rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
-        return "Free for \(duration)"
-    }
-
-    private var nextDetail: String {
-        guard let next = glance.next else { return "No more events today" }
-        return "\(hideTitles ? "Event" : next.title) · \(next.start.formatted(date: .omitted, time: .shortened))"
-    }
 }

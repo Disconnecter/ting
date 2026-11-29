@@ -60,7 +60,7 @@ private struct SoundList: View {
             }
             .padding(.horizontal, -8)
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            if session.path.isEmpty, let glance = session.scheduleGlance {
+            if session.path.isEmpty, let glance = session.scheduleGlance, glance.current != nil || glance.next != nil {
                 LeaderScheduleFooter(glance: glance, hideTitles: session.hideScheduleTitles, onJoin: onJoinMeeting)
                     .padding(.top, 10)
             }

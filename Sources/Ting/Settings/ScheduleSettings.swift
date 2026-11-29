@@ -30,7 +30,7 @@ struct ScheduleSettingsView: View {
                 Toggle("Show Now and Next in Selecta", isOn: model.binding(\.schedule.showInSelecta))
                 Toggle("Hide event titles in Selecta", isOn: model.binding(\.schedule.hideEventTitles))
                     .disabled(!model.config.schedule.showInSelecta)
-                Text("With calendar access, the leader menu shows selected calendars. Press ⌘↵ to join the displayed meeting.")
+                Text("See events from selected calendars 15 minutes before and after they start, or until they end if shorter. Press ⌘↵ to join a displayed meeting.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Selecta") }
             .id("schedule-selecta")
