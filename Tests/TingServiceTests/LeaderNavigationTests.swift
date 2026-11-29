@@ -76,6 +76,37 @@ final class LeaderNavigationTests: XCTestCase {
         }
     }
 
+    func testCommandReturnJoinsFromFirstRootOpenOnlyAndNeverOnRepeat() throws {
+        let item = action("a")
+        let group = Item(key: "g", label: "Group", action: .group([item]))
+        let controller = LeaderController(presentsWindow: false)
+        var config = Config()
+        config.items = [group]
+        controller.configure(config)
+        let now = Date()
+        let url = try XCTUnwrap(URL(string: "https://meet.google.com/abc-defg-hij"))
+        let event = ScheduleEvent(id: "meeting", calendarID: "work", calendarTitle: "Work", title: "Meeting",
+                                  meeting: ScheduleMeetingLink(url: url, platform: .googleMeet),
+                                  start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        let glance = ScheduleGlance(events: [event], now: now)
+        controller.readScheduleGlance = { glance }
+        var joined: [URL] = []
+        controller.onJoinMeeting = { joined.append($0.meeting.url); return true }
+        controller.leaderPressed(at: 1)
+        controller.leaderReleased()
+        XCTAssertEqual(controller.session.scheduleGlance, glance)
+        press(VirtualKey.returnKey, in: controller, repeatKey: true, flags: .command)
+        press(VirtualKey.returnKey, in: controller, flags: [.command, .shift])
+        press(VirtualKey.returnKey, in: controller)
+        XCTAssertEqual(controller.session.path, ["g"])
+        press(VirtualKey.returnKey, in: controller, flags: .command)
+        XCTAssertTrue(joined.isEmpty)
+        press(VirtualKey.left, in: controller)
+        press(VirtualKey.keypadEnter, in: controller, flags: [.command, .numericPad])
+        XCTAssertEqual(joined, [url])
+        XCTAssertFalse(controller.isOpen)
+    }
+
     func testEmptyMenuModifiedArrowsAndRepeatedEnterAreHarmless() {
         let empty = controller([])
         for code: UInt16 in [125, 126, 124, 36, 76] { press(code, in: empty) }

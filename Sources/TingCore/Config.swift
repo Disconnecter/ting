@@ -312,7 +312,7 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
 }
 
 /// Schedule settings: nil means every current and future calendar; an array is an explicit selection.
-/// JSON: {"calendars": [EventKit calendar identifiers] or null}.
+/// JSON: {"calendars": [EventKit calendar identifiers] or null, "showInSelecta": false, "hideEventTitles": false}.
 public struct ScheduleSettings: Equatable, Sendable, Codable {
     private var calendarIDs: [String]?
     public var calendars: [String]? {
@@ -320,11 +320,16 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         set { calendarIDs = newValue.map(Self.normalized) }
     }
 
-    public init(calendars: [String]? = nil) {
+    public var showInSelecta: Bool
+    public var hideEventTitles: Bool
+
+    public init(calendars: [String]? = nil, showInSelecta: Bool = false, hideEventTitles: Bool = false) {
         calendarIDs = calendars.map(Self.normalized)
+        self.showInSelecta = showInSelecta
+        self.hideEventTitles = hideEventTitles
     }
 
-    private enum CodingKeys: String, CodingKey { case calendars }
+    private enum CodingKeys: String, CodingKey { case calendars, showInSelecta, hideEventTitles }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -333,6 +338,8 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         } else {
             calendarIDs = nil
         }
+        showInSelecta = try container.decodeIfPresent(Bool.self, forKey: .showInSelecta) ?? false
+        hideEventTitles = try container.decodeIfPresent(Bool.self, forKey: .hideEventTitles) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -342,6 +349,8 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         } else {
             try container.encodeNil(forKey: .calendars)
         }
+        if showInSelecta { try container.encode(true, forKey: .showInSelecta) }
+        if hideEventTitles { try container.encode(true, forKey: .hideEventTitles) }
     }
 
     private static func normalized(_ ids: [String]) -> [String] { Array(Set(ids)).sorted() }

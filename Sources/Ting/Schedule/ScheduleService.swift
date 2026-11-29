@@ -5,12 +5,19 @@ import Observation
 import TingCore
 
 protocol ScheduleServing: Sendable {
+    var mayUseCachedEvents: Bool { get }
     func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData
     func requestAccess() async throws -> ScheduleAccess
 }
 
+extension ScheduleServing {
+    var mayUseCachedEvents: Bool { true }
+}
+
 actor EventKitScheduleService: ScheduleServing {
     private let store = EKEventStore()
+
+    nonisolated var mayUseCachedEvents: Bool { Self.access().canRead }
 
     func requestAccess() async throws -> ScheduleAccess {
         _ = try await store.requestFullAccessToEvents()
@@ -106,6 +113,7 @@ final class ScheduleModel {
 
     @ObservationIgnored private let service: any ScheduleServing
     @ObservationIgnored private var refreshSerial = 0
+    @ObservationIgnored private var snapshotDate: Date?
 
     init(service: any ScheduleServing) {
         self.service = service
@@ -125,7 +133,23 @@ final class ScheduleModel {
 
     func configure(_ config: Config) {
         showHeader = config.showPanelHeader
-        selectedCalendarIDs = config.schedule.calendars
+        if selectedCalendarIDs != config.schedule.calendars {
+            invalidateGlance()
+            selectedCalendarIDs = config.schedule.calendars
+        }
+    }
+
+    func invalidateGlance() {
+        snapshotDate = nil
+        refreshSerial += 1
+        isLoading = false
+    }
+
+    func glance(at date: Date) -> ScheduleGlance? {
+        guard access.canRead, service.mayUseCachedEvents, let snapshotDate,
+              (0...300).contains(date.timeIntervalSince(snapshotDate)),
+              calendars.contains(where: { calendarIsSelected($0.id) }) else { return nil }
+        return ScheduleGlance(events: events.filter { calendarIsSelected($0.calendarID) }, now: date)
     }
 
     func setOpen(_ open: Bool) {
@@ -167,11 +191,13 @@ final class ScheduleModel {
             access = data.access
             calendars = data.calendars
             events = data.events
+            snapshotDate = data.access.canRead ? date : nil
             reconcileSelection()
             message = nil
             error = nil
         } catch {
             guard serial == refreshSerial else { return }
+            snapshotDate = nil
             self.error = error.localizedDescription
         }
         if serial == refreshSerial { isLoading = false }

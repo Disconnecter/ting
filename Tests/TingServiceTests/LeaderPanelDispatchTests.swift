@@ -54,6 +54,21 @@ final class LeaderPanelDispatchTests: XCTestCase {
         XCTAssertFalse(delivered)
     }
 
+    func testCommandReturnReachesSelectaThroughKeyEquivalent() throws {
+        _ = NSApplication.shared
+        let panel = LeaderPanel()
+        var delivered: [UInt16] = []
+        panel.onKeyDown = { delivered.append($0.keyCode) }
+        for code in [VirtualKey.returnKey, VirtualKey.keypadEnter] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .capsLock], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: code))
+            XCTAssertTrue(panel.performKeyEquivalent(with: event))
+        }
+        XCTAssertEqual(delivered, [VirtualKey.returnKey, VirtualKey.keypadEnter])
+    }
+
     func testOpeningSettingsFromALauncherClosesTheLaunchers() {
         _ = NSApplication.shared
         let model = AppModel(presentsWindows: false)

@@ -34,7 +34,9 @@ latest published version.
 - My Schedule asks for Calendar access (full access, the only kind that can read
   events) when you click Allow Calendar Access. It only reads: it never creates,
   changes or deletes events. It reads the calendars you select while its panel or
-  Settings loads them, keeps nothing on disk, and looks at event notes only to find
+  Settings loads them, and periodically if you opt in to the Selecta footer. The
+  footer can hide event titles and never starts a meeting without an explicit action.
+  Ting keeps no calendar data on disk and looks at event notes only to find
   a known meeting link (Google Meet, Zoom, Teams and others). It opens such a link
   only when you choose the event; other links in an event are never opened.
 - Bindings and settings are stored in `~/.config/ting/config.json`. Anyone who can

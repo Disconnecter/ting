@@ -10,6 +10,7 @@ struct LeaderMenuView: View {
     let onSelect: (String) -> Void
     let onDismiss: () -> Void
     var onOpenSettings: (() -> Void)? = nil
+    var onJoinMeeting: () -> Void = {}
 
     var body: some View {
         ZStack {
@@ -17,7 +18,7 @@ struct LeaderMenuView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            SoundList(session: session, onSelect: onSelect, onOpenSettings: onOpenSettings)
+            SoundList(session: session, onSelect: onSelect, onOpenSettings: onOpenSettings, onJoinMeeting: onJoinMeeting)
                 .modifier(Shake(token: session.shakeToken))
         }
     }
@@ -27,6 +28,7 @@ private struct SoundList: View {
     let session: LeaderSession
     let onSelect: (String) -> Void
     let onOpenSettings: (() -> Void)?
+    let onJoinMeeting: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,6 +60,10 @@ private struct SoundList: View {
             }
             .padding(.horizontal, -8)
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
+            if session.path.isEmpty, let glance = session.scheduleGlance {
+                LeaderScheduleFooter(glance: glance, hideTitles: session.hideScheduleTitles, onJoin: onJoinMeeting)
+                    .padding(.top, 10)
+            }
             ShortcutFooter([.init("↑↓", "select"), .init("↩", "open"),
                             .init("←", "back"), .init("esc", "close")],
                            palette: TingPickerStyle.palette,

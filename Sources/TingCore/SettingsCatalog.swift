@@ -51,6 +51,7 @@ public enum SettingsCatalog {
         .init(id: "bindings", page: .bindings, title: "Bindings and app shortcuts", keywords: "sequence group application key url open direct hotkey conflict window resize move"),
         .init(id: "windows", page: .windows, title: "Window management", keywords: "window resize move half quarter third maximize center restore display monitor screen hotkey shortcut gap tile"),
         .init(id: "schedule", page: .schedule, title: "My Schedule calendars", keywords: "calendar events agenda availability free busy daily plan today upcoming permission access select"),
+        .init(id: "schedule-selecta", page: .schedule, title: "Now and Next in Selecta", keywords: "schedule calendar leader meeting join show hide event titles privacy"),
         .init(id: "clipbawd", page: .clipbawd, title: "Clipboard and hotkey", keywords: "clipbawd enable recording copy paste image video markdown"),
         .init(id: "storage", page: .clipbawd, title: "Clipboard history storage", keywords: "persistent persistence disk memory count size megabytes mib mb days age retention clear limit"),
         .init(id: "privacy", page: .clipbawd, title: "Clipboard privacy and exclusions", keywords: "never keep apps prefixes passwords private windows incognito browser automation permission"),

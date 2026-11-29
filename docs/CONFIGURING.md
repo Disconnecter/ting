@@ -97,8 +97,10 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text),
-  `schedule` (`{"calendars": null}`; `null` includes every current and future EventKit calendar,
-  while an array of calendar identifiers is an explicit selection managed in **Settings › My Schedule**),
+  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false}`; `null` includes
+  every current and future EventKit calendar, while an array is an explicit selection managed in
+  **Settings › My Schedule**. Turn on `showInSelecta` for a Now / Next footer at the root of the
+  leader menu. `hideEventTitles` keeps the timing and Join action without showing names),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
   `hotkey` opens the Chatta agent chat window; `agent` picks a built-in ACP preset id
   (`antigravity`, `codex`, `claude`, `pi`, `kimi`, `gemini`, `opencode`, or `null` to auto-detect);
@@ -122,6 +124,12 @@ Settings has a sidebar and search across all categories. Leader and launcha cont
 window gaps and direct window hotkeys in **Windows**, EventKit access and calendar selection in **My Schedule**,
 permissions and micro-app diagnostics in **Micro-apps**, file/import/export actions in **Advanced**.
 The menu's **Tools** submenu holds config, reload and Copy Agent Prompt; **Ting** holds About and updates.
+
+With **Show Now and Next in Selecta** enabled, press the leader then **⌘↵** to join
+an in-progress meeting with a recognized link. If no current meeting has a link,
+**⌘↵** can join the displayed next event up to ten minutes early. The footer
+uses authorized, selected calendars, omits all-day events, and never opens a link
+just because the menu appears. Plain Return still opens the selected binding.
 
 Persistent clipboard history is a local binary archive in `~/Library/Application Support/Ting/Clipbawd/history.plist`,
 without additional encryption and excluded from backups. With `TING_CONFIG=/tmp/demo.json`, its isolated directory

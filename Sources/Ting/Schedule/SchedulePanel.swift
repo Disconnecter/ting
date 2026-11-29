@@ -54,9 +54,12 @@ final class ScheduleController: NSObject {
     private var panel: SchedulePanel?
     private var observers: [NSObjectProtocol] = []
     private var refreshLoop: Task<Void, Never>?
+    private var glanceLoop: Task<Void, Never>?
+    private var glanceEnabled = false
     private let presentsWindow: Bool
     private let openMeeting: OpenMeeting
     var onOpenSettings: (() -> Void)?
+    var onGlanceChanged: (() -> Void)?
 
     var isOpen: Bool { model.isOpen }
 
@@ -76,17 +79,64 @@ final class ScheduleController: NSObject {
         observers.append(NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.isOpen else { return }
-                    Task { await self.model.refresh() }
+                    guard let self, self.isOpen || self.glanceEnabled else { return }
+                    self.model.invalidateGlance()
+                    self.onGlanceChanged?()
+                    self.refresh()
                 }
             })
     }
 
     deinit {
+        glanceLoop?.cancel()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
-    func configure(_ config: Config) { model.configure(config) }
+    func configure(_ config: Config) {
+        let changedCalendars = model.selectedCalendarIDs != config.schedule.calendars
+        model.configure(config)
+        let enabled = config.schedule.showInSelecta && config.schedule.calendars != []
+        if enabled != glanceEnabled {
+            glanceEnabled = enabled
+            glanceLoop?.cancel()
+            glanceLoop = enabled ? Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.refreshIfIdle()
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                    if self == nil { return }
+                }
+            } : nil
+        } else if enabled && changedCalendars {
+            refreshGlanceIfNeeded()
+        }
+        onGlanceChanged?()
+    }
+
+    func glance(at date: Date = Date()) -> ScheduleGlance? {
+        glanceEnabled ? model.glance(at: date) : nil
+    }
+
+    func refreshGlanceIfNeeded() {
+        guard glanceEnabled, glance() == nil, !model.isLoading else { return }
+        Task { await refreshIfIdle() }
+    }
+
+    @discardableResult
+    func joinFromSelecta(_ shown: ScheduleGlance.Join, at date: Date = Date()) -> Bool {
+        guard let current = glance(at: date)?.join, current.eventID == shown.eventID,
+              current.meeting == shown.meeting else { return false }
+        return openMeeting(current.meeting.url)
+    }
+
+    private func refreshIfIdle() async {
+        guard !model.isLoading else { return }
+        await refreshSchedule()
+    }
+
+    private func refreshSchedule() async {
+        await model.refresh()
+        onGlanceChanged?()
+    }
 
     func toggle() {
         if isOpen { close() } else { open() }
@@ -95,13 +145,13 @@ final class ScheduleController: NSObject {
     func open() {
         guard !isOpen else { return }
         model.setOpen(true)
-        Task { await model.refresh() }
+        Task { await refreshIfIdle() }
         refreshLoop?.cancel()
         refreshLoop = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 guard let self, self.isOpen else { return }
-                await self.model.refresh()
+                if !self.glanceEnabled { await self.refreshIfIdle() }
             }
         }
         guard presentsWindow else { return }
@@ -124,8 +174,13 @@ final class ScheduleController: NSObject {
         panel?.orderOut(nil)
     }
 
-    func refresh() { Task { await model.refresh() } }
-    func requestAccess() { Task { await model.requestAccess() } }
+    func refresh() { Task { await refreshSchedule() } }
+    func requestAccess() {
+        Task {
+            await model.requestAccess()
+            onGlanceChanged?()
+        }
+    }
 
     func join(eventID: String? = nil) {
         if let eventID { model.select(eventID) }

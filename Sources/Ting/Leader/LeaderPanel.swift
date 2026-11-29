@@ -27,6 +27,11 @@ final class LeaderPanel: BobukPanel {
         super.sendEvent(event)
     }
 
+    static func isJoinShortcut(_ event: NSEvent) -> Bool {
+        VirtualKey.isReturn(event.keyCode) &&
+            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+    }
+
     /// AppKit also offers plain keys and arrows here before `sendEvent`: they must reach
     /// `onKeyDown`, so only ⌘ shortcuts are handled here (⌘, opens Settings; BobukPanel
     /// swallows the rest, so ⌘Q does not quit Ting while the menu is up).
@@ -34,6 +39,10 @@ final class LeaderPanel: BobukPanel {
         guard event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
         if SettingsOpener.isShortcut(latin: KeyEquivalent.latin(of: event), flags: event.modifierFlags) {
             if !event.isARepeat { onOpenSettings?() }
+            return true
+        }
+        if Self.isJoinShortcut(event) {
+            onKeyDown?(event)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -55,6 +64,8 @@ final class LeaderSession {
     var isVisible = false
     /// The loaded micro-apps, for the names and the "not working" mark of micro-app bindings.
     var microApps = MicroAppCatalog()
+    var scheduleGlance: ScheduleGlance?
+    var hideScheduleTitles = false
 }
 
 /// Drives the leader panel with `LeaderMachine`.
@@ -67,6 +78,9 @@ final class LeaderController: NSObject {
     var onDoubleTap: (() -> Void)?
     /// ⌘, in the menu.
     var onOpenSettings: (() -> Void)?
+    var readScheduleGlance: (() -> ScheduleGlance?)?
+    var refreshScheduleGlance: (() -> Void)?
+    var onJoinMeeting: ((ScheduleGlance.Join) -> Bool)?
 
     private var machine = LeaderMachine(items: [])
     private var doubleTap = LeaderDoubleTap()
@@ -106,6 +120,7 @@ final class LeaderController: NSObject {
             if case .combo(let keyCode, _)? = source.configured(in: config) { leaderKeyCodes[source] = keyCode }
         }
         session.showPanelHeader = config.showPanelHeader
+        session.hideScheduleTitles = config.schedule.hideEventTitles
         if machine.isOpen {
             session.path = machine.path
             session.items = machine.currentItems
@@ -161,6 +176,10 @@ final class LeaderController: NSObject {
 
     func handleKeyDown(_ event: NSEvent) {
         guard machine.isOpen, !keysSuspended else { return }
+        if LeaderPanel.isJoinShortcut(event) {
+            if !event.isARepeat { joinMeeting() }
+            return
+        }
         let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
         if plain, event.keyCode == VirtualKey.down || event.keyCode == VirtualKey.up {
             doubleTap.sequenceInput()
@@ -233,6 +252,7 @@ final class LeaderController: NSObject {
             session.path = path
             session.items = machine.currentItems
             session.selection = session.items.firstIndex(where: { $0.key == returningKey }) ?? 0
+            if path.isEmpty { session.scheduleGlance = readScheduleGlance?() }
             resizePanel()
         case .run(let item):
             onRun?(item)
@@ -252,10 +272,28 @@ final class LeaderController: NSObject {
 
     // MARK: Panel
 
+    func updateScheduleGlance() {
+        guard machine.isOpen, session.path.isEmpty else { return }
+        let glance = readScheduleGlance?()
+        let resize = (glance == nil) != (session.scheduleGlance == nil) ||
+            (glance?.join == nil) != (session.scheduleGlance?.join == nil)
+        if session.scheduleGlance != glance { session.scheduleGlance = glance }
+        if resize { resizePanel() }
+    }
+
+    private func joinMeeting() {
+        guard machine.isOpen, session.path.isEmpty, !keysSuspended,
+              let shown = session.scheduleGlance?.join else { return }
+        doubleTap.sequenceInput()
+        if onJoinMeeting?(shown) == true { close() } else { updateScheduleGlance() }
+    }
+
     private func present() {
         if session.path != machine.path { session.path = machine.path }
         if session.items != machine.currentItems { session.items = machine.currentItems }
         session.selection = 0
+        session.scheduleGlance = readScheduleGlance?()
+        refreshScheduleGlance?()
         guard presentsWindow else { return }
         let panel = self.panel ?? makePanel()
         resizePanel()
@@ -291,6 +329,7 @@ final class LeaderController: NSObject {
         reveal?.cancel()
         reveal = nil
         session.isVisible = false
+        session.scheduleGlance = nil
         panel?.orderOut(nil)
     }
 
@@ -311,7 +350,8 @@ final class LeaderController: NSObject {
         let view = LeaderMenuView(session: session,
                                   onSelect: { [weak self] key in self?.select(key) },
                                   onDismiss: { [weak self] in self?.close() },
-                                  onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                                  onOpenSettings: { [weak self] in self?.onOpenSettings?() },
+                                  onJoinMeeting: { [weak self] in self?.joinMeeting() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = [.intrinsicContentSize]
         panel.contentView = hosting

@@ -257,6 +257,15 @@ final class AppModel {
             DispatchQueue.main.async { [weak self] in self?.playSound() }
         }
         leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
+        leader.readScheduleGlance = { [weak schedule] in schedule?.glance() }
+        leader.refreshScheduleGlance = { [weak schedule] in schedule?.refreshGlanceIfNeeded() }
+        leader.onJoinMeeting = { [weak self] target in
+            guard let self else { return false }
+            if self.schedule.joinFromSelecta(target) { return true }
+            self.toast.show("Could not join the meeting. Check My Schedule.")
+            return false
+        }
+        schedule.onGlanceChanged = { [weak leader] in leader?.updateScheduleGlance() }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }

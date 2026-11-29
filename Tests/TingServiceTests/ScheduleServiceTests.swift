@@ -132,6 +132,34 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(model.message, "No meeting link found in Planning.")
     }
 
+    func testSelectaGlanceUsesOptedInFreshSelectedDataAndRevalidatesJoin() async throws {
+        let now = Date()
+        let url = try XCTUnwrap(URL(string: "https://meet.google.com/abc-defg-hij"))
+        let event = ScheduleEvent(id: "join", calendarID: "work", calendarTitle: "Work", title: "Daily",
+                                  meeting: ScheduleMeetingLink(url: url, platform: .googleMeet),
+                                  start: now.addingTimeInterval(-120), end: now.addingTimeInterval(180))
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
+        let model = ScheduleModel(service: service)
+        var opened: [URL] = []
+        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return true }
+        var config = Config()
+        await model.refresh(at: now)
+        XCTAssertNil(controller.glance(at: now))
+        config.schedule.showInSelecta = true
+        controller.configure(config)
+        let target = try XCTUnwrap(controller.glance(at: now)?.join)
+        XCTAssertTrue(controller.joinFromSelecta(target, at: now))
+        XCTAssertFalse(controller.joinFromSelecta(target, at: now.addingTimeInterval(180)))
+        XCTAssertNil(controller.glance(at: now.addingTimeInterval(301)))
+        config.schedule.calendars = []
+        controller.configure(config)
+        XCTAssertNil(controller.glance(at: now))
+        XCTAssertFalse(controller.joinFromSelecta(target, at: now))
+        XCTAssertEqual(opened, [url])
+        let requests = await service.requestCount()
+        XCTAssertEqual(requests, 0)
+    }
+
     func testStatusMenuIncludesSchedule() {
         let model = AppModel(presentsWindows: false)
         let controller = StatusItemController(model: model, makesStatusItem: false, openSettings: {}, openWelcome: {})

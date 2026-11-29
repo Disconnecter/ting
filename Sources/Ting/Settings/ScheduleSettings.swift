@@ -26,6 +26,15 @@ struct ScheduleSettingsView: View {
             } header: { SettingsSectionTitle("Access") }
             .id("schedule-access")
 
+            Section {
+                Toggle("Show Now and Next in Selecta", isOn: model.binding(\.schedule.showInSelecta))
+                Toggle("Hide event titles in Selecta", isOn: model.binding(\.schedule.hideEventTitles))
+                    .disabled(!model.config.schedule.showInSelecta)
+                Text("With calendar access, the leader menu shows selected calendars. Press ⌘↵ to join the displayed meeting.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { SettingsSectionTitle("Selecta") }
+            .id("schedule-selecta")
+
             if model.schedule.model.access.canRead {
                 Section {
                     HStack {

@@ -191,8 +191,10 @@ import Testing
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())
         #expect(try decode(#"{"schedule":{"calendars":null}}"#).schedule.calendars == nil)
-        let selected = try decode(#"{"schedule":{"calendars":["work","home","work"]}}"#)
+        let selected = try decode(#"{"schedule":{"calendars":["work","home","work"],"showInSelecta":true,"hideEventTitles":true}}"#)
         #expect(selected.schedule.calendars == ["home", "work"])
+        #expect(selected.schedule.showInSelecta)
+        #expect(selected.schedule.hideEventTitles)
         #expect(try ConfigCodec.decode(ConfigCodec.encode(selected)) == selected)
         let panel = try JSONDecoder().decode(Item.self, from: Data(#"{"key":"s","label":"Schedule","open":"schedule"}"#.utf8))
         #expect(panel == .open("s", "Schedule", .schedule))
