@@ -161,6 +161,27 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(requests, 0)
     }
 
+    #if DEBUG
+    func testMockCalendarShowsOverlappingEventsWithoutCalendarAccess() async throws {
+        XCTAssertNil(SchedulePreview.service(environment: [:]))
+        XCTAssertNotNil(SchedulePreview.service(environment: ["TING_MOCK_CALENDAR": "1"]))
+        let now = Date(timeIntervalSince1970: 43_200)
+        let service = MockScheduleService(startedAt: now)
+        let data = try await service.load(from: now.addingTimeInterval(-600), to: now.addingTimeInterval(3_600),
+                                          calendarIDs: [MockScheduleService.calendar.id])
+        XCTAssertEqual(data.access, .fullAccess)
+        XCTAssertEqual(data.events.map(\.title), ["Design review", "Workshop", "Team sync", "Writing block"])
+        let glance = ScheduleGlance(events: data.events, now: now)
+        XCTAssertEqual(glance.current?.title, "Design review")
+        XCTAssertEqual(glance.next?.title, "Team sync")
+        let link = try XCTUnwrap(glance.join?.meeting.url)
+        XCTAssertEqual(link.host, "example.invalid")
+        XCTAssertTrue(SchedulePreview.simulateJoin(link))
+        let noEvents = try await service.load(from: now, to: now.addingTimeInterval(3_600), calendarIDs: [])
+        XCTAssertTrue(noEvents.events.isEmpty)
+    }
+    #endif
+
     func testStatusMenuIncludesSchedule() {
         let model = AppModel(presentsWindows: false)
         let controller = StatusItemController(model: model, makesStatusItem: false, openSettings: {}, openWelcome: {})

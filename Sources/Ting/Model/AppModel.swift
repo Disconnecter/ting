@@ -123,8 +123,11 @@ final class AppModel {
             : NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString)),
             directory: presentsWindows ? ClipHistoryDisk.defaultDirectory(environment: environment) : nil)
         clipbawdPanel = ClipbawdController(history: self.clipbawd, presentsWindow: presentsWindows)
-        let resolvedScheduleService = scheduleService ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
-        schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows)
+        let previewSchedule = scheduleService == nil && presentsWindows ? SchedulePreview.service() : nil
+        let resolvedScheduleService = scheduleService ?? previewSchedule
+            ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
+        schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows,
+                                      openMeeting: previewSchedule == nil ? nil : SchedulePreview.simulateJoin)
         self.hotkeys = hotkeys ?? HotkeyService()
         leader = LeaderController(presentsWindow: presentsWindows)
         let runner = ActionRunner()

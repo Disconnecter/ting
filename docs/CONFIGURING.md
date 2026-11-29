@@ -132,6 +132,11 @@ shorter. When neither row applies, the footer is hidden. Press the leader then
 **Next**. The footer uses authorized, selected calendars, omits all-day events,
 and never opens a link automatically. Plain Return still opens the selected binding.
 
+For development, launch a debug build with `TING_MOCK_CALENDAR=1` and a temporary
+`TING_CONFIG`. Choose **All** calendars and enable **Show Now and Next in Selecta**.
+The mock puts overlapping sample events in **Preview Calendar**. It never reads
+EventKit or opens a real link. Release builds ignore this environment variable.
+
 Persistent clipboard history is a local binary archive in `~/Library/Application Support/Ting/Clipbawd/history.plist`,
 without additional encryption and excluded from backups. With `TING_CONFIG=/tmp/demo.json`, its isolated directory
 is `/tmp/demo.json.clipbawd/`; development/tests must always use an override. Do not edit archives manually.
