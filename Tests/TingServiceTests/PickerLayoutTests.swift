@@ -35,6 +35,24 @@ import BobukUI
         XCTAssertFalse(window.isVisible)
     }
 
+    #if DEBUG
+    func testSelectaSchedulePreviewRendersOffscreen() async throws {
+        _ = NSApplication.shared
+        let now = Date(timeIntervalSince1970: 43_200)
+        let service = MockScheduleService(startedAt: now)
+        let data = try await service.load(from: now.addingTimeInterval(-600), to: now.addingTimeInterval(3_600), calendarIDs: nil)
+        let session = LeaderSession()
+        session.leader = "f13"
+        session.items = [.url("n", "Project Notes", "https://example.com/notes"), .open("s", "My Schedule", .schedule)]
+        session.scheduleGlance = ScheduleGlance(events: data.events, now: now)
+        let previous = NSApp.appearance
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        defer { NSApp.appearance = previous }
+        try render(LeaderMenuView(session: session, onSelect: { _ in XCTFail("Unexpected action") },
+                                  onDismiss: {}, onOpenSettings: {}), name: "selecta-schedule", width: 340)
+    }
+    #endif
+
     func testSelectaAndLaunchaUseSharedFrameAndFitTheirContent() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

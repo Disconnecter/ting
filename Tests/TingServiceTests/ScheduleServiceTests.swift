@@ -185,16 +185,16 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(glance.next?.title, "Team sync")
         XCTAssertEqual(glance.current?.rsvp, .accepted)
         XCTAssertEqual(glance.next?.rsvp, .tentative)
-        XCTAssertEqual(glance.current?.calendarColorHex, MockScheduleService.work.colorHex)
-        XCTAssertEqual(glance.next?.calendarColorHex, MockScheduleService.personal.colorHex)
+        XCTAssertEqual(glance.current?.calendarColorHex, "579BFF")
+        XCTAssertEqual(glance.next?.calendarColorHex, "B186F4")
         let link = try XCTUnwrap(glance.join?.meeting.url)
         XCTAssertEqual(link.host, "example.invalid")
         XCTAssertTrue(SchedulePreview.simulateJoin(link))
         let noEvents = try await service.load(from: now, to: now.addingTimeInterval(3_600), calendarIDs: [])
         XCTAssertTrue(noEvents.events.isEmpty)
         let selected = try await service.load(from: now, to: now.addingTimeInterval(3_600),
-                                              calendarIDs: [MockScheduleService.personal.id])
-        XCTAssertEqual(selected.events.map(\.title), ["Workshop", "Team sync"])
+                                              calendarIDs: ["preview-personal"])
+        XCTAssertEqual(selected.events.map { $0.title }, ["Workshop", "Team sync"])
     }
     #endif
 
