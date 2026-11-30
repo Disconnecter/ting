@@ -90,6 +90,7 @@ private struct SoundList: View {
     private var scheduleRows: some View {
         ForEach(session.scheduleRows) { row in
             LeaderScheduleRowView(row: row, hideTitles: session.hideScheduleTitles,
+                                  openTarget: session.scheduleOpenTarget,
                                   openShortcut: session.openScheduleShortcut,
                                   joinShortcut: session.joinScheduleShortcut,
                                   selected: session.selectedScheduleRow?.id == row.id) {

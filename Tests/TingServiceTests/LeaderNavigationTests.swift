@@ -178,7 +178,9 @@ final class LeaderNavigationTests: XCTestCase {
             config.items = [action("a")]
             config.schedule.openShortcut = Hotkey(string: "option+o")!
             config.schedule.joinShortcut = Hotkey(string: "ctrl+j")!
+            config.schedule.openTarget = .calendar
             controller.configure(config)
+            XCTAssertEqual(controller.session.scheduleOpenTarget, .calendar)
             controller.readScheduleGlance = { ScheduleGlance(events: [event], now: now) }
             controller.leaderPressed(at: 1)
             controller.leaderReleased()

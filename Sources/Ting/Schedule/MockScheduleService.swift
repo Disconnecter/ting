@@ -9,8 +9,8 @@ enum SchedulePreview {
         return nil
     }
 
-    /// Exercise the Join flow without opening a real URL, in either schedule panel.
-    static let simulateJoin: ScheduleController.OpenMeeting = { _ in true }
+    /// Exercise Join and Open in Calendar without opening a real URL, in either schedule panel.
+    static let simulateOpen: ScheduleController.OpenURL = { _ in true }
 }
 
 #if DEBUG

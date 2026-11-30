@@ -68,6 +68,11 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
         self.isAllDay = isAllDay
         self.isBusy = isBusy
     }
+
+    /// Calendar.app's `calshow:` link, which shows the day of the event's start.
+    public var calendarURL: URL? {
+        URL(string: "calshow:\(start.timeIntervalSinceReferenceDate)")
+    }
 }
 
 /// One read from the calendar service.

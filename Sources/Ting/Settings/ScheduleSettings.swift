@@ -36,6 +36,10 @@ struct ScheduleSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(!model.config.schedule.showInSelecta)
+                Picker("Open event in", selection: model.binding(\.schedule.openTarget)) {
+                    ForEach(ScheduleOpenTarget.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .disabled(!model.config.schedule.showInSelecta)
                 LabeledContent("Open selected event") {
                     ScheduleHotkeyField(action: .openEvent)
                 }

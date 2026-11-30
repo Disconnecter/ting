@@ -47,6 +47,7 @@ import Testing
         #expect(c.schedule == ScheduleSettings())
         #expect(c.schedule.calendars == nil)
         #expect(c.schedule.selectaPosition == .bottom)
+        #expect(c.schedule.openTarget == .mySchedule)
         #expect(c.schedule.openShortcut == Hotkey(string: "cmd+return"))
         #expect(c.schedule.joinShortcut == Hotkey(string: "return"))
     }
@@ -197,16 +198,23 @@ import Testing
         let selected = try decode(#"""
         {"schedule": {
           "calendars": ["work", "home", "work"], "showInSelecta": true, "hideEventTitles": true,
-          "selectaPosition": "top", "openShortcut": "option+o", "joinShortcut": "shift+j"
+          "selectaPosition": "top", "openTarget": "calendar",
+          "openShortcut": "option+o", "joinShortcut": "shift+j"
         }}
         """#)
         #expect(selected.schedule.calendars == ["home", "work"])
         #expect(selected.schedule.showInSelecta)
         #expect(selected.schedule.hideEventTitles)
         #expect(selected.schedule.selectaPosition == .top)
+        #expect(selected.schedule.openTarget == .calendar)
         #expect(selected.schedule.openShortcut == Hotkey(string: "option+o"))
         #expect(selected.schedule.joinShortcut == Hotkey(string: "shift+j"))
         #expect(try decode(#"{"schedule":{"selectaPosition":"sideways"}}"#).schedule.selectaPosition == .bottom)
+        #expect(try decode(#"{"schedule":{"openTarget":"finder"}}"#).schedule.openTarget == .mySchedule)
+        #expect(try decode(#"{"schedule":{"openTarget":"ting"}}"#).schedule.openTarget == .mySchedule)
+        let defaultText = String(decoding: ConfigCodec.encode(Config()), as: UTF8.self)
+        #expect(!defaultText.contains("openTarget"))
+        #expect(String(decoding: ConfigCodec.encode(selected), as: UTF8.self).contains(#""openTarget" : "calendar""#))
         let reserved = try decode(#"{"schedule":{"openShortcut":"cmd+up","joinShortcut":"escape"}}"#).schedule
         #expect(reserved.openShortcut == Hotkey(string: "cmd+return"))
         #expect(reserved.joinShortcut == Hotkey(string: "return"))
@@ -251,6 +259,7 @@ import Testing
         full.launcha.doubleTapWindow = 0.5
         full.schedule.calendars = ["work", "home"]
         full.schedule.selectaPosition = .top
+        full.schedule.openTarget = .calendar
         full.items = [.group("w", "Web", [.url("g", "GitHub", "https://github.com")]), .app("t", "Terminal", "com.apple.Terminal")]
         for c in [Config(), Config.sample, full] {
             let data = ConfigCodec.encode(c)

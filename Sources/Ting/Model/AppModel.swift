@@ -127,7 +127,7 @@ final class AppModel {
         let resolvedScheduleService = scheduleService ?? previewSchedule
             ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
         schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows,
-                                      openMeeting: previewSchedule == nil ? nil : SchedulePreview.simulateJoin)
+                                      openURL: previewSchedule == nil ? nil : SchedulePreview.simulateOpen)
         self.hotkeys = hotkeys ?? HotkeyService()
         leader = LeaderController(presentsWindow: presentsWindows)
         let runner = ActionRunner()
@@ -268,7 +268,10 @@ final class AppModel {
             self.toast.show("Could not join the meeting. Check My Schedule.")
             return false
         }
-        leader.onOpenScheduleEvent = { [weak schedule] eventID in schedule?.open(eventID: eventID) }
+        leader.onOpenScheduleEvent = { [weak self] eventID in
+            guard let self, !self.schedule.openFromSelecta(eventID: eventID) else { return }
+            self.toast.show("Could not open the event in Calendar.")
+        }
         schedule.onGlanceChanged = { [weak leader] in leader?.updateScheduleGlance() }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }

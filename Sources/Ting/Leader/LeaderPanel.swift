@@ -81,6 +81,7 @@ final class LeaderSession {
     var items: [Item] = []
     var selection = 0
     var schedulePosition: SelectaSchedulePosition = .bottom
+    var scheduleOpenTarget: ScheduleOpenTarget = .mySchedule
     var openScheduleShortcut = ScheduleShortcutRules.defaultShortcut(for: .openEvent)
     var joinScheduleShortcut = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
 
@@ -181,6 +182,7 @@ final class LeaderController: NSObject {
         session.showPanelHeader = config.showPanelHeader
         session.hideScheduleTitles = config.schedule.hideEventTitles
         session.schedulePosition = config.schedule.selectaPosition
+        session.scheduleOpenTarget = config.schedule.openTarget
         session.openScheduleShortcut = config.schedule.openShortcut
         session.joinScheduleShortcut = config.schedule.joinShortcut
         panel?.schedulePosition = config.schedule.selectaPosition

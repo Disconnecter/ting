@@ -106,6 +106,45 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(model.selectedEventID, "past")
     }
 
+    func testOpenFromSelectaInMyScheduleSelectsEventWithoutOpeningCalendar() async {
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event()]))
+        let model = ScheduleModel(service: service)
+        await model.refresh()
+        let controller = ScheduleController(model: model, presentsWindow: false) { _ in
+            XCTFail("should not open Calendar"); return false
+        }
+
+        XCTAssertTrue(controller.openFromSelecta(eventID: "meeting"))
+        XCTAssertTrue(controller.isOpen)
+        XCTAssertEqual(model.selectedEventID, "meeting")
+        controller.close()
+    }
+
+    func testOpenFromSelectaInCalendarOpensEventStartDate() async throws {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let event = ScheduleEvent(id: "review", calendarID: "work", calendarTitle: "Work", title: "Review",
+                                  start: start, end: start.addingTimeInterval(1_800))
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
+        let model = ScheduleModel(service: service)
+        await model.refresh(at: start.addingTimeInterval(-600))
+        var opened: [URL] = []
+        var result = true
+        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return result }
+        var config = Config()
+        config.schedule.openTarget = .calendar
+        controller.configure(config)
+
+        XCTAssertTrue(controller.openFromSelecta(eventID: "review"))
+        XCTAssertEqual(opened, [try XCTUnwrap(event.calendarURL)])
+        XCTAssertFalse(controller.isOpen)
+
+        result = false
+        XCTAssertFalse(controller.openFromSelecta(eventID: "review"))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "missing"))
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertFalse(controller.isOpen)
+    }
+
     func testJoinOpensKnownMeetingAndClosesPanel() async throws {
         let url = try XCTUnwrap(URL(string: "https://meet.google.com/abc-defg-hij"))
         let meeting = ScheduleMeetingLink(url: url, platform: .googleMeet)
@@ -213,7 +252,7 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(glance.next?.calendarColorHex, "B186F4")
         let link = try XCTUnwrap(glance.join?.meeting.url)
         XCTAssertEqual(link.host, "example.invalid")
-        XCTAssertTrue(SchedulePreview.simulateJoin(link))
+        XCTAssertTrue(SchedulePreview.simulateOpen(link))
         let noEvents = try await service.load(from: now, to: now.addingTimeInterval(3_600), calendarIDs: [])
         XCTAssertTrue(noEvents.events.isEmpty)
         let selected = try await service.load(from: now, to: now.addingTimeInterval(3_600),

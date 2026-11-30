@@ -18,6 +18,12 @@ import Testing
                       start: start, end: end, isAllDay: allDay, isBusy: busy)
     }
 
+    @Test func calendarURLShowsEventStartInCalendar() {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        #expect(event("review", start, start.addingTimeInterval(1_800)).calendarURL?.absoluteString
+                == "calshow:800000000.0")
+    }
+
     @Test func groupsEventsAndMergesBusyTimeIntoFreeSlots() {
         let now = date(8)
         let events = [

@@ -48,7 +48,7 @@ final class SchedulePanel: BobukPanel {
 
 @MainActor
 final class ScheduleController: NSObject {
-    typealias OpenMeeting = (URL) -> Bool
+    typealias OpenURL = (URL) -> Bool
 
     let model: ScheduleModel
     private var panel: SchedulePanel?
@@ -58,16 +58,17 @@ final class ScheduleController: NSObject {
     private var eventRefresh: Task<Void, Never>?
     private var glanceEnabled = false
     private let presentsWindow: Bool
-    private let openMeeting: OpenMeeting
+    private let openURL: OpenURL
+    private var openTarget: ScheduleOpenTarget = .mySchedule
     var onOpenSettings: (() -> Void)?
     var onGlanceChanged: (() -> Void)?
 
     var isOpen: Bool { model.isOpen }
 
-    init(model: ScheduleModel, presentsWindow: Bool = true, openMeeting: OpenMeeting? = nil) {
+    init(model: ScheduleModel, presentsWindow: Bool = true, openURL: OpenURL? = nil) {
         self.model = model
         self.presentsWindow = presentsWindow
-        self.openMeeting = openMeeting ?? { NSWorkspace.shared.open($0) }
+        self.openURL = openURL ?? { NSWorkspace.shared.open($0) }
         super.init()
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -93,6 +94,7 @@ final class ScheduleController: NSObject {
     func configure(_ config: Config) {
         let changedCalendars = model.selectedCalendarIDs != config.schedule.calendars
         model.configure(config)
+        openTarget = config.schedule.openTarget
         let enabled = config.schedule.showInSelecta && config.schedule.calendars != []
         if enabled != glanceEnabled {
             glanceEnabled = enabled
@@ -127,7 +129,7 @@ final class ScheduleController: NSObject {
     func joinFromSelecta(_ shown: ScheduleGlance.Join, at date: Date = Date()) -> Bool {
         guard let current = glance(at: date)?.join(for: shown.eventID),
               current.meeting == shown.meeting else { return false }
-        return openMeeting(current.meeting.url)
+        return openURL(current.meeting.url)
     }
 
     private func refreshIfIdle() async {
@@ -153,6 +155,19 @@ final class ScheduleController: NSObject {
 
     func toggle() {
         if isOpen { close() } else { open() }
+    }
+
+    /// Opens a Selecta event where `schedule.openTarget` says: My Schedule (any ID, like `open(eventID:)`)
+    /// or Calendar at the event's start date.
+    func openFromSelecta(eventID: String) -> Bool {
+        switch openTarget {
+        case .mySchedule:
+            open(eventID: eventID)
+            return true
+        case .calendar:
+            guard let url = model.events.first(where: { $0.id == eventID })?.calendarURL else { return false }
+            return openURL(url)
+        }
     }
 
     func open(eventID: String? = nil) {
@@ -210,7 +225,7 @@ final class ScheduleController: NSObject {
             model.showMessage("No meeting link found in \(event.title).")
             return
         }
-        guard openMeeting(meeting.url) else {
+        guard openURL(meeting.url) else {
             model.showMessage("Could not open the \(meeting.platform.title) meeting.")
             return
         }
