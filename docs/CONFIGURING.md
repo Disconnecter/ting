@@ -97,11 +97,12 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text),
-  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
+  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "selectaCurrentPercent": 50, "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
   `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
   **Settings › My Schedule**. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
   leader menu. `hideEventTitles` keeps timing and Join actions without showing names. `selectaPosition`
-  is `top` or `bottom`. `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in
+  is `top` or `bottom`. `selectaCurrentPercent` is `25`, `50`, `75` or `100` percent of the event duration.
+  `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in
   Calendar; a repeating event opens its series). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
   `hotkey` opens the Chatta agent chat window; `agent` picks a built-in ACP preset id
@@ -128,8 +129,10 @@ permissions and micro-app diagnostics in **Micro-apps**, file/import/export acti
 The menu's **Tools** submenu holds config, reload and Copy Agent Prompt; **Ting** holds About and updates.
 
 With **Show Now and Next in Selecta** enabled, an upcoming event appears 15 minutes
-before it starts. An event in progress stays for 15 minutes after it starts or until
-it ends, whichever comes first. Rows show time relative to the start, such as
+before it starts. **Keep current event visible for** sets how long it stays after it
+starts: 25%, 50% (default), 75%, or 100% of its scheduled duration. At 50%, a
+30-minute meeting stays for 15 minutes. At 100%, it stays until it ends.
+Rows show time relative to the start, such as
 `in 4 min`, `now` or `2 min ago`. A circle in the calendar’s color is outlined before
 the start and filled after it. A checkmark means you accepted; a question mark
 means you tentatively accepted. Declined, canceled and all-day events are omitted.

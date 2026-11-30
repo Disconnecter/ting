@@ -225,6 +225,30 @@ import Testing
         let panel = try JSONDecoder().decode(Item.self, from: Data(#"{"key":"s","label":"Schedule","open":"schedule"}"#.utf8))
         #expect(panel == .open("s", "Schedule", .schedule))
     }
+    @Test func selectaCurrentPercentUsesNumericChoicesAndDefaultsToHalf() throws {
+        #expect(try decode(#"{"schedule":{}}"#).schedule.selectaCurrentPercent == .half)
+        for invalid in ["null", "0", "60", #""75""#] {
+            let config = try decode("""
+                {"schedule":{"selectaCurrentPercent":\(invalid)}}
+                """)
+            #expect(config.schedule.selectaCurrentPercent == .half)
+        }
+        for percent in SelectaCurrentEventPercent.allCases {
+            let config = try decode("""
+                {"schedule":{"selectaCurrentPercent":\(percent.rawValue)}}
+                """)
+            #expect(config.schedule.selectaCurrentPercent == percent)
+            let data = ConfigCodec.encode(config)
+            let encoded = String(decoding: data, as: UTF8.self)
+            if percent == .half {
+                #expect(!encoded.contains("selectaCurrentPercent"))
+            } else {
+                #expect(encoded.contains("\"selectaCurrentPercent\" : \(percent.rawValue)"))
+            }
+            #expect(try ConfigCodec.decode(data) == config)
+        }
+    }
+
     @Test func scheduleShortcutRulesReserveMenuKeysAndPreventDuplicates() throws {
         let settings = ScheduleSettings()
         let custom = try #require(Hotkey(string: "option+o"))

@@ -184,7 +184,7 @@ final class ScheduleServiceTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://meet.google.com/abc-defg-hij"))
         let event = ScheduleEvent(id: "join", calendarID: "work", calendarTitle: "Work", title: "Daily",
                                   meeting: ScheduleMeetingLink(url: url, platform: .googleMeet),
-                                  start: now.addingTimeInterval(-840), end: now.addingTimeInterval(180))
+                                  start: now.addingTimeInterval(-840), end: now.addingTimeInterval(960))
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
         let model = ScheduleModel(service: service)
         var opened: [URL] = []
@@ -198,7 +198,10 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertTrue(controller.joinFromSelecta(target, at: now))
         XCTAssertEqual(controller.glance(at: now.addingTimeInterval(59))?.current?.id, event.id)
         XCTAssertFalse(controller.joinFromSelecta(target, at: now.addingTimeInterval(60)))
-        XCTAssertNotNil(controller.glance(at: now.addingTimeInterval(301)))
+        config.schedule.selectaCurrentPercent = .threeQuarters
+        controller.configure(config)
+        XCTAssertEqual(controller.glance(at: now.addingTimeInterval(301))?.current?.id, event.id)
+        XCTAssertFalse(controller.joinFromSelecta(target, at: now.addingTimeInterval(510)))
         XCTAssertNil(controller.glance(at: now.addingTimeInterval(7 * 86_400)))
         config.schedule.calendars = []
         controller.configure(config)

@@ -378,12 +378,16 @@ public enum ScheduleShortcutRules {
     }
 }
 
-/// Schedule settings: nil means every current and future calendar; an array is an explicit selection.
-/// JSON: {"calendars": [EventKit calendar identifiers] or null, "showInSelecta": false,
-///        "hideEventTitles": false, "selectaPosition": "top" | "bottom", "openTarget": "ting" | "calendar",
-///        "openShortcut": "cmd+return", "joinShortcut": "return"}.
 public enum SelectaSchedulePosition: String, Equatable, Sendable, Codable, CaseIterable {
     case top, bottom
+}
+
+/// How much of an event's duration Selecta shows the in-progress row for.
+public enum SelectaCurrentEventPercent: Int, Equatable, Sendable, Codable, CaseIterable {
+    case quarter = 25
+    case half = 50
+    case threeQuarters = 75
+    case full = 100
 }
 
 public enum ScheduleOpenTarget: String, Equatable, Sendable, Codable, CaseIterable {
@@ -398,6 +402,7 @@ public enum ScheduleOpenTarget: String, Equatable, Sendable, Codable, CaseIterab
     }
 }
 
+/// A nil calendar selection includes all current and future calendars.
 public struct ScheduleSettings: Equatable, Sendable, Codable {
     private var calendarIDs: [String]?
     public var calendars: [String]? {
@@ -408,18 +413,21 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
     public var showInSelecta: Bool
     public var hideEventTitles: Bool
     public var selectaPosition: SelectaSchedulePosition
+    public var selectaCurrentPercent: SelectaCurrentEventPercent
     public var openTarget: ScheduleOpenTarget
     public var openShortcut: Hotkey
     public var joinShortcut: Hotkey
 
     public init(calendars: [String]? = nil, showInSelecta: Bool = false, hideEventTitles: Bool = false,
-                selectaPosition: SelectaSchedulePosition = .bottom, openTarget: ScheduleOpenTarget = .mySchedule,
+                selectaPosition: SelectaSchedulePosition = .bottom, selectaCurrentPercent: SelectaCurrentEventPercent = .half,
+                openTarget: ScheduleOpenTarget = .mySchedule,
                 openShortcut: Hotkey = ScheduleShortcutRules.defaultShortcut(for: .openEvent),
                 joinShortcut: Hotkey = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)) {
         calendarIDs = calendars.map(Self.normalized)
         self.showInSelecta = showInSelecta
         self.hideEventTitles = hideEventTitles
         self.selectaPosition = selectaPosition
+        self.selectaCurrentPercent = selectaCurrentPercent
         self.openTarget = openTarget
         self.openShortcut = ScheduleShortcutRules.normalized(openShortcut, for: .openEvent)
         self.joinShortcut = ScheduleShortcutRules.normalized(joinShortcut, for: .joinMeeting)
@@ -431,7 +439,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case calendars, showInSelecta, hideEventTitles, selectaPosition, openTarget, openShortcut, joinShortcut
+        case calendars, showInSelecta, hideEventTitles, selectaPosition, selectaCurrentPercent, openTarget, openShortcut, joinShortcut
     }
 
     public init(from decoder: Decoder) throws {
@@ -446,6 +454,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         let hideEventTitles = try container.decodeIfPresent(Bool.self, forKey: .hideEventTitles) ?? false
         let selectaPosition = (try? container.decodeIfPresent(String.self, forKey: .selectaPosition))
             .flatMap { $0.flatMap(SelectaSchedulePosition.init(rawValue:)) } ?? .bottom
+        let selectaCurrentPercent = (try? container.decode(SelectaCurrentEventPercent.self, forKey: .selectaCurrentPercent)) ?? .half
         let openTarget = (try? container.decodeIfPresent(String.self, forKey: .openTarget))
             .flatMap { $0.flatMap(ScheduleOpenTarget.init(rawValue:)) } ?? .mySchedule
         let openShortcut = try container.decodeIfPresent(Hotkey.self, forKey: .openShortcut)
@@ -453,8 +462,8 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         let joinShortcut = try container.decodeIfPresent(Hotkey.self, forKey: .joinShortcut)
             ?? ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
         self.init(calendars: decodedCalendarIDs, showInSelecta: showInSelecta, hideEventTitles: hideEventTitles,
-                  selectaPosition: selectaPosition, openTarget: openTarget,
-                  openShortcut: openShortcut, joinShortcut: joinShortcut)
+                  selectaPosition: selectaPosition, selectaCurrentPercent: selectaCurrentPercent,
+                  openTarget: openTarget, openShortcut: openShortcut, joinShortcut: joinShortcut)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -467,6 +476,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         if showInSelecta { try container.encode(true, forKey: .showInSelecta) }
         if hideEventTitles { try container.encode(true, forKey: .hideEventTitles) }
         if selectaPosition != .bottom { try container.encode(selectaPosition.rawValue, forKey: .selectaPosition) }
+        if selectaCurrentPercent != .half { try container.encode(selectaCurrentPercent, forKey: .selectaCurrentPercent) }
         if openTarget != .mySchedule { try container.encode(openTarget.rawValue, forKey: .openTarget) }
         if openShortcut != ScheduleShortcutRules.defaultShortcut(for: .openEvent) {
             try container.encode(openShortcut, forKey: .openShortcut)

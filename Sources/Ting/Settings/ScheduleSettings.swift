@@ -36,6 +36,13 @@ struct ScheduleSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(!model.config.schedule.showInSelecta)
+                Picker("Keep current event visible for", selection: model.binding(\.schedule.selectaCurrentPercent)) {
+                    ForEach(SelectaCurrentEventPercent.allCases, id: \.self) { percent in
+                        let label = (Double(percent.rawValue) / 100).formatted(.percent)
+                        Text(percent == .full ? "\(label) (until it ends)" : label).tag(percent)
+                    }
+                }
+                .disabled(!model.config.schedule.showInSelecta)
                 Picker("Open event in", selection: model.binding(\.schedule.openTarget)) {
                     ForEach(ScheduleOpenTarget.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
@@ -48,8 +55,8 @@ struct ScheduleSettingsView: View {
                     ScheduleHotkeyField(action: .joinMeeting)
                 }
                 .disabled(!model.config.schedule.showInSelecta)
-                Text("See events from selected calendars 15 minutes before and after they start, or until they end if shorter. " +
-                     "Use ↑↓ to select one. ⌘↑ jumps to calendar rows at the top; ⌘↓ jumps to rows at the bottom.")
+                Text("Events appear 15 minutes before they start. After that, the selected percentage sets how long they stay visible. " +
+                     "Use ↑↓ to select an event. ⌘↑ jumps to calendar rows at the top; ⌘↓ jumps to rows at the bottom.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Selecta") }
             .id("schedule-selecta")

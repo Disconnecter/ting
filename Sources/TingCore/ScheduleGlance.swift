@@ -41,7 +41,7 @@ public struct ScheduleGlance: Equatable, Sendable {
         }
     }
 
-    public static let window: TimeInterval = 15 * 60
+    private static let upcomingWindow: TimeInterval = 15 * 60
 
     public let current: ScheduleEvent?
     public let next: ScheduleEvent?
@@ -51,11 +51,13 @@ public struct ScheduleGlance: Equatable, Sendable {
     /// Recompute at the next row visibility or relative time change, using the cached events.
     public let nextChange: Date?
 
-    public init(events: [ScheduleEvent], now: Date) {
+    public init(events: [ScheduleEvent], now: Date, currentPercent: SelectaCurrentEventPercent = .half) {
         let timed = events.filter { !$0.isAllDay && !$0.isDeclined && $0.start < $0.end && now < $0.end }
+        let fraction = Double(currentPercent.rawValue) / 100
         let entries = timed.map { event in
-            (event: event, appears: event.start.addingTimeInterval(-Self.window),
-             disappears: min(event.end, event.start.addingTimeInterval(Self.window)))
+            let duration = event.end.timeIntervalSince(event.start)
+            let cutoff = currentPercent == .full ? event.end : event.start.addingTimeInterval(duration * fraction)
+            return (event: event, appears: event.start.addingTimeInterval(-Self.upcomingWindow), disappears: cutoff)
         }
         current = entries.filter { $0.event.start <= now && now < $0.disappears }.map(\.event).min { lhs, rhs in
             if (lhs.meeting != nil) != (rhs.meeting != nil) { return lhs.meeting != nil }

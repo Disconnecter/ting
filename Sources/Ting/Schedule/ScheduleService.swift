@@ -122,6 +122,7 @@ final class ScheduleModel {
     var showHeader = true
     var selectedCalendarIDs: [String]?
 
+    @ObservationIgnored private var selectaCurrentPercent = SelectaCurrentEventPercent.half
     @ObservationIgnored private let service: any ScheduleServing
     @ObservationIgnored private var refreshSerial = 0
     @ObservationIgnored private var snapshotRange: Range<Date>?
@@ -144,6 +145,7 @@ final class ScheduleModel {
 
     func configure(_ config: Config) {
         showHeader = config.showPanelHeader
+        selectaCurrentPercent = config.schedule.selectaCurrentPercent
         if selectedCalendarIDs != config.schedule.calendars {
             invalidateGlance()
             selectedCalendarIDs = config.schedule.calendars
@@ -159,7 +161,8 @@ final class ScheduleModel {
     func glance(at date: Date) -> ScheduleGlance? {
         guard access.canRead, service.mayUseCachedEvents, let snapshotRange, snapshotRange.contains(date),
               calendars.contains(where: { calendarIsSelected($0.id) }) else { return nil }
-        return ScheduleGlance(events: events.filter { calendarIsSelected($0.calendarID) }, now: date)
+        return ScheduleGlance(events: events.filter { calendarIsSelected($0.calendarID) }, now: date,
+                              currentPercent: selectaCurrentPercent)
     }
 
     func updateNow(_ date: Date = Date()) {

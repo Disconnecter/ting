@@ -33,7 +33,7 @@ struct ScheduleGlanceTests {
         #expect(tooEarly.next == nil)
         #expect(tooEarly.join == nil)
         #expect(tooEarly.nextChange == now)
-        let atThreshold = ScheduleGlance(events: [current, next], now: now)
+        let atThreshold = ScheduleGlance(events: [current, next], now: now, currentPercent: .quarter)
         #expect(atThreshold.next == next)
         #expect(atThreshold.join?.eventID == next.id)
         #expect(atThreshold.join?.isEarly == true)
@@ -43,19 +43,26 @@ struct ScheduleGlanceTests {
         #expect(noJoin.join == nil)
     }
 
-    @Test(arguments: [300, 900, 1_800])
-    func currentEventDisappearsAtItsEndOrFifteenMinutesAfterStart(length: Int) {
+    @Test(arguments: [
+        (30, SelectaCurrentEventPercent.quarter, 7.5),
+        (900, .half, 450),
+        (1_800, .threeQuarters, 1_350),
+        (3_600, .full, 3_600),
+    ])
+    func currentEventDisappearsAtTheSelectedShareOfItsDuration(
+        length: Int, percent: SelectaCurrentEventPercent, visibleSeconds: TimeInterval
+    ) {
         let meeting = event("meeting", 0, length, link: true)
-        let cutoff = now.addingTimeInterval(Double(min(length, 900)))
-        let started = ScheduleGlance(events: [meeting], now: now)
+        let cutoff = now.addingTimeInterval(visibleSeconds)
+        let started = ScheduleGlance(events: [meeting], now: now, currentPercent: percent)
         #expect(started.current == meeting)
         #expect(started.next == nil)
         #expect(started.join?.isEarly == false)
-        #expect(started.nextChange == now.addingTimeInterval(60))
-        let ending = ScheduleGlance(events: [meeting], now: cutoff.addingTimeInterval(-1))
+        #expect(started.nextChange == now.addingTimeInterval(min(visibleSeconds, 60)))
+        let ending = ScheduleGlance(events: [meeting], now: cutoff.addingTimeInterval(-1), currentPercent: percent)
         #expect(ending.current == meeting)
         #expect(ending.nextChange == cutoff)
-        let clipped = ScheduleGlance(events: [meeting], now: cutoff)
+        let clipped = ScheduleGlance(events: [meeting], now: cutoff, currentPercent: percent)
         #expect(clipped.current == nil)
         #expect(clipped.join == nil)
         #expect(clipped.nextChange == nil)
