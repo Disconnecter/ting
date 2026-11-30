@@ -114,6 +114,8 @@ final class ScheduleServiceTests: XCTestCase {
             XCTFail("should not open Calendar"); return false
         }
 
+        XCTAssertTrue(controller.openFromSelecta(eventID: "missing"))
+        XCTAssertTrue(controller.isOpen)
         XCTAssertTrue(controller.openFromSelecta(eventID: "meeting"))
         XCTAssertTrue(controller.isOpen)
         XCTAssertEqual(model.selectedEventID, "meeting")
