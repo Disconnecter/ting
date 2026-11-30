@@ -127,19 +127,22 @@ window gaps and direct window hotkeys in **Windows**, EventKit access and calend
 permissions and micro-app diagnostics in **Micro-apps**, file/import/export actions in **Advanced**.
 The menu's **Tools** submenu holds config, reload and Copy Agent Prompt; **Ting** holds About and updates.
 
-With **Show Now and Next in Selecta** enabled, **Next** appears 15 minutes before
-an event starts. **Now** shows it for the first 15 minutes, or until it ends if
-shorter. When neither row applies, calendar rows are hidden. They can appear above
-or below bindings. Use **↑↓** to select a calendar row. **⌘↑** jumps to a calendar
-section at the top; **⌘↓** jumps to one at the bottom. By default **⌘↵** opens the
-selected event in My Schedule and **↵** joins its recognized meeting link. Set
-**Open event in** to **Calendar** to have **⌘↵** open the event in Calendar instead. Both
-shortcuts can be recorded in **Settings › My Schedule**. They act only while a
-calendar row is selected, must differ, and cannot replace Selecta navigation,
-Settings, close or quit shortcuts or reuse a global Ting hotkey. A dot matches the event’s calendar color. A
-checkmark means you accepted; a question mark means you tentatively accepted. If
-the calendar provider does not report your response, Ting shows no badge. Calendar
-rows omit all-day events and never open a link automatically.
+With **Show Now and Next in Selecta** enabled, an upcoming event appears 15 minutes
+before it starts. An event in progress stays for 15 minutes after it starts or until
+it ends, whichever comes first. Rows show time relative to the start, such as
+`in 4 min`, `now` or `2 min ago`. A circle in the calendar’s color is outlined before
+the start and filled after it. A checkmark means you accepted; a question mark
+means you tentatively accepted. Declined, canceled and all-day events are omitted.
+
+Calendar rows can appear above or below bindings. Use **↑↓** to select a row.
+**⌘↑** jumps to a calendar section at the top; **⌘↓** jumps to one at the bottom.
+By default **⌘↵** opens the selected event in My Schedule. Set **Open event in** to
+**Calendar** to open it in Calendar instead. **↵** joins a recognized meeting
+(camera icon) or opens the event’s explicit web URL (link icon) when no meeting
+service is recognized. It never opens a link automatically. Hover over a row to
+see its shortcuts. Both shortcuts can be recorded in **Settings › My Schedule**.
+They act only while a calendar row is selected, must differ, and cannot replace
+Selecta navigation, Settings, close or quit shortcuts or reuse a global Ting hotkey.
 
 For development, launch a debug build with `TING_MOCK_CALENDAR=1` and a temporary
 `TING_CONFIG`. Choose **All** calendars and enable **Show Now and Next in Selecta**.

@@ -15,51 +15,82 @@ struct LeaderScheduleRowView: View {
         Button(action: action) {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
                 HStack(spacing: PickerMetrics.columnSpacing) {
-                    Text(row.title)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.tingAmber)
-                        .frame(width: 28, alignment: .leading)
-                    Circle().fill(ScheduleFormat.color(row.event.calendarColorHex))
-                        .frame(width: 8, height: 8)
-                        .help(hideTitles ? "" : row.event.calendarTitle)
-                        .accessibilityLabel(row.event.calendarTitle)
-                        .accessibilityHidden(hideTitles)
-                    Text(detail)
+                    statusIcon
+                    Text(title)
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let response = row.event.rsvp {
-                        ScheduleRSVPBadge(response: response, compact: true)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(relativeTime)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(timeColor)
+                        .fixedSize()
+                    if row.event.selectaJoinURL != nil {
+                        Image(systemName: row.event.meeting == nil ? "link" : "video.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.tingAmber)
+                            .frame(width: 16)
                     }
-                    Spacer(minLength: 8)
-                    HStack(spacing: 5) {
-                        Text(openShortcut.display).help("Open in \(openTarget.title)")
-                        if row.event.meeting != nil {
-                            Text(joinShortcut.display).help("Join meeting")
-                        }
-                    }
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(Color.tingAmber)
                 }
             }
         }
         .buttonStyle(.plain)
+        .help("\(title)\n\(shortcutHelp)")
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint(row.event.meeting == nil
-            ? "\(openShortcut.display) opens \(openTarget.title)"
-            : "\(openShortcut.display) opens \(openTarget.title). \(joinShortcut.display) joins the meeting.")
+        .accessibilityHint(shortcutHelp)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var detail: String {
-        let title = hideTitles ? (row.kind == .current ? "In an event" : "Event") : row.event.title
-        let time = (row.kind == .current ? row.event.end : row.event.start)
-            .formatted(date: .omitted, time: .shortened)
-        return row.kind == .current ? "\(title) · until \(time)" : "\(title) · \(time)"
+    private var title: String {
+        hideTitles ? (row.kind == .current ? "In an event" : "Event") : row.event.title
+    }
+
+    private var statusIcon: some View {
+        let rgb = RGB(hex: "#" + row.event.calendarColorHex) ?? RGB(hex: 0x888888)
+        let color = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+        let current = row.kind == .current
+        let glyphColor: Color = current
+            ? (rgb.contrast(with: RGB(hex: 0)) >= rgb.contrast(with: RGB(hex: 0xffffff)) ? .black : .white)
+            : .tingInk
+        return ZStack {
+            if current { Circle().fill(color) } else { Circle().strokeBorder(color, lineWidth: 1.5) }
+            if let response = row.event.rsvp {
+                Image(systemName: response == .accepted ? "checkmark" : "questionmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(glyphColor)
+            }
+        }
+        .frame(width: 18, height: 18)
+    }
+
+    private var relativeTime: String {
+        switch row.relativeStart {
+        case .upcoming(let minutes): "in \(minutes) min"
+        case .now: "now"
+        case .started(let minutes): "\(minutes) min ago"
+        }
+    }
+
+    private var timeColor: Color {
+        switch row.relativeStart {
+        case .upcoming(let minutes) where minutes <= 5: .tingAmber
+        case .now: .tingDanger
+        case .started(let minutes) where minutes < 5: .tingDanger
+        default: .tingMuted
+        }
     }
 
     private var accessibilityLabel: String {
-        let title = hideTitles ? (row.kind == .current ? "In an event" : "Event") : row.event.title
-        return "\(row.title), \(title)"
+        [title, row.kind == .current ? "In progress" : "Upcoming", relativeTime,
+         hideTitles ? nil : row.event.calendarTitle, row.event.rsvp?.title]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var shortcutHelp: String {
+        let open = "\(openShortcut.display) opens \(openTarget.title)."
+        guard row.event.selectaJoinURL != nil else { return open }
+        return open + (row.event.meeting == nil
+            ? " \(joinShortcut.display) opens the event link."
+            : " \(joinShortcut.display) joins the meeting.")
     }
 }

@@ -5,11 +5,12 @@ import TingCore
 struct ScheduleGlanceTests {
     private let now = Date(timeIntervalSince1970: 43_200) // noon UTC
 
-    private func event(_ id: String, _ start: Int, _ end: Int, link: Bool = false, allDay: Bool = false) -> ScheduleEvent {
+    private func event(_ id: String, _ start: Int, _ end: Int, link: Bool = false, allDay: Bool = false,
+                       eventURL: URL? = nil, declined: Bool = false) -> ScheduleEvent {
         let meeting = link ? ScheduleMeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, platform: .googleMeet) : nil
         return ScheduleEvent(id: id, calendarID: "work", calendarTitle: "Work", title: id, meeting: meeting,
                              start: now.addingTimeInterval(Double(start)), end: now.addingTimeInterval(Double(end)),
-                             isAllDay: allDay)
+                             isAllDay: allDay, eventURL: eventURL, isDeclined: declined)
     }
 
     @Test func currentJoinTakesPriorityAndIsShownEvenWhenEventsOverlap() {
@@ -50,8 +51,10 @@ struct ScheduleGlanceTests {
         #expect(started.current == meeting)
         #expect(started.next == nil)
         #expect(started.join?.isEarly == false)
-        #expect(started.nextChange == cutoff)
-        #expect(ScheduleGlance(events: [meeting], now: cutoff.addingTimeInterval(-1)).current == meeting)
+        #expect(started.nextChange == now.addingTimeInterval(60))
+        let ending = ScheduleGlance(events: [meeting], now: cutoff.addingTimeInterval(-1))
+        #expect(ending.current == meeting)
+        #expect(ending.nextChange == cutoff)
         let clipped = ScheduleGlance(events: [meeting], now: cutoff)
         #expect(clipped.current == nil)
         #expect(clipped.join == nil)
@@ -67,5 +70,48 @@ struct ScheduleGlanceTests {
         #expect(glance.next == midnight)
         #expect(glance.join?.eventID == midnight.id)
         #expect(glance.nextChange == midnight.start)
+    }
+
+    @Test(arguments: [
+        (-900, ScheduleGlance.RelativeStart.upcoming(minutes: 15), -840),
+        (-301, .upcoming(minutes: 6), -300),
+        (-300, .upcoming(minutes: 5), -240),
+        (-1, .upcoming(minutes: 1), 0),
+        (0, .now, 60),
+        (59, .now, 60),
+        (60, .started(minutes: 1), 120),
+        (299, .started(minutes: 4), 300),
+        (300, .started(minutes: 5), 360),
+    ])
+    func relativeTimeChangesAtMinuteBoundaries(offset: Int, label: ScheduleGlance.RelativeStart, nextUpdate: Int) {
+        let meeting = event("meeting", 0, 900)
+        let glance = ScheduleGlance(events: [meeting], now: now.addingTimeInterval(Double(offset)))
+        #expect((offset < 0 ? glance.nextStart : glance.currentStart) == label)
+        #expect(glance.nextChange == now.addingTimeInterval(Double(nextUpdate)))
+    }
+
+    @Test func declinedEventsDoNotTakeSlotsOrOfferJoin() {
+        let declinedCurrent = event("declined-current", -60, 60, link: true, declined: true)
+        let declinedNext = event("declined-next", 60, 180, link: true, declined: true)
+        let current = event("current", -60, 600)
+        let next = event("next", 300, 900)
+        let glance = ScheduleGlance(events: [declinedCurrent, declinedNext, current, next], now: now)
+        #expect(glance.current == current)
+        #expect(glance.next == next)
+        #expect(glance.join == nil)
+        #expect(glance.join(for: declinedCurrent.id) == nil)
+        #expect(glance.join(for: declinedNext.id) == nil)
+        #expect(ScheduleGlance(events: [declinedCurrent, declinedNext], now: now).nextChange == nil)
+    }
+
+    @Test func explicitWebLinkIsASelectaFallbackButRecognizedMeetingsWin() throws {
+        let web = try #require(URL(string: "https://example.test/room"))
+        let generic = event("generic", -60, 600, eventURL: web)
+        let recognized = event("known", 0, 600, link: true, eventURL: web)
+        let file = event("file", 60, 600, eventURL: URL(fileURLWithPath: "/tmp/room"))
+        #expect(generic.meeting == nil)
+        #expect(ScheduleGlance(events: [generic], now: now).join?.url == web)
+        #expect(ScheduleGlance(events: [generic, recognized], now: now).join?.url == recognized.meeting?.url)
+        #expect(ScheduleGlance(events: [file], now: now).join == nil)
     }
 }

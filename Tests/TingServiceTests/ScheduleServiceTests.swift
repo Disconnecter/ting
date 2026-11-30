@@ -256,10 +256,12 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(glance.next?.rsvp, .tentative)
         XCTAssertEqual(glance.current?.calendarColorHex, "579BFF")
         XCTAssertEqual(glance.next?.calendarColorHex, "B186F4")
-        let link = try XCTUnwrap(glance.join?.meeting.url)
+        let link = try XCTUnwrap(glance.join?.url)
         XCTAssertEqual(link.host, "example.invalid")
         XCTAssertTrue(SchedulePreview.simulateOpen(link))
         XCTAssertNotNil(glance.next?.calendarURL)
+        XCTAssertNil(glance.next?.meeting)
+        XCTAssertEqual(glance.next?.selectaJoinURL?.host, "example.invalid")
         let noEvents = try await service.load(from: now, to: now.addingTimeInterval(3_600), calendarIDs: [])
         XCTAssertTrue(noEvents.events.isEmpty)
         let selected = try await service.load(from: now, to: now.addingTimeInterval(3_600),

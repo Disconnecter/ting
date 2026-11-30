@@ -41,6 +41,13 @@ import BobukUI
         let now = Date(timeIntervalSince1970: 43_200)
         let service = MockScheduleService(startedAt: now)
         let data = try await service.load(from: now.addingTimeInterval(-600), to: now.addingTimeInterval(3_600), calendarIDs: nil)
+        let events = data.events.map { event in
+            guard event.id == "team-sync" else { return event }
+            var longEvent = event
+            longEvent.title = "Team sync: roadmap and next milestones"
+            longEvent.start = now.addingTimeInterval(240)
+            return longEvent
+        }
         let previous = NSApp.appearance
         NSApp.appearance = NSAppearance(named: .darkAqua)
         defer { NSApp.appearance = previous }
@@ -52,7 +59,7 @@ import BobukUI
             config.schedule.selectaPosition = position
             controller.configure(config)
             controller.session.leader = "f13"
-            controller.session.scheduleGlance = ScheduleGlance(events: data.events, now: now)
+            controller.session.scheduleGlance = ScheduleGlance(events: events, now: now)
             try render(LeaderMenuView(session: controller.session, onSelect: { _ in XCTFail("Unexpected action") },
                                       onDismiss: {}, onOpenSettings: {}),
                        name: "selecta-schedule-\(position.rawValue)", width: 340)

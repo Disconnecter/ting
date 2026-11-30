@@ -25,7 +25,7 @@ struct MockScheduleService: ScheduleServing {
         let events = [
             meeting("design-review", "Design review", starts: -120, ends: 480, rsvp: .accepted),
             meeting("workshop", "Workshop", starts: -120, ends: 900, calendar: Self.personal, rsvp: .tentative),
-            meeting("team-sync", "Team sync", starts: 600, ends: 2_400, calendar: Self.personal, rsvp: .tentative),
+            meeting("team-sync", "Team sync", starts: 600, ends: 2_400, calendar: Self.personal, rsvp: .tentative, platform: nil),
             meeting("writing-block", "Writing block", starts: 600, ends: 1_800),
             meeting("planning", "Planning", starts: 4_200, ends: 6_000, rsvp: .accepted),
         ].filter { event in
@@ -37,13 +37,15 @@ struct MockScheduleService: ScheduleServing {
     func requestAccess() async throws -> ScheduleAccess { .fullAccess }
 
     private func meeting(_ id: String, _ title: String, starts: TimeInterval, ends: TimeInterval,
-                         calendar: ScheduleCalendarInfo = Self.work, rsvp: ScheduleRSVP? = nil) -> ScheduleEvent {
+                         calendar: ScheduleCalendarInfo = Self.work, rsvp: ScheduleRSVP? = nil,
+                         platform: ScheduleMeetingPlatform? = .googleMeet) -> ScheduleEvent {
         // A placeholder used only to exercise join eligibility; the preview never opens it.
-        let link = ScheduleMeetingLink(url: URL(string: "https://example.invalid/preview-meeting")!, platform: .googleMeet)
+        let url = URL(string: "https://example.invalid/\(id)")!
+        let link = platform.map { ScheduleMeetingLink(url: url, platform: $0) }
         return ScheduleEvent(id: id, calendarID: calendar.id, calendarTitle: calendar.title,
                              calendarColorHex: calendar.colorHex, title: title, meeting: link,
                              start: startedAt.addingTimeInterval(starts), end: startedAt.addingTimeInterval(ends), rsvp: rsvp,
-                             calendarItemID: "preview-\(id)")
+                             calendarItemID: "preview-\(id)", eventURL: url)
     }
 }
 #endif

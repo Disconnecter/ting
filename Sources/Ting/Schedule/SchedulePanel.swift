@@ -128,8 +128,8 @@ final class ScheduleController: NSObject {
     @discardableResult
     func joinFromSelecta(_ shown: ScheduleGlance.Join, at date: Date = Date()) -> Bool {
         guard let current = glance(at: date)?.join(for: shown.eventID),
-              current.meeting == shown.meeting else { return false }
-        return openURL(current.meeting.url)
+              current.url == shown.url else { return false }
+        return openURL(current.url)
     }
 
     private func refreshIfIdle() async {

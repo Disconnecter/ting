@@ -67,7 +67,8 @@ actor EventKitScheduleService: ScheduleServing {
         let occurrence = Int(event.startDate.timeIntervalSinceReferenceDate)
         let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
         let meeting = ScheduleMeetingDetector.find(eventURL: event.url, location: location, notes: event.notes)
-        let rsvp = response(for: event.attendees?.first(where: \.isCurrentUser)?.participantStatus)
+        let participantStatus = event.attendees?.first(where: \.isCurrentUser)?.participantStatus
+        let rsvp = response(for: participantStatus)
         return ScheduleEvent(
             id: "\(baseID)-\(occurrence)", calendarID: calendar?.calendarIdentifier ?? "",
             calendarTitle: calendar?.title ?? "Calendar",
@@ -75,7 +76,7 @@ actor EventKitScheduleService: ScheduleServing {
             title: event.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Untitled event",
             location: location?.nilIfEmpty, meeting: meeting, start: event.startDate, end: event.endDate,
             isAllDay: event.isAllDay, isBusy: event.availability != .free, rsvp: rsvp,
-            calendarItemID: event.calendarItemIdentifier)
+            calendarItemID: event.calendarItemIdentifier, eventURL: event.url, isDeclined: participantStatus == .declined)
     }
 
     static func response(for status: EKParticipantStatus?) -> ScheduleRSVP? {

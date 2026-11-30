@@ -36,7 +36,7 @@ public enum ScheduleRSVP: Equatable, Sendable {
 }
 
 /// A privacy-minimized value copy of an EventKit event. Notes never cross the service boundary;
-/// only a recognized meeting link detected from EventKit fields may be retained in memory.
+/// only recognized meeting links and an explicit web URL may be retained in memory.
 public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var id: String
     public var calendarID: String
@@ -45,7 +45,11 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var title: String
     public var location: String?
     public var meeting: ScheduleMeetingLink?
+    private let fallbackWebLink: URL?
+    /// Prefer a recognized meeting. Otherwise use only the event's explicit HTTP(S) URL.
+    public var selectaJoinURL: URL? { meeting?.url ?? fallbackWebLink }
     public var rsvp: ScheduleRSVP?
+    public var isDeclined: Bool
     public var start: Date
     public var end: Date
     public var isAllDay: Bool
@@ -57,7 +61,7 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public init(id: String, calendarID: String, calendarTitle: String, calendarColorHex: String = "888888",
                 title: String, location: String? = nil, meeting: ScheduleMeetingLink? = nil,
                 start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true, rsvp: ScheduleRSVP? = nil,
-                calendarItemID: String? = nil) {
+                calendarItemID: String? = nil, eventURL: URL? = nil, isDeclined: Bool = false) {
         self.id = id
         self.calendarID = calendarID
         self.calendarTitle = calendarTitle
@@ -65,7 +69,11 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
         self.title = title
         self.location = location
         self.meeting = meeting
+        self.fallbackWebLink = eventURL.flatMap { url in
+            meeting == nil && ScheduleMeetingDetector.isWebURL(url) ? url : nil
+        }
         self.rsvp = rsvp
+        self.isDeclined = isDeclined
         self.start = start
         self.end = end
         self.isAllDay = isAllDay

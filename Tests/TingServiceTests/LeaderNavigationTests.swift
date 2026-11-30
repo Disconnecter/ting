@@ -91,7 +91,7 @@ final class LeaderNavigationTests: XCTestCase {
         let glance = ScheduleGlance(events: [event], now: now)
         controller.readScheduleGlance = { glance }
         var joined: [URL] = []
-        controller.onJoinMeeting = { joined.append($0.meeting.url); return true }
+        controller.onJoinMeeting = { joined.append($0.url); return true }
         controller.leaderPressed(at: 1)
         controller.leaderReleased()
         XCTAssertEqual(controller.session.scheduleGlance, glance)
@@ -142,20 +142,19 @@ final class LeaderNavigationTests: XCTestCase {
     func testReturnJoinsSelectedOverlappingCalendarRow() throws {
         let now = Date()
         let currentURL = try XCTUnwrap(URL(string: "https://meet.google.com/current-room"))
-        let nextURL = try XCTUnwrap(URL(string: "https://meet.google.com/next-room"))
+        let nextURL = try XCTUnwrap(URL(string: "https://example.test/next-room"))
         let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
                                     meeting: ScheduleMeetingLink(url: currentURL, platform: .googleMeet),
                                     start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
         let next = ScheduleEvent(id: "next", calendarID: "work", calendarTitle: "Work", title: "Next",
-                                 meeting: ScheduleMeetingLink(url: nextURL, platform: .googleMeet),
-                                 start: now.addingTimeInterval(300), end: now.addingTimeInterval(900))
+                                 start: now.addingTimeInterval(300), end: now.addingTimeInterval(900), eventURL: nextURL)
         let controller = LeaderController(presentsWindow: false)
         var config = Config()
         config.items = [action("a")]
         controller.configure(config)
         controller.readScheduleGlance = { ScheduleGlance(events: [current, next], now: now) }
         var joined: [URL] = []
-        controller.onJoinMeeting = { joined.append($0.meeting.url); return true }
+        controller.onJoinMeeting = { joined.append($0.url); return true }
         controller.leaderPressed(at: 1)
         controller.leaderReleased()
 
@@ -164,6 +163,27 @@ final class LeaderNavigationTests: XCTestCase {
         press(VirtualKey.returnKey, in: controller)
         XCTAssertEqual(joined, [nextURL])
         XCTAssertFalse(controller.isOpen)
+    }
+
+    func testSelectedCalendarRowStaysSelectedAcrossStartAndMinuteChanges() {
+        let start = Date()
+        let event = ScheduleEvent(id: "meeting", calendarID: "work", calendarTitle: "Work", title: "Meeting",
+                                  start: start, end: start.addingTimeInterval(600))
+        let controller = controller([action("a")])
+        var now = start.addingTimeInterval(-60)
+        controller.readScheduleGlance = { ScheduleGlance(events: [event], now: now) }
+        controller.updateScheduleGlance()
+        press(VirtualKey.down, in: controller, flags: .command)
+        XCTAssertEqual(controller.session.selectedScheduleRow?.relativeStart, .upcoming(minutes: 1))
+
+        now = start
+        controller.updateScheduleGlance()
+        XCTAssertEqual(controller.session.selectedScheduleRow?.id, event.id)
+        XCTAssertEqual(controller.session.selectedScheduleRow?.relativeStart, .now)
+
+        now = start.addingTimeInterval(60)
+        controller.updateScheduleGlance()
+        XCTAssertEqual(controller.session.selectedScheduleRow?.relativeStart, .started(minutes: 1))
     }
 
     func testCustomScheduleShortcutsOpenAndJoinSelectedRow() throws {
@@ -194,7 +214,7 @@ final class LeaderNavigationTests: XCTestCase {
 
         let joining = makeController()
         var joined: [URL] = []
-        joining.onJoinMeeting = { joined.append($0.meeting.url); return true }
+        joining.onJoinMeeting = { joined.append($0.url); return true }
         press(try XCTUnwrap(KeyCodes.code(for: "j")), in: joining, flags: .control)
         XCTAssertEqual(joined, [url])
         XCTAssertFalse(joining.isOpen)

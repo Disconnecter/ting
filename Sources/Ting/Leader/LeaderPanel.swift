@@ -67,8 +67,8 @@ struct LeaderScheduleRow: Identifiable, Equatable {
 
     let kind: Kind
     let event: ScheduleEvent
-    var id: String { "\(kind.rawValue):\(event.id)" }
-    var title: String { kind == .current ? "Now" : "Next" }
+    let relativeStart: ScheduleGlance.RelativeStart
+    var id: String { event.id }
 }
 
 /// What the leader menu shows. Updated by `LeaderController`.
@@ -87,8 +87,14 @@ final class LeaderSession {
 
     var scheduleRows: [LeaderScheduleRow] {
         guard path.isEmpty, let scheduleGlance else { return [] }
-        return [scheduleGlance.current.map { LeaderScheduleRow(kind: .current, event: $0) },
-                scheduleGlance.next.map { LeaderScheduleRow(kind: .next, event: $0) }].compactMap { $0 }
+        var rows: [LeaderScheduleRow] = []
+        if let event = scheduleGlance.current, let time = scheduleGlance.currentStart {
+            rows.append(LeaderScheduleRow(kind: .current, event: event, relativeStart: time))
+        }
+        if let event = scheduleGlance.next, let time = scheduleGlance.nextStart {
+            rows.append(LeaderScheduleRow(kind: .next, event: event, relativeStart: time))
+        }
+        return rows
     }
 
     var rowCount: Int { items.count + scheduleRows.count }

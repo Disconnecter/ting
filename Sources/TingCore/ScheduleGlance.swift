@@ -4,26 +4,62 @@ import Foundation
 public struct ScheduleGlance: Equatable, Sendable {
     public struct Join: Equatable, Sendable {
         public let eventID: String
-        public let meeting: ScheduleMeetingLink
+        public let url: URL
         public let isEarly: Bool
+
+        fileprivate init?(event: ScheduleEvent, isEarly: Bool) {
+            guard let url = event.selectaJoinURL else { return nil }
+            self.eventID = event.id
+            self.url = url
+            self.isEarly = isEarly
+        }
+    }
+
+    public enum RelativeStart: Equatable, Sendable {
+        case upcoming(minutes: Int)
+        case now
+        case started(minutes: Int)
+
+        fileprivate init(start: Date, now: Date) {
+            let minutes = now.timeIntervalSince(start) / 60
+            if minutes < 0 {
+                self = .upcoming(minutes: Int(ceil(-minutes)))
+            } else if minutes < 1 {
+                self = .now
+            } else {
+                self = .started(minutes: Int(minutes))
+            }
+        }
+
+        fileprivate func nextUpdate(from start: Date) -> Date {
+            let offset = switch self {
+            case .upcoming(let minutes): 1 - minutes
+            case .now: 1
+            case .started(let minutes): minutes + 1
+            }
+            return start.addingTimeInterval(Double(offset) * 60)
+        }
     }
 
     public static let window: TimeInterval = 15 * 60
 
     public let current: ScheduleEvent?
     public let next: ScheduleEvent?
+    public let currentStart: RelativeStart?
+    public let nextStart: RelativeStart?
     public let join: Join?
-    /// Recompute at the first future visibility boundary, even if the menu stays open.
+    /// Recompute at the next row visibility or relative time change, using the cached events.
     public let nextChange: Date?
 
     public init(events: [ScheduleEvent], now: Date) {
-        let timed = events.filter { !$0.isAllDay && $0.start < $0.end && now < $0.end }
+        let timed = events.filter { !$0.isAllDay && !$0.isDeclined && $0.start < $0.end && now < $0.end }
         let entries = timed.map { event in
             (event: event, appears: event.start.addingTimeInterval(-Self.window),
              disappears: min(event.end, event.start.addingTimeInterval(Self.window)))
         }
         current = entries.filter { $0.event.start <= now && now < $0.disappears }.map(\.event).min { lhs, rhs in
             if (lhs.meeting != nil) != (rhs.meeting != nil) { return lhs.meeting != nil }
+            if (lhs.selectaJoinURL != nil) != (rhs.selectaJoinURL != nil) { return lhs.selectaJoinURL != nil }
             if lhs.end != rhs.end { return lhs.end < rhs.end }
             return lhs.id < rhs.id
         }
@@ -31,23 +67,18 @@ public struct ScheduleGlance: Equatable, Sendable {
             if lhs.start != rhs.start { return lhs.start < rhs.start }
             return lhs.id < rhs.id
         }
-        nextChange = entries.lazy.flatMap { [$0.appears, $0.event.start, $0.disappears] }.filter { now < $0 }.min()
-        if let current, let meeting = current.meeting {
-            join = Join(eventID: current.id, meeting: meeting, isEarly: false)
-        } else if let next, let meeting = next.meeting {
-            join = Join(eventID: next.id, meeting: meeting, isEarly: true)
-        } else {
-            join = nil
-        }
+        currentStart = current.map { RelativeStart(start: $0.start, now: now) }
+        nextStart = next.map { RelativeStart(start: $0.start, now: now) }
+        var boundaries = entries.flatMap { [$0.appears, $0.event.start, $0.disappears] }
+        if let current, let currentStart { boundaries.append(currentStart.nextUpdate(from: current.start)) }
+        if let next, let nextStart { boundaries.append(nextStart.nextUpdate(from: next.start)) }
+        nextChange = boundaries.filter { now < $0 }.min()
+        join = current.flatMap { Join(event: $0, isEarly: false) } ?? next.flatMap { Join(event: $0, isEarly: true) }
     }
 
     public func join(for eventID: String) -> Join? {
-        if let current, current.id == eventID, let meeting = current.meeting {
-            return Join(eventID: current.id, meeting: meeting, isEarly: false)
-        }
-        if let next, next.id == eventID, let meeting = next.meeting {
-            return Join(eventID: next.id, meeting: meeting, isEarly: true)
-        }
+        if let current, current.id == eventID { return Join(event: current, isEarly: false) }
+        if let next, next.id == eventID { return Join(event: next, isEarly: true) }
         return nil
     }
 }
