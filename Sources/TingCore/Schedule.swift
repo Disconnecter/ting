@@ -51,10 +51,13 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var isAllDay: Bool
     /// False for events whose EventKit availability is `free`.
     public var isBusy: Bool
+    /// EventKit `calendarItemIdentifier`, shared by every occurrence of a recurring event.
+    public var calendarItemID: String?
 
     public init(id: String, calendarID: String, calendarTitle: String, calendarColorHex: String = "888888",
                 title: String, location: String? = nil, meeting: ScheduleMeetingLink? = nil,
-                start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true, rsvp: ScheduleRSVP? = nil) {
+                start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true, rsvp: ScheduleRSVP? = nil,
+                calendarItemID: String? = nil) {
         self.id = id
         self.calendarID = calendarID
         self.calendarTitle = calendarTitle
@@ -67,11 +70,13 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
         self.end = end
         self.isAllDay = isAllDay
         self.isBusy = isBusy
+        self.calendarItemID = calendarItemID
     }
 
-    /// Calendar.app's `calshow:` link, which shows the day of the event's start.
+    /// Calendar.app's `ical://ekevent/` link to this event; nil without an EventKit identifier.
+    /// A recurring event opens its series, because every occurrence shares the identifier.
     public var calendarURL: URL? {
-        URL(string: "calshow:\(start.timeIntervalSinceReferenceDate)")
+        calendarItemID.flatMap { URL(string: "ical://ekevent/\($0)") }
     }
 }
 

@@ -74,7 +74,8 @@ actor EventKitScheduleService: ScheduleServing {
             calendarColorHex: calendar.map { colorHex($0.cgColor) } ?? "888888",
             title: event.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Untitled event",
             location: location?.nilIfEmpty, meeting: meeting, start: event.startDate, end: event.endDate,
-            isAllDay: event.isAllDay, isBusy: event.availability != .free, rsvp: rsvp)
+            isAllDay: event.isAllDay, isBusy: event.availability != .free, rsvp: rsvp,
+            calendarItemID: event.calendarItemIdentifier)
     }
 
     static func response(for status: EKParticipantStatus?) -> ScheduleRSVP? {

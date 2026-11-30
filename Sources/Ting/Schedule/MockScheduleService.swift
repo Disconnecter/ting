@@ -42,7 +42,8 @@ struct MockScheduleService: ScheduleServing {
         let link = ScheduleMeetingLink(url: URL(string: "https://example.invalid/preview-meeting")!, platform: .googleMeet)
         return ScheduleEvent(id: id, calendarID: calendar.id, calendarTitle: calendar.title,
                              calendarColorHex: calendar.colorHex, title: title, meeting: link,
-                             start: startedAt.addingTimeInterval(starts), end: startedAt.addingTimeInterval(ends), rsvp: rsvp)
+                             start: startedAt.addingTimeInterval(starts), end: startedAt.addingTimeInterval(ends), rsvp: rsvp,
+                             calendarItemID: "preview-\(id)")
     }
 }
 #endif

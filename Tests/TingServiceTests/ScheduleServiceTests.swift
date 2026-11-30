@@ -122,13 +122,16 @@ final class ScheduleServiceTests: XCTestCase {
         controller.close()
     }
 
-    func testOpenFromSelectaInCalendarOpensEventStartDate() async throws {
-        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func testOpenFromSelectaInCalendarOpensEventKitItem() async throws {
+        let start = Date().addingTimeInterval(3_600)
         let event = ScheduleEvent(id: "review", calendarID: "work", calendarTitle: "Work", title: "Review",
-                                  start: start, end: start.addingTimeInterval(1_800))
-        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
+                                  start: start, end: start.addingTimeInterval(1_800), calendarItemID: "item-1")
+        let unlinked = ScheduleEvent(id: "unlinked", calendarID: "work", calendarTitle: "Work", title: "Unlinked",
+                                     start: start, end: start.addingTimeInterval(1_800))
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar],
+                                                             events: [event, unlinked]))
         let model = ScheduleModel(service: service)
-        await model.refresh(at: start.addingTimeInterval(-600))
+        await model.refresh()
         var opened: [URL] = []
         var result = true
         let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return result }
@@ -137,12 +140,13 @@ final class ScheduleServiceTests: XCTestCase {
         controller.configure(config)
 
         XCTAssertTrue(controller.openFromSelecta(eventID: "review"))
-        XCTAssertEqual(opened, [try XCTUnwrap(event.calendarURL)])
+        XCTAssertEqual(opened, [try XCTUnwrap(URL(string: "ical://ekevent/item-1"))])
         XCTAssertFalse(controller.isOpen)
+        XCTAssertFalse(controller.openFromSelecta(eventID: "unlinked"))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "missing"))
 
         result = false
         XCTAssertFalse(controller.openFromSelecta(eventID: "review"))
-        XCTAssertFalse(controller.openFromSelecta(eventID: "missing"))
         XCTAssertEqual(opened.count, 2)
         XCTAssertFalse(controller.isOpen)
     }
@@ -255,6 +259,7 @@ final class ScheduleServiceTests: XCTestCase {
         let link = try XCTUnwrap(glance.join?.meeting.url)
         XCTAssertEqual(link.host, "example.invalid")
         XCTAssertTrue(SchedulePreview.simulateOpen(link))
+        XCTAssertNotNil(glance.next?.calendarURL)
         let noEvents = try await service.load(from: now, to: now.addingTimeInterval(3_600), calendarIDs: [])
         XCTAssertTrue(noEvents.events.isEmpty)
         let selected = try await service.load(from: now, to: now.addingTimeInterval(3_600),

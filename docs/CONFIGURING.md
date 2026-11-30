@@ -101,8 +101,8 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
   **Settings › My Schedule**. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
   leader menu. `hideEventTitles` keeps timing and Join actions without showing names. `selectaPosition`
-  is `top` or `bottom`. `openTarget` is `ting` (open the event in My Schedule) or `calendar` (show its date in
-  Calendar). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts),
+  is `top` or `bottom`. `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in
+  Calendar; a repeating event opens its series). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
   `hotkey` opens the Chatta agent chat window; `agent` picks a built-in ACP preset id
   (`antigravity`, `codex`, `claude`, `pi`, `kimi`, `gemini`, `opencode`, or `null` to auto-detect);
@@ -133,7 +133,7 @@ shorter. When neither row applies, calendar rows are hidden. They can appear abo
 or below bindings. Use **↑↓** to select a calendar row. **⌘↑** jumps to a calendar
 section at the top; **⌘↓** jumps to one at the bottom. By default **⌘↵** opens the
 selected event in My Schedule and **↵** joins its recognized meeting link. Set
-**Open event in** to **Calendar** to have **⌘↵** show the event's date in Calendar instead. Both
+**Open event in** to **Calendar** to have **⌘↵** open the event in Calendar instead. Both
 shortcuts can be recorded in **Settings › My Schedule**. They act only while a
 calendar row is selected, must differ, and cannot replace Selecta navigation,
 Settings, close or quit shortcuts or reuse a global Ting hotkey. A dot matches the event’s calendar color. A
