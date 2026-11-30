@@ -107,6 +107,62 @@ final class LeaderNavigationTests: XCTestCase {
         XCTAssertFalse(controller.isOpen)
     }
 
+    func testCalendarRowsFollowConfiguredPositionAndReturnOpensSelectedEvent() {
+        let now = Date()
+        let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
+                                    start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        let next = ScheduleEvent(id: "next", calendarID: "work", calendarTitle: "Work", title: "Next",
+                                 start: now.addingTimeInterval(300), end: now.addingTimeInterval(900))
+        let glance = ScheduleGlance(events: [current, next], now: now)
+
+        for position in SelectaSchedulePosition.allCases {
+            let controller = LeaderController(presentsWindow: false)
+            var config = Config()
+            config.items = [action("a"), action("b")]
+            config.schedule.selectaPosition = position
+            controller.configure(config)
+            controller.readScheduleGlance = { glance }
+            controller.leaderPressed(at: 1)
+            controller.leaderReleased()
+
+            XCTAssertEqual(controller.session.selectedItem?.key, "a")
+            press(VirtualKey.down, in: controller, flags: .command)
+            let firstCalendarIndex = position == .top ? 0 : config.items.count
+            XCTAssertEqual(controller.session.selection, firstCalendarIndex)
+            press(VirtualKey.down, in: controller)
+            XCTAssertEqual(controller.session.selection, firstCalendarIndex + 1)
+            press(VirtualKey.returnKey, in: controller)
+            XCTAssertFalse(controller.isOpen)
+        }
+    }
+
+    func testCommandReturnJoinsSelectedOverlappingCalendarRow() throws {
+        let now = Date()
+        let currentURL = try XCTUnwrap(URL(string: "https://meet.google.com/current-room"))
+        let nextURL = try XCTUnwrap(URL(string: "https://meet.google.com/next-room"))
+        let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
+                                    meeting: ScheduleMeetingLink(url: currentURL, platform: .googleMeet),
+                                    start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        let next = ScheduleEvent(id: "next", calendarID: "work", calendarTitle: "Work", title: "Next",
+                                 meeting: ScheduleMeetingLink(url: nextURL, platform: .googleMeet),
+                                 start: now.addingTimeInterval(300), end: now.addingTimeInterval(900))
+        let controller = LeaderController(presentsWindow: false)
+        var config = Config()
+        config.items = [action("a")]
+        controller.configure(config)
+        controller.readScheduleGlance = { ScheduleGlance(events: [current, next], now: now) }
+        var joined: [URL] = []
+        controller.onJoinMeeting = { joined.append($0.meeting.url); return true }
+        controller.leaderPressed(at: 1)
+        controller.leaderReleased()
+
+        press(VirtualKey.down, in: controller, flags: .command)
+        press(VirtualKey.down, in: controller)
+        press(VirtualKey.returnKey, in: controller, flags: .command)
+        XCTAssertEqual(joined, [nextURL])
+        XCTAssertFalse(controller.isOpen)
+    }
+
     func testEmptyMenuModifiedArrowsAndRepeatedEnterAreHarmless() {
         let empty = controller([])
         for code: UInt16 in [125, 126, 124, 36, 76] { press(code, in: empty) }

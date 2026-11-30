@@ -29,6 +29,7 @@ private actor FakeScheduleService: ScheduleServing {
     }
 
     func recordedLoads() -> [[String]?] { loads }
+    func clearLoads() { loads.removeAll() }
     func requestCount() -> Int { requests }
 }
 
@@ -152,7 +153,8 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertTrue(controller.joinFromSelecta(target, at: now))
         XCTAssertEqual(controller.glance(at: now.addingTimeInterval(59))?.current?.id, event.id)
         XCTAssertFalse(controller.joinFromSelecta(target, at: now.addingTimeInterval(60)))
-        XCTAssertNil(controller.glance(at: now.addingTimeInterval(301)))
+        XCTAssertNotNil(controller.glance(at: now.addingTimeInterval(301)))
+        XCTAssertNil(controller.glance(at: now.addingTimeInterval(7 * 86_400)))
         config.schedule.calendars = []
         controller.configure(config)
         XCTAssertNil(controller.glance(at: now))
@@ -160,6 +162,28 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(opened, [url])
         let requests = await service.requestCount()
         XCTAssertEqual(requests, 0)
+    }
+
+    func testCalendarChangeNotificationsKeepSnapshotAndDebounceReloads() async {
+        let now = Date()
+        let event = ScheduleEvent(id: "meeting", calendarID: "work", calendarTitle: "Work", title: "Planning",
+                                  start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
+        let model = ScheduleModel(service: service)
+        await model.refresh(at: now)
+        let controller = ScheduleController(model: model, presentsWindow: false)
+        var config = Config()
+        config.schedule.showInSelecta = true
+        controller.configure(config)
+        await Task.yield()
+        while model.isLoading { await Task.yield() }
+        await service.clearLoads()
+
+        for _ in 0..<3 { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) }
+        XCTAssertEqual(controller.glance(at: now)?.current?.id, event.id)
+        try? await Task.sleep(for: .milliseconds(1_100))
+        let loadCount = await service.recordedLoads().count
+        XCTAssertEqual(loadCount, 1)
     }
 
     func testOnlyExplicitAcceptedAndTentativeResponsesGetBadges() {

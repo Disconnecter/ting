@@ -41,15 +41,22 @@ import BobukUI
         let now = Date(timeIntervalSince1970: 43_200)
         let service = MockScheduleService(startedAt: now)
         let data = try await service.load(from: now.addingTimeInterval(-600), to: now.addingTimeInterval(3_600), calendarIDs: nil)
-        let session = LeaderSession()
-        session.leader = "f13"
-        session.items = [.url("n", "Project Notes", "https://example.com/notes"), .open("s", "My Schedule", .schedule)]
-        session.scheduleGlance = ScheduleGlance(events: data.events, now: now)
         let previous = NSApp.appearance
         NSApp.appearance = NSAppearance(named: .darkAqua)
         defer { NSApp.appearance = previous }
-        try render(LeaderMenuView(session: session, onSelect: { _ in XCTFail("Unexpected action") },
-                                  onDismiss: {}, onOpenSettings: {}), name: "selecta-schedule", width: 340)
+        for position in SelectaSchedulePosition.allCases {
+            let controller = LeaderController(presentsWindow: false)
+            var config = Config()
+            config.items = [.url("n", "Project Notes", "https://example.com/notes"),
+                            .open("s", "My Schedule", .schedule)]
+            config.schedule.selectaPosition = position
+            controller.configure(config)
+            controller.session.leader = "f13"
+            controller.session.scheduleGlance = ScheduleGlance(events: data.events, now: now)
+            try render(LeaderMenuView(session: controller.session, onSelect: { _ in XCTFail("Unexpected action") },
+                                      onDismiss: {}, onOpenSettings: {}),
+                       name: "selecta-schedule-\(position.rawValue)", width: 340)
+        }
     }
     #endif
 

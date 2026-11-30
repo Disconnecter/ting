@@ -21,6 +21,8 @@ struct ScheduleGlanceTests {
         #expect(glance.next == next)
         #expect(glance.join?.eventID == current.id)
         #expect(glance.join?.isEarly == false)
+        #expect(glance.join(for: next.id)?.eventID == next.id)
+        #expect(glance.join(for: next.id)?.isEarly == true)
     }
 
     @Test func nextEventAppearsExactlyFifteenMinutesBeforeStart() {

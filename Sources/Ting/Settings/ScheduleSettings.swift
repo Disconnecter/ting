@@ -30,7 +30,14 @@ struct ScheduleSettingsView: View {
                 Toggle("Show Now and Next in Selecta", isOn: model.binding(\.schedule.showInSelecta))
                 Toggle("Hide event titles in Selecta", isOn: model.binding(\.schedule.hideEventTitles))
                     .disabled(!model.config.schedule.showInSelecta)
-                Text("See events from selected calendars 15 minutes before and after they start, or until they end if shorter. Press ⌘↵ to join a displayed meeting.")
+                Picker("Calendar position", selection: model.binding(\.schedule.selectaPosition)) {
+                    Text("Top").tag(SelectaSchedulePosition.top)
+                    Text("Bottom").tag(SelectaSchedulePosition.bottom)
+                }
+                .pickerStyle(.segmented)
+                .disabled(!model.config.schedule.showInSelecta)
+                Text("See events from selected calendars 15 minutes before and after they start, or until they end if shorter. " +
+                     "Use ↑↓ to select one, ↩ to open it in My Schedule, ⌘↓ to jump to calendar rows, and ⌘↵ to join its meeting.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Selecta") }
             .id("schedule-selecta")

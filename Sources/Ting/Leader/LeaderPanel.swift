@@ -32,6 +32,11 @@ final class LeaderPanel: BobukPanel {
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
     }
 
+    static func isScheduleJumpShortcut(_ event: NSEvent) -> Bool {
+        event.keyCode == VirtualKey.down &&
+            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+    }
+
     /// AppKit also offers plain keys and arrows here before `sendEvent`: they must reach
     /// `onKeyDown`, so only ⌘ shortcuts are handled here (⌘, opens Settings; BobukPanel
     /// swallows the rest, so ⌘Q does not quit Ting while the menu is up).
@@ -41,12 +46,21 @@ final class LeaderPanel: BobukPanel {
             if !event.isARepeat { onOpenSettings?() }
             return true
         }
-        if Self.isJoinShortcut(event) {
+        if Self.isJoinShortcut(event) || Self.isScheduleJumpShortcut(event) {
             onKeyDown?(event)
             return true
         }
         return super.performKeyEquivalent(with: event)
     }
+}
+
+struct LeaderScheduleRow: Identifiable, Equatable {
+    enum Kind: String { case current, next }
+
+    let kind: Kind
+    let event: ScheduleEvent
+    var id: String { "\(kind.rawValue):\(event.id)" }
+    var title: String { kind == .current ? "Now" : "Next" }
 }
 
 /// What the leader menu shows. Updated by `LeaderController`.
@@ -58,7 +72,39 @@ final class LeaderSession {
     var path: [String] = []
     var items: [Item] = []
     var selection = 0
-    var selectedItem: Item? { items.indices.contains(selection) ? items[selection] : nil }
+    var schedulePosition: SelectaSchedulePosition = .bottom
+
+    var scheduleRows: [LeaderScheduleRow] {
+        guard path.isEmpty, let scheduleGlance else { return [] }
+        return [scheduleGlance.current.map { LeaderScheduleRow(kind: .current, event: $0) },
+                scheduleGlance.next.map { LeaderScheduleRow(kind: .next, event: $0) }].compactMap { $0 }
+    }
+
+    var rowCount: Int { items.count + scheduleRows.count }
+
+    var selectedItem: Item? {
+        let index = schedulePosition == .top ? selection - scheduleRows.count : selection
+        return items.indices.contains(index) ? items[index] : nil
+    }
+
+    var selectedScheduleRow: LeaderScheduleRow? {
+        let index = schedulePosition == .top ? selection : selection - items.count
+        return scheduleRows.indices.contains(index) ? scheduleRows[index] : nil
+    }
+
+    func selectionIndex(forItemKey key: String?) -> Int? {
+        guard let key, let index = items.firstIndex(where: { $0.key == key }) else { return nil }
+        return schedulePosition == .top ? scheduleRows.count + index : index
+    }
+
+    func selectionIndex(forScheduleEventID eventID: String?) -> Int? {
+        guard let eventID, let index = scheduleRows.firstIndex(where: { $0.event.id == eventID }) else { return nil }
+        return schedulePosition == .top ? index : items.count + index
+    }
+
+    func clampSelection() {
+        selection = min(max(selection, 0), max(0, rowCount - 1))
+    }
     var shakeToken = 0
     /// True only while the panel is actually visible on screen, so idle animations stop when hidden.
     var isVisible = false
@@ -81,6 +127,7 @@ final class LeaderController: NSObject {
     var readScheduleGlance: (() -> ScheduleGlance?)?
     var refreshScheduleGlance: (() -> Void)?
     var onJoinMeeting: ((ScheduleGlance.Join) -> Bool)?
+    var onOpenScheduleEvent: ((String) -> Void)?
 
     private var machine = LeaderMachine(items: [])
     private var doubleTap = LeaderDoubleTap()
@@ -105,6 +152,7 @@ final class LeaderController: NSObject {
 
     func configure(_ config: Config) {
         let selectedKey = session.selectedItem?.key
+        let selectedScheduleEventID = session.selectedScheduleRow?.event.id
         machine.items = config.items
         AppIcons.prepare(config.items)
         if !machine.isOpen {
@@ -122,11 +170,14 @@ final class LeaderController: NSObject {
         }
         session.showPanelHeader = config.showPanelHeader
         session.hideScheduleTitles = config.schedule.hideEventTitles
+        session.schedulePosition = config.schedule.selectaPosition
         if machine.isOpen {
             session.path = machine.path
             session.items = machine.currentItems
         }
-        session.selection = session.items.firstIndex(where: { $0.key == selectedKey }) ?? 0
+        session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
+            ?? session.selectionIndex(forItemKey: selectedKey) ?? 0
+        session.clampSelection()
     }
 
     /// The leader hotkey went down. `time` is any monotonic clock in seconds.
@@ -177,39 +228,61 @@ final class LeaderController: NSObject {
 
     func handleKeyDown(_ event: NSEvent) {
         guard machine.isOpen, !keysSuspended else { return }
-        if LeaderPanel.isJoinShortcut(event) {
-            if !event.isARepeat { joinMeeting() }
-            return
-        }
+        if handleScheduleShortcut(event) { return }
         let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
-        if plain, event.keyCode == VirtualKey.down || event.keyCode == VirtualKey.up {
-            doubleTap.sequenceInput()
-            let delta = event.keyCode == VirtualKey.down ? 1 : -1
-            session.selection = min(max(session.selection + delta, 0), max(0, session.items.count - 1))
-            reveal?.perform()
-            return
-        }
+        if plain && handleSelectionArrow(event) { return }
         guard !event.isARepeat else { return }
         // Any key in between: the next leader press is not a double tap.
         doubleTap.sequenceInput()
-        if plain {
-            switch event.keyCode {
-            case VirtualKey.left:
-                apply(machine.handle(.back))
-                return
-            case VirtualKey.right:
-                if let item = session.selectedItem, item.isGroup { select(item.key) }
-                return
-            case VirtualKey.returnKey, VirtualKey.keypadEnter:
-                if !session.items.contains(where: { $0.key == "return" }) {
-                    if let item = session.selectedItem { select(item.key) }
-                    return
-                }
-            default: break
-            }
-        }
+        if plain && handlePlainNavigation(event) { return }
         // Modified arrows are not sequence keys and must not close or shake the menu.
         if [VirtualKey.left, VirtualKey.right, VirtualKey.down, VirtualKey.up].contains(event.keyCode) { return }
+        handleSequenceKey(event)
+    }
+
+    private func handleScheduleShortcut(_ event: NSEvent) -> Bool {
+        if LeaderPanel.isJoinShortcut(event) {
+            if !event.isARepeat { joinMeeting() }
+            return true
+        }
+        if LeaderPanel.isScheduleJumpShortcut(event) {
+            if !event.isARepeat { jumpToSchedule() }
+            return true
+        }
+        return false
+    }
+
+    private func handleSelectionArrow(_ event: NSEvent) -> Bool {
+        guard event.keyCode == VirtualKey.down || event.keyCode == VirtualKey.up else { return false }
+        doubleTap.sequenceInput()
+        let delta = event.keyCode == VirtualKey.down ? 1 : -1
+        session.selection = min(max(session.selection + delta, 0), max(0, session.rowCount - 1))
+        reveal?.perform()
+        return true
+    }
+
+    private func handlePlainNavigation(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case VirtualKey.left:
+            apply(machine.handle(.back))
+            return true
+        case VirtualKey.right:
+            if let item = session.selectedItem, item.isGroup { select(item.key) }
+            return true
+        case VirtualKey.returnKey, VirtualKey.keypadEnter:
+            if let row = session.selectedScheduleRow {
+                openScheduleEvent(row.event.id)
+                return true
+            }
+            guard !session.items.contains(where: { $0.key == "return" }) else { return false }
+            if let item = session.selectedItem { select(item.key) }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func handleSequenceKey(_ event: NSEvent) {
         switch event.keyCode {
         case VirtualKey.escape:
             apply(machine.handle(.escape))
@@ -242,6 +315,20 @@ final class LeaderController: NSObject {
         apply(machine.handle(.key(key)))
     }
 
+    func openScheduleEvent(_ eventID: String) {
+        guard machine.isOpen, session.path.isEmpty else { return }
+        doubleTap.sequenceInput()
+        onOpenScheduleEvent?(eventID)
+        close()
+    }
+
+    private func jumpToSchedule() {
+        guard machine.isOpen, session.path.isEmpty, !session.scheduleRows.isEmpty else { return }
+        doubleTap.sequenceInput()
+        session.selection = session.schedulePosition == .top ? 0 : session.items.count
+        reveal?.perform()
+    }
+
     private func apply(_ effect: LeaderEffect) {
         switch effect {
         case .none:
@@ -252,7 +339,7 @@ final class LeaderController: NSObject {
             let returningKey = session.path.count > path.count ? session.path.last : nil
             session.path = path
             session.items = machine.currentItems
-            session.selection = session.items.firstIndex(where: { $0.key == returningKey }) ?? 0
+            session.selection = session.selectionIndex(forItemKey: returningKey) ?? 0
             if path.isEmpty {
                 updateScheduleGlance(resize: false)
             } else {
@@ -281,9 +368,14 @@ final class LeaderController: NSObject {
 
     func updateScheduleGlance(resize: Bool = true) {
         guard machine.isOpen, session.path.isEmpty else { return }
+        let selectedKey = session.selectedItem?.key
+        let selectedScheduleEventID = session.selectedScheduleRow?.event.id
         let previous = session.scheduleGlance
         let glance = readScheduleGlance?()
         if previous != glance { session.scheduleGlance = glance }
+        session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
+            ?? session.selectionIndex(forItemKey: selectedKey) ?? session.selection
+        session.clampSelection()
         scheduleBoundary?.cancel()
         scheduleBoundary = nil
         if presentsWindow, let boundary = glance?.nextChange {
@@ -300,8 +392,14 @@ final class LeaderController: NSObject {
     }
 
     private func joinMeeting() {
-        guard machine.isOpen, session.path.isEmpty, !keysSuspended,
-              let shown = session.scheduleGlance?.join else { return }
+        guard machine.isOpen, session.path.isEmpty, !keysSuspended, let glance = session.scheduleGlance else { return }
+        let shown: ScheduleGlance.Join?
+        if let selected = session.selectedScheduleRow {
+            shown = glance.join(for: selected.event.id)
+        } else {
+            shown = glance.join
+        }
+        guard let shown else { return }
         doubleTap.sequenceInput()
         if onJoinMeeting?(shown) == true { close() } else { updateScheduleGlance() }
     }
@@ -369,9 +467,9 @@ final class LeaderController: NSObject {
         }
         let view = LeaderMenuView(session: session,
                                   onSelect: { [weak self] key in self?.select(key) },
+                                  onSelectSchedule: { [weak self] id in self?.openScheduleEvent(id) },
                                   onDismiss: { [weak self] in self?.close() },
-                                  onOpenSettings: { [weak self] in self?.onOpenSettings?() },
-                                  onJoinMeeting: { [weak self] in self?.joinMeeting() })
+                                  onOpenSettings: { [weak self] in self?.onOpenSettings?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = [.intrinsicContentSize]
         panel.contentView = hosting

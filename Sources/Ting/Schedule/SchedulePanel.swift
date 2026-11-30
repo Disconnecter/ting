@@ -53,8 +53,9 @@ final class ScheduleController: NSObject {
     let model: ScheduleModel
     private var panel: SchedulePanel?
     private var observers: [NSObjectProtocol] = []
-    private var refreshLoop: Task<Void, Never>?
-    private var glanceLoop: Task<Void, Never>?
+    private var clockLoop: Task<Void, Never>?
+    private var safetyRefreshLoop: Task<Void, Never>?
+    private var eventRefresh: Task<Void, Never>?
     private var glanceEnabled = false
     private let presentsWindow: Bool
     private let openMeeting: OpenMeeting
@@ -78,17 +79,14 @@ final class ScheduleController: NSObject {
             })
         observers.append(NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.isOpen || self.glanceEnabled else { return }
-                    self.model.invalidateGlance()
-                    self.onGlanceChanged?()
-                    self.refresh()
-                }
+                MainActor.assumeIsolated { self?.calendarStoreDidChange() }
             })
     }
 
     deinit {
-        glanceLoop?.cancel()
+        clockLoop?.cancel()
+        safetyRefreshLoop?.cancel()
+        eventRefresh?.cancel()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
@@ -98,16 +96,20 @@ final class ScheduleController: NSObject {
         let enabled = config.schedule.showInSelecta && config.schedule.calendars != []
         if enabled != glanceEnabled {
             glanceEnabled = enabled
-            glanceLoop?.cancel()
-            glanceLoop = enabled ? Task { [weak self] in
+            safetyRefreshLoop?.cancel()
+            safetyRefreshLoop = enabled ? Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.refreshIfIdle()
-                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(15 * 60)) } catch { return }
                     if self == nil { return }
                 }
             } : nil
         } else if enabled && changedCalendars {
             refreshGlanceIfNeeded()
+        }
+        if !enabled && !isOpen {
+            eventRefresh?.cancel()
+            eventRefresh = nil
         }
         onGlanceChanged?()
     }
@@ -123,7 +125,7 @@ final class ScheduleController: NSObject {
 
     @discardableResult
     func joinFromSelecta(_ shown: ScheduleGlance.Join, at date: Date = Date()) -> Bool {
-        guard let current = glance(at: date)?.join, current.eventID == shown.eventID,
+        guard let current = glance(at: date)?.join(for: shown.eventID),
               current.meeting == shown.meeting else { return false }
         return openMeeting(current.meeting.url)
     }
@@ -138,20 +140,35 @@ final class ScheduleController: NSObject {
         onGlanceChanged?()
     }
 
+    private func calendarStoreDidChange() {
+        guard isOpen || glanceEnabled else { return }
+        eventRefresh?.cancel()
+        eventRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let self else { return }
+            self.eventRefresh = nil
+            await self.refreshSchedule()
+        }
+    }
+
     func toggle() {
         if isOpen { close() } else { open() }
     }
 
-    func open() {
-        guard !isOpen else { return }
+    func open(eventID: String? = nil) {
+        if isOpen {
+            if let eventID { model.select(eventID) }
+            return
+        }
         model.setOpen(true)
+        if let eventID { model.select(eventID) }
         Task { await refreshIfIdle() }
-        refreshLoop?.cancel()
-        refreshLoop = Task { [weak self] in
+        clockLoop?.cancel()
+        clockLoop = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 guard let self, self.isOpen else { return }
-                if !self.glanceEnabled { await self.refreshIfIdle() }
+                self.model.updateNow()
             }
         }
         guard presentsWindow else { return }
@@ -168,13 +185,17 @@ final class ScheduleController: NSObject {
 
     func close() {
         guard isOpen else { return }
-        refreshLoop?.cancel()
-        refreshLoop = nil
+        clockLoop?.cancel()
+        clockLoop = nil
         model.setOpen(false)
         panel?.orderOut(nil)
     }
 
-    func refresh() { Task { await refreshSchedule() } }
+    func refresh() {
+        eventRefresh?.cancel()
+        eventRefresh = nil
+        Task { await refreshSchedule() }
+    }
     func requestAccess() {
         Task {
             await model.requestAccess()

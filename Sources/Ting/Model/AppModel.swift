@@ -268,6 +268,7 @@ final class AppModel {
             self.toast.show("Could not join the meeting. Check My Schedule.")
             return false
         }
+        leader.onOpenScheduleEvent = { [weak schedule] eventID in schedule?.open(eventID: eventID) }
         schedule.onGlanceChanged = { [weak leader] in leader?.updateScheduleGlance() }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }

@@ -46,6 +46,7 @@ import Testing
         #expect(c.microApps.resultTextSize == 13)
         #expect(c.schedule == ScheduleSettings())
         #expect(c.schedule.calendars == nil)
+        #expect(c.schedule.selectaPosition == .bottom)
     }
     @Test func pauseLeaderAlias() throws {
         let c = try decode(#"{"leader":"pause"}"#)
@@ -191,10 +192,12 @@ import Testing
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())
         #expect(try decode(#"{"schedule":{"calendars":null}}"#).schedule.calendars == nil)
-        let selected = try decode(#"{"schedule":{"calendars":["work","home","work"],"showInSelecta":true,"hideEventTitles":true}}"#)
+        let selected = try decode(#"{"schedule":{"calendars":["work","home","work"],"showInSelecta":true,"hideEventTitles":true,"selectaPosition":"top"}}"#)
         #expect(selected.schedule.calendars == ["home", "work"])
         #expect(selected.schedule.showInSelecta)
         #expect(selected.schedule.hideEventTitles)
+        #expect(selected.schedule.selectaPosition == .top)
+        #expect(try decode(#"{"schedule":{"selectaPosition":"sideways"}}"#).schedule.selectaPosition == .bottom)
         #expect(try ConfigCodec.decode(ConfigCodec.encode(selected)) == selected)
         let panel = try JSONDecoder().decode(Item.self, from: Data(#"{"key":"s","label":"Schedule","open":"schedule"}"#.utf8))
         #expect(panel == .open("s", "Schedule", .schedule))
@@ -216,6 +219,7 @@ import Testing
         full.launcha.doubleTap = false
         full.launcha.doubleTapWindow = 0.5
         full.schedule.calendars = ["work", "home"]
+        full.schedule.selectaPosition = .top
         full.items = [.group("w", "Web", [.url("g", "GitHub", "https://github.com")]), .app("t", "Terminal", "com.apple.Terminal")]
         for c in [Config(), Config.sample, full] {
             let data = ConfigCodec.encode(c)

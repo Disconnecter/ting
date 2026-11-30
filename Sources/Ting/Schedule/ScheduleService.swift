@@ -122,7 +122,7 @@ final class ScheduleModel {
 
     @ObservationIgnored private let service: any ScheduleServing
     @ObservationIgnored private var refreshSerial = 0
-    @ObservationIgnored private var snapshotDate: Date?
+    @ObservationIgnored private var snapshotRange: Range<Date>?
 
     init(service: any ScheduleServing) {
         self.service = service
@@ -149,16 +149,21 @@ final class ScheduleModel {
     }
 
     func invalidateGlance() {
-        snapshotDate = nil
+        snapshotRange = nil
         refreshSerial += 1
         isLoading = false
     }
 
     func glance(at date: Date) -> ScheduleGlance? {
-        guard access.canRead, service.mayUseCachedEvents, let snapshotDate,
-              (0...300).contains(date.timeIntervalSince(snapshotDate)),
+        guard access.canRead, service.mayUseCachedEvents, let snapshotRange, snapshotRange.contains(date),
               calendars.contains(where: { calendarIsSelected($0.id) }) else { return nil }
         return ScheduleGlance(events: events.filter { calendarIsSelected($0.calendarID) }, now: date)
+    }
+
+    func updateNow(_ date: Date = Date()) {
+        guard now != date else { return }
+        now = date
+        reconcileSelection()
     }
 
     func setOpen(_ open: Bool) {
@@ -188,7 +193,7 @@ final class ScheduleModel {
     func refresh(at date: Date = Date()) async {
         refreshSerial += 1
         let serial = refreshSerial
-        now = date
+        updateNow(date)
         isLoading = true
         let calendar = Calendar.autoupdatingCurrent
         let start = calendar.startOfDay(for: date)
@@ -197,17 +202,17 @@ final class ScheduleModel {
         do {
             let data = try await service.load(from: start, to: end, calendarIDs: selectedCalendarIDs)
             guard serial == refreshSerial else { return }
-            access = data.access
-            calendars = data.calendars
-            events = data.events
-            snapshotDate = data.access.canRead ? date : nil
+            if access != data.access { access = data.access }
+            if calendars != data.calendars { calendars = data.calendars }
+            if events != data.events { events = data.events }
+            snapshotRange = data.access.canRead ? start..<end : nil
             reconcileSelection()
-            message = nil
-            error = nil
+            if message != nil { message = nil }
+            if error != nil { error = nil }
         } catch {
             guard serial == refreshSerial else { return }
-            snapshotDate = nil
-            self.error = error.localizedDescription
+            let description = error.localizedDescription
+            if self.error != description { self.error = description }
         }
         if serial == refreshSerial { isLoading = false }
     }

@@ -312,7 +312,12 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
 }
 
 /// Schedule settings: nil means every current and future calendar; an array is an explicit selection.
-/// JSON: {"calendars": [EventKit calendar identifiers] or null, "showInSelecta": false, "hideEventTitles": false}.
+/// JSON: {"calendars": [EventKit calendar identifiers] or null, "showInSelecta": false,
+///        "hideEventTitles": false, "selectaPosition": "top" | "bottom"}.
+public enum SelectaSchedulePosition: String, Equatable, Sendable, Codable, CaseIterable {
+    case top, bottom
+}
+
 public struct ScheduleSettings: Equatable, Sendable, Codable {
     private var calendarIDs: [String]?
     public var calendars: [String]? {
@@ -322,14 +327,17 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 
     public var showInSelecta: Bool
     public var hideEventTitles: Bool
+    public var selectaPosition: SelectaSchedulePosition
 
-    public init(calendars: [String]? = nil, showInSelecta: Bool = false, hideEventTitles: Bool = false) {
+    public init(calendars: [String]? = nil, showInSelecta: Bool = false, hideEventTitles: Bool = false,
+                selectaPosition: SelectaSchedulePosition = .bottom) {
         calendarIDs = calendars.map(Self.normalized)
         self.showInSelecta = showInSelecta
         self.hideEventTitles = hideEventTitles
+        self.selectaPosition = selectaPosition
     }
 
-    private enum CodingKeys: String, CodingKey { case calendars, showInSelecta, hideEventTitles }
+    private enum CodingKeys: String, CodingKey { case calendars, showInSelecta, hideEventTitles, selectaPosition }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -340,6 +348,8 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         }
         showInSelecta = try container.decodeIfPresent(Bool.self, forKey: .showInSelecta) ?? false
         hideEventTitles = try container.decodeIfPresent(Bool.self, forKey: .hideEventTitles) ?? false
+        selectaPosition = (try? container.decodeIfPresent(String.self, forKey: .selectaPosition))
+            .flatMap { $0.flatMap(SelectaSchedulePosition.init(rawValue:)) } ?? .bottom
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -351,6 +361,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         }
         if showInSelecta { try container.encode(true, forKey: .showInSelecta) }
         if hideEventTitles { try container.encode(true, forKey: .hideEventTitles) }
+        if selectaPosition != .bottom { try container.encode(selectaPosition.rawValue, forKey: .selectaPosition) }
     }
 
     private static func normalized(_ ids: [String]) -> [String] { Array(Set(ids)).sorted() }

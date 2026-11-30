@@ -40,4 +40,14 @@ public struct ScheduleGlance: Equatable, Sendable {
             join = nil
         }
     }
+
+    public func join(for eventID: String) -> Join? {
+        if let current, current.id == eventID, let meeting = current.meeting {
+            return Join(eventID: current.id, meeting: meeting, isEarly: false)
+        }
+        if let next, next.id == eventID, let meeting = next.meeting {
+            return Join(eventID: next.id, meeting: meeting, isEarly: true)
+        }
+        return nil
+    }
 }
