@@ -76,7 +76,7 @@ final class LeaderNavigationTests: XCTestCase {
         }
     }
 
-    func testCommandReturnJoinsFromFirstRootOpenOnlyAndNeverOnRepeat() throws {
+    func testScheduleShortcutsRequireSelectedRowAndNeverRepeat() throws {
         let item = action("a")
         let group = Item(key: "g", label: "Group", action: .group([item]))
         let controller = LeaderController(presentsWindow: false)
@@ -95,14 +95,16 @@ final class LeaderNavigationTests: XCTestCase {
         controller.leaderPressed(at: 1)
         controller.leaderReleased()
         XCTAssertEqual(controller.session.scheduleGlance, glance)
-        press(VirtualKey.returnKey, in: controller, repeatKey: true, flags: .command)
-        press(VirtualKey.returnKey, in: controller, flags: [.command, .shift])
+
         press(VirtualKey.returnKey, in: controller)
         XCTAssertEqual(controller.session.path, ["g"])
-        press(VirtualKey.returnKey, in: controller, flags: .command)
         XCTAssertTrue(joined.isEmpty)
         press(VirtualKey.left, in: controller)
-        press(VirtualKey.keypadEnter, in: controller, flags: [.command, .numericPad])
+        press(VirtualKey.down, in: controller, flags: .command)
+        press(VirtualKey.returnKey, in: controller, repeatKey: true)
+        press(VirtualKey.returnKey, in: controller, flags: .shift)
+        XCTAssertTrue(joined.isEmpty)
+        press(VirtualKey.keypadEnter, in: controller, flags: .numericPad)
         XCTAssertEqual(joined, [url])
         XCTAssertFalse(controller.isOpen)
     }
@@ -126,17 +128,18 @@ final class LeaderNavigationTests: XCTestCase {
             controller.leaderReleased()
 
             XCTAssertEqual(controller.session.selectedItem?.key, "a")
-            press(VirtualKey.down, in: controller, flags: .command)
+            let jumpKey = position == .top ? VirtualKey.up : VirtualKey.down
+            press(jumpKey, in: controller, flags: .command)
             let firstCalendarIndex = position == .top ? 0 : config.items.count
             XCTAssertEqual(controller.session.selection, firstCalendarIndex)
             press(VirtualKey.down, in: controller)
             XCTAssertEqual(controller.session.selection, firstCalendarIndex + 1)
-            press(VirtualKey.returnKey, in: controller)
+            press(VirtualKey.returnKey, in: controller, flags: .command)
             XCTAssertFalse(controller.isOpen)
         }
     }
 
-    func testCommandReturnJoinsSelectedOverlappingCalendarRow() throws {
+    func testReturnJoinsSelectedOverlappingCalendarRow() throws {
         let now = Date()
         let currentURL = try XCTUnwrap(URL(string: "https://meet.google.com/current-room"))
         let nextURL = try XCTUnwrap(URL(string: "https://meet.google.com/next-room"))
@@ -158,9 +161,41 @@ final class LeaderNavigationTests: XCTestCase {
 
         press(VirtualKey.down, in: controller, flags: .command)
         press(VirtualKey.down, in: controller)
-        press(VirtualKey.returnKey, in: controller, flags: .command)
+        press(VirtualKey.returnKey, in: controller)
         XCTAssertEqual(joined, [nextURL])
         XCTAssertFalse(controller.isOpen)
+    }
+
+    func testCustomScheduleShortcutsOpenAndJoinSelectedRow() throws {
+        let now = Date()
+        let url = try XCTUnwrap(URL(string: "https://meet.google.com/custom-room"))
+        let event = ScheduleEvent(id: "meeting", calendarID: "work", calendarTitle: "Work", title: "Meeting",
+                                  meeting: ScheduleMeetingLink(url: url, platform: .googleMeet),
+                                  start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        func makeController() -> LeaderController {
+            let controller = LeaderController(presentsWindow: false)
+            var config = Config()
+            config.items = [action("a")]
+            config.schedule.openShortcut = Hotkey(string: "option+o")!
+            config.schedule.joinShortcut = Hotkey(string: "ctrl+j")!
+            controller.configure(config)
+            controller.readScheduleGlance = { ScheduleGlance(events: [event], now: now) }
+            controller.leaderPressed(at: 1)
+            controller.leaderReleased()
+            press(VirtualKey.down, in: controller, flags: .command)
+            return controller
+        }
+
+        let opening = makeController()
+        press(try XCTUnwrap(KeyCodes.code(for: "o")), in: opening, flags: .option)
+        XCTAssertFalse(opening.isOpen)
+
+        let joining = makeController()
+        var joined: [URL] = []
+        joining.onJoinMeeting = { joined.append($0.meeting.url); return true }
+        press(try XCTUnwrap(KeyCodes.code(for: "j")), in: joining, flags: .control)
+        XCTAssertEqual(joined, [url])
+        XCTAssertFalse(joining.isOpen)
     }
 
     func testEmptyMenuModifiedArrowsAndRepeatedEnterAreHarmless() {

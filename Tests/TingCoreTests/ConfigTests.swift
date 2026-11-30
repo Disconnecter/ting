@@ -47,6 +47,8 @@ import Testing
         #expect(c.schedule == ScheduleSettings())
         #expect(c.schedule.calendars == nil)
         #expect(c.schedule.selectaPosition == .bottom)
+        #expect(c.schedule.openShortcut == Hotkey(string: "cmd+return"))
+        #expect(c.schedule.joinShortcut == Hotkey(string: "return"))
     }
     @Test func pauseLeaderAlias() throws {
         let c = try decode(#"{"leader":"pause"}"#)
@@ -192,16 +194,45 @@ import Testing
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())
         #expect(try decode(#"{"schedule":{"calendars":null}}"#).schedule.calendars == nil)
-        let selected = try decode(#"{"schedule":{"calendars":["work","home","work"],"showInSelecta":true,"hideEventTitles":true,"selectaPosition":"top"}}"#)
+        let selected = try decode(#"""
+        {"schedule": {
+          "calendars": ["work", "home", "work"], "showInSelecta": true, "hideEventTitles": true,
+          "selectaPosition": "top", "openShortcut": "option+o", "joinShortcut": "shift+j"
+        }}
+        """#)
         #expect(selected.schedule.calendars == ["home", "work"])
         #expect(selected.schedule.showInSelecta)
         #expect(selected.schedule.hideEventTitles)
         #expect(selected.schedule.selectaPosition == .top)
+        #expect(selected.schedule.openShortcut == Hotkey(string: "option+o"))
+        #expect(selected.schedule.joinShortcut == Hotkey(string: "shift+j"))
         #expect(try decode(#"{"schedule":{"selectaPosition":"sideways"}}"#).schedule.selectaPosition == .bottom)
+        let reserved = try decode(#"{"schedule":{"openShortcut":"cmd+up","joinShortcut":"escape"}}"#).schedule
+        #expect(reserved.openShortcut == Hotkey(string: "cmd+return"))
+        #expect(reserved.joinShortcut == Hotkey(string: "return"))
+        let duplicate = try decode(#"{"schedule":{"openShortcut":"x","joinShortcut":"x"}}"#).schedule
+        #expect(duplicate.openShortcut == Hotkey(string: "x"))
+        #expect(duplicate.joinShortcut == Hotkey(string: "return"))
         #expect(try ConfigCodec.decode(ConfigCodec.encode(selected)) == selected)
         let panel = try JSONDecoder().decode(Item.self, from: Data(#"{"key":"s","label":"Schedule","open":"schedule"}"#.utf8))
         #expect(panel == .open("s", "Schedule", .schedule))
     }
+    @Test func scheduleShortcutRulesReserveMenuKeysAndPreventDuplicates() throws {
+        let settings = ScheduleSettings()
+        let custom = try #require(Hotkey(string: "option+o"))
+        #expect(ScheduleShortcutRules.problem(for: custom, action: .openEvent, settings: settings) == nil)
+        let duplicate = try #require(Hotkey(string: "return"))
+        #expect(ScheduleShortcutRules.problem(for: duplicate, action: .openEvent, settings: settings) != nil)
+        for text in ["escape", "cmd+up", "cmd+down", "cmd+q", "cmd+w", "cmd+,"] {
+            let hotkey = try #require(Hotkey(string: text))
+            #expect(ScheduleShortcutRules.problem(for: hotkey, action: .openEvent, settings: settings) != nil)
+        }
+        var config = Config()
+        let leader = try #require(Hotkey(string: "f13"))
+        config.leader = leader
+        #expect(ScheduleShortcutRules.problem(for: leader, action: .openEvent, in: config) != nil)
+    }
+
     @Test func encodingAndRoundTrips() throws {
         var full = Config()
         full.version = Config.currentVersion

@@ -69,7 +69,8 @@ private struct SoundList: View {
             }
             .padding(.horizontal, -8)
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↑↓", "select"), .init("↩", "open"),
+            ShortcutFooter([.init("↑↓", "select"),
+                            .init(session.schedulePosition == .top ? "⌘↑" : "⌘↓", "calendar"),
                             .init("←", "back"), .init("esc", "close")],
                            palette: TingPickerStyle.palette,
                            settingsHelp: "Settings · ⌘,",
@@ -89,6 +90,8 @@ private struct SoundList: View {
     private var scheduleRows: some View {
         ForEach(session.scheduleRows) { row in
             LeaderScheduleRowView(row: row, hideTitles: session.hideScheduleTitles,
+                                  openShortcut: session.openScheduleShortcut,
+                                  joinShortcut: session.joinScheduleShortcut,
                                   selected: session.selectedScheduleRow?.id == row.id) {
                 onSelectSchedule(row.event.id)
             }

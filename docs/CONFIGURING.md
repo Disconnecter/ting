@@ -97,11 +97,11 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text),
-  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom"}`;
+  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
   `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
   **Settings › My Schedule**. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
   leader menu. `hideEventTitles` keeps timing and Join actions without showing names. `selectaPosition`
-  is `top` or `bottom`),
+  is `top` or `bottom`. `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
   `hotkey` opens the Chatta agent chat window; `agent` picks a built-in ACP preset id
   (`antigravity`, `codex`, `claude`, `pi`, `kimi`, `gemini`, `opencode`, or `null` to auto-detect);
@@ -129,14 +129,15 @@ The menu's **Tools** submenu holds config, reload and Copy Agent Prompt; **Ting*
 With **Show Now and Next in Selecta** enabled, **Next** appears 15 minutes before
 an event starts. **Now** shows it for the first 15 minutes, or until it ends if
 shorter. When neither row applies, calendar rows are hidden. They can appear above
-or below bindings. Use **↑↓** to select a calendar row, **⌘↓** to jump directly to
-the calendar section, **↩** to open the selected event in My Schedule, and **⌘↵**
-to join its recognized meeting link. When a binding is selected, **⌘↵** keeps the
-quick behavior of preferring **Now** over **Next**. A dot matches the event’s
-calendar color. A checkmark means you accepted; a question mark means you
-tentatively accepted. If the calendar provider does not report your response,
-Ting shows no badge. Calendar rows omit all-day events and never open a link
-automatically.
+or below bindings. Use **↑↓** to select a calendar row. **⌘↑** jumps to a calendar
+section at the top; **⌘↓** jumps to one at the bottom. By default **⌘↵** opens the
+selected event in My Schedule and **↵** joins its recognized meeting link. Both
+shortcuts can be recorded in **Settings › My Schedule**. They act only while a
+calendar row is selected, must differ, and cannot replace Selecta navigation,
+Settings, close or quit shortcuts or reuse a global Ting hotkey. A dot matches the event’s calendar color. A
+checkmark means you accepted; a question mark means you tentatively accepted. If
+the calendar provider does not report your response, Ting shows no badge. Calendar
+rows omit all-day events and never open a link automatically.
 
 For development, launch a debug build with `TING_MOCK_CALENDAR=1` and a temporary
 `TING_CONFIG`. Choose **All** calendars and enable **Show Now and Next in Selecta**.

@@ -311,9 +311,77 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
     }
 }
 
+public enum ScheduleShortcutAction: String, Equatable, Sendable, CaseIterable {
+    case openEvent, joinMeeting
+
+    public var title: String { self == .openEvent ? "Open event" : "Join meeting" }
+}
+
+public enum ScheduleShortcutRules {
+    public static func defaultShortcut(for action: ScheduleShortcutAction) -> Hotkey {
+        switch action {
+        case .openEvent: .combo(keyCode: VirtualKey.returnKey, modifiers: .command)
+        case .joinMeeting: .combo(keyCode: VirtualKey.returnKey, modifiers: [])
+        }
+    }
+
+    public static func canonical(_ hotkey: Hotkey) -> Hotkey {
+        guard case .combo(let keyCode, let modifiers) = hotkey, keyCode == VirtualKey.keypadEnter else { return hotkey }
+        return .combo(keyCode: VirtualKey.returnKey, modifiers: modifiers)
+    }
+
+    public static func problem(for hotkey: Hotkey, action: ScheduleShortcutAction,
+                               settings: ScheduleSettings) -> String? {
+        let hotkey = canonical(hotkey)
+        guard isAllowed(hotkey) else { return "That shortcut is reserved by the Selecta menu." }
+        let other: ScheduleShortcutAction = action == .openEvent ? .joinMeeting : .openEvent
+        if hotkey == shortcut(for: other, in: settings) {
+            return "\(hotkey.display) is already used to \(other.title.lowercased())."
+        }
+        return nil
+    }
+
+    public static func problem(for hotkey: Hotkey, action: ScheduleShortcutAction, in config: Config) -> String? {
+        let hotkey = canonical(hotkey)
+        if let problem = problem(for: hotkey, action: action, settings: config.schedule) { return problem }
+        if let owner = LauncherHotkey.owner(of: hotkey, in: config) { return owner.conflict(for: hotkey) }
+        if let micro = config.microHotkeys.first(where: { $0.hotkey == hotkey }) {
+            return "\(hotkey.display) already starts \(micro.micro)."
+        }
+        if let window = config.windowManagement.shortcuts.first(where: { $0.hotkey == hotkey }) {
+            return "\(hotkey.display) already runs \(window.command.title)."
+        }
+        if let app = config.appHotkeys.first(where: { $0.hotkey == hotkey }) {
+            return "\(hotkey.display) already opens \(app.name)."
+        }
+        return nil
+    }
+
+    public static func shortcut(for action: ScheduleShortcutAction, in settings: ScheduleSettings) -> Hotkey {
+        action == .openEvent ? settings.openShortcut : settings.joinShortcut
+    }
+
+    public static func normalized(_ hotkey: Hotkey, for action: ScheduleShortcutAction) -> Hotkey {
+        let hotkey = canonical(hotkey)
+        return isAllowed(hotkey) ? hotkey : defaultShortcut(for: action)
+    }
+
+    private static func isAllowed(_ hotkey: Hotkey) -> Bool {
+        guard hotkey.isValid, case .combo(let keyCode, let modifiers) = hotkey else { return false }
+        if modifiers.isEmpty, [VirtualKey.escape, VirtualKey.delete, VirtualKey.forwardDelete,
+                               VirtualKey.left, VirtualKey.right, VirtualKey.down, VirtualKey.up].contains(keyCode) {
+            return false
+        }
+        guard modifiers == .command else { return true }
+        let protected = ["q", "w", ","].compactMap(KeyCodes.code(for:))
+        return !protected.contains(keyCode) && keyCode != VirtualKey.up && keyCode != VirtualKey.down
+    }
+}
+
 /// Schedule settings: nil means every current and future calendar; an array is an explicit selection.
 /// JSON: {"calendars": [EventKit calendar identifiers] or null, "showInSelecta": false,
-///        "hideEventTitles": false, "selectaPosition": "top" | "bottom"}.
+///        "hideEventTitles": false, "selectaPosition": "top" | "bottom",
+///        "openShortcut": "cmd+return", "joinShortcut": "return"}.
 public enum SelectaSchedulePosition: String, Equatable, Sendable, Codable, CaseIterable {
     case top, bottom
 }
@@ -328,28 +396,48 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
     public var showInSelecta: Bool
     public var hideEventTitles: Bool
     public var selectaPosition: SelectaSchedulePosition
+    public var openShortcut: Hotkey
+    public var joinShortcut: Hotkey
 
     public init(calendars: [String]? = nil, showInSelecta: Bool = false, hideEventTitles: Bool = false,
-                selectaPosition: SelectaSchedulePosition = .bottom) {
+                selectaPosition: SelectaSchedulePosition = .bottom,
+                openShortcut: Hotkey = ScheduleShortcutRules.defaultShortcut(for: .openEvent),
+                joinShortcut: Hotkey = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)) {
         calendarIDs = calendars.map(Self.normalized)
         self.showInSelecta = showInSelecta
         self.hideEventTitles = hideEventTitles
         self.selectaPosition = selectaPosition
+        self.openShortcut = ScheduleShortcutRules.normalized(openShortcut, for: .openEvent)
+        self.joinShortcut = ScheduleShortcutRules.normalized(joinShortcut, for: .joinMeeting)
+        if self.openShortcut == self.joinShortcut {
+            self.joinShortcut = self.openShortcut == ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
+                ? ScheduleShortcutRules.defaultShortcut(for: .openEvent)
+                : ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
+        }
     }
 
-    private enum CodingKeys: String, CodingKey { case calendars, showInSelecta, hideEventTitles, selectaPosition }
+    private enum CodingKeys: String, CodingKey {
+        case calendars, showInSelecta, hideEventTitles, selectaPosition, openShortcut, joinShortcut
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedCalendarIDs: [String]?
         if container.contains(.calendars), !(try container.decodeNil(forKey: .calendars)) {
-            calendarIDs = Self.normalized(try container.decode([String].self, forKey: .calendars))
+            decodedCalendarIDs = Self.normalized(try container.decode([String].self, forKey: .calendars))
         } else {
-            calendarIDs = nil
+            decodedCalendarIDs = nil
         }
-        showInSelecta = try container.decodeIfPresent(Bool.self, forKey: .showInSelecta) ?? false
-        hideEventTitles = try container.decodeIfPresent(Bool.self, forKey: .hideEventTitles) ?? false
-        selectaPosition = (try? container.decodeIfPresent(String.self, forKey: .selectaPosition))
+        let showInSelecta = try container.decodeIfPresent(Bool.self, forKey: .showInSelecta) ?? false
+        let hideEventTitles = try container.decodeIfPresent(Bool.self, forKey: .hideEventTitles) ?? false
+        let selectaPosition = (try? container.decodeIfPresent(String.self, forKey: .selectaPosition))
             .flatMap { $0.flatMap(SelectaSchedulePosition.init(rawValue:)) } ?? .bottom
+        let openShortcut = try container.decodeIfPresent(Hotkey.self, forKey: .openShortcut)
+            ?? ScheduleShortcutRules.defaultShortcut(for: .openEvent)
+        let joinShortcut = try container.decodeIfPresent(Hotkey.self, forKey: .joinShortcut)
+            ?? ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
+        self.init(calendars: decodedCalendarIDs, showInSelecta: showInSelecta, hideEventTitles: hideEventTitles,
+                  selectaPosition: selectaPosition, openShortcut: openShortcut, joinShortcut: joinShortcut)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -362,6 +450,12 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         if showInSelecta { try container.encode(true, forKey: .showInSelecta) }
         if hideEventTitles { try container.encode(true, forKey: .hideEventTitles) }
         if selectaPosition != .bottom { try container.encode(selectaPosition.rawValue, forKey: .selectaPosition) }
+        if openShortcut != ScheduleShortcutRules.defaultShortcut(for: .openEvent) {
+            try container.encode(openShortcut, forKey: .openShortcut)
+        }
+        if joinShortcut != ScheduleShortcutRules.defaultShortcut(for: .joinMeeting) {
+            try container.encode(joinShortcut, forKey: .joinShortcut)
+        }
     }
 
     private static func normalized(_ ids: [String]) -> [String] { Array(Set(ids)).sorted() }

@@ -36,8 +36,16 @@ struct ScheduleSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(!model.config.schedule.showInSelecta)
+                LabeledContent("Open selected event") {
+                    ScheduleHotkeyField(action: .openEvent)
+                }
+                .disabled(!model.config.schedule.showInSelecta)
+                LabeledContent("Join selected meeting") {
+                    ScheduleHotkeyField(action: .joinMeeting)
+                }
+                .disabled(!model.config.schedule.showInSelecta)
                 Text("See events from selected calendars 15 minutes before and after they start, or until they end if shorter. " +
-                     "Use ↑↓ to select one, ↩ to open it in My Schedule, ⌘↓ to jump to calendar rows, and ⌘↵ to join its meeting.")
+                     "Use ↑↓ to select one. ⌘↑ jumps to calendar rows at the top; ⌘↓ jumps to rows at the bottom.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Selecta") }
             .id("schedule-selecta")

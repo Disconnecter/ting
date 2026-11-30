@@ -582,6 +582,35 @@ final class AppModel {
         launchaModel.setICloudDrive(allowed)
     }
 
+    func setScheduleShortcut(_ action: ScheduleShortcutAction, hotkey: Hotkey) {
+        let hotkey = ScheduleShortcutRules.canonical(hotkey)
+        guard ScheduleShortcutRules.problem(for: hotkey, action: action, in: config) == nil else { return }
+        update { config in
+            switch action {
+            case .openEvent: config.schedule.openShortcut = hotkey
+            case .joinMeeting: config.schedule.joinShortcut = hotkey
+            }
+        }
+    }
+
+    func resetScheduleShortcut(_ action: ScheduleShortcutAction) {
+        update { config in
+            let hotkey = ScheduleShortcutRules.defaultShortcut(for: action)
+            switch action {
+            case .openEvent:
+                config.schedule.openShortcut = hotkey
+                if config.schedule.joinShortcut == hotkey {
+                    config.schedule.joinShortcut = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
+                }
+            case .joinMeeting:
+                config.schedule.joinShortcut = hotkey
+                if config.schedule.openShortcut == hotkey {
+                    config.schedule.openShortcut = ScheduleShortcutRules.defaultShortcut(for: .openEvent)
+                }
+            }
+        }
+    }
+
     func setScheduleCalendar(_ id: String, included: Bool) {
         let available = schedule.model.calendars.map(\.id)
         update { config in

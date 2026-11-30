@@ -13,6 +13,8 @@ final class LeaderPanel: BobukPanel {
     var onKeyUp: ((NSEvent) -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
+    var schedulePosition: SelectaSchedulePosition = .bottom
+    var scheduleShortcuts: Set<Hotkey> = []
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640), kind: .launcher)
@@ -27,13 +29,9 @@ final class LeaderPanel: BobukPanel {
         super.sendEvent(event)
     }
 
-    static func isJoinShortcut(_ event: NSEvent) -> Bool {
-        VirtualKey.isReturn(event.keyCode) &&
-            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
-    }
-
-    static func isScheduleJumpShortcut(_ event: NSEvent) -> Bool {
-        event.keyCode == VirtualKey.down &&
+    static func isScheduleJumpShortcut(_ event: NSEvent, position: SelectaSchedulePosition) -> Bool {
+        let keyCode = position == .top ? VirtualKey.up : VirtualKey.down
+        return event.keyCode == keyCode &&
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
     }
 
@@ -46,11 +44,21 @@ final class LeaderPanel: BobukPanel {
             if !event.isARepeat { onOpenSettings?() }
             return true
         }
-        if Self.isJoinShortcut(event) || Self.isScheduleJumpShortcut(event) {
+        if Self.isScheduleJumpShortcut(event, position: schedulePosition) ||
+            scheduleShortcuts.contains(where: { $0.matches(event) }) {
             onKeyDown?(event)
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+}
+
+private extension Hotkey {
+    func matches(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, case .combo(let keyCode, let modifiers) = self else { return false }
+        let eventModifiers = ModifierSet(event.modifierFlags).subtracting(.function)
+        let matchesReturn = VirtualKey.isReturn(keyCode) && VirtualKey.isReturn(event.keyCode)
+        return (keyCode == event.keyCode || matchesReturn) && modifiers == eventModifiers
     }
 }
 
@@ -73,6 +81,8 @@ final class LeaderSession {
     var items: [Item] = []
     var selection = 0
     var schedulePosition: SelectaSchedulePosition = .bottom
+    var openScheduleShortcut = ScheduleShortcutRules.defaultShortcut(for: .openEvent)
+    var joinScheduleShortcut = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
 
     var scheduleRows: [LeaderScheduleRow] {
         guard path.isEmpty, let scheduleGlance else { return [] }
@@ -171,6 +181,10 @@ final class LeaderController: NSObject {
         session.showPanelHeader = config.showPanelHeader
         session.hideScheduleTitles = config.schedule.hideEventTitles
         session.schedulePosition = config.schedule.selectaPosition
+        session.openScheduleShortcut = config.schedule.openShortcut
+        session.joinScheduleShortcut = config.schedule.joinShortcut
+        panel?.schedulePosition = config.schedule.selectaPosition
+        panel?.scheduleShortcuts = [config.schedule.openShortcut, config.schedule.joinShortcut]
         if machine.isOpen {
             session.path = machine.path
             session.items = machine.currentItems
@@ -241,12 +255,17 @@ final class LeaderController: NSObject {
     }
 
     private func handleScheduleShortcut(_ event: NSEvent) -> Bool {
-        if LeaderPanel.isJoinShortcut(event) {
-            if !event.isARepeat { joinMeeting() }
+        if LeaderPanel.isScheduleJumpShortcut(event, position: session.schedulePosition) {
+            if !event.isARepeat { jumpToSchedule() }
             return true
         }
-        if LeaderPanel.isScheduleJumpShortcut(event) {
-            if !event.isARepeat { jumpToSchedule() }
+        guard session.selectedScheduleRow != nil else { return false }
+        if session.openScheduleShortcut.matches(event) {
+            if !event.isARepeat, let row = session.selectedScheduleRow { openScheduleEvent(row.event.id) }
+            return true
+        }
+        if session.joinScheduleShortcut.matches(event) {
+            if !event.isARepeat { joinMeeting() }
             return true
         }
         return false
@@ -270,10 +289,7 @@ final class LeaderController: NSObject {
             if let item = session.selectedItem, item.isGroup { select(item.key) }
             return true
         case VirtualKey.returnKey, VirtualKey.keypadEnter:
-            if let row = session.selectedScheduleRow {
-                openScheduleEvent(row.event.id)
-                return true
-            }
+            if session.selectedScheduleRow != nil { return true }
             guard !session.items.contains(where: { $0.key == "return" }) else { return false }
             if let item = session.selectedItem { select(item.key) }
             return true
@@ -302,8 +318,19 @@ final class LeaderController: NSObject {
 
     /// A key that only extended key capture reads (Stop, Again…), pressed while the menu is open.
     func handleExtendedKey(_ event: ExtendedKeyEvent) {
-        guard machine.isOpen, !keysSuspended, event.pressed,
-              !event.modifiers.contains(.command), !event.modifiers.contains(.control),
+        guard machine.isOpen, !keysSuspended, event.pressed else { return }
+        if session.selectedScheduleRow != nil {
+            if ScheduleShortcutRules.canonical(event.hotkey) == session.openScheduleShortcut,
+               let row = session.selectedScheduleRow {
+                openScheduleEvent(row.event.id)
+                return
+            }
+            if ScheduleShortcutRules.canonical(event.hotkey) == session.joinScheduleShortcut {
+                joinMeeting()
+                return
+            }
+        }
+        guard !event.modifiers.contains(.command), !event.modifiers.contains(.control),
               let name = SequenceKey.name(keyCode: event.keyCode, latin: nil) else { return }
         doubleTap.sequenceInput()
         apply(machine.handle(.key(name)))
@@ -392,14 +419,8 @@ final class LeaderController: NSObject {
     }
 
     private func joinMeeting() {
-        guard machine.isOpen, session.path.isEmpty, !keysSuspended, let glance = session.scheduleGlance else { return }
-        let shown: ScheduleGlance.Join?
-        if let selected = session.selectedScheduleRow {
-            shown = glance.join(for: selected.event.id)
-        } else {
-            shown = glance.join
-        }
-        guard let shown else { return }
+        guard machine.isOpen, session.path.isEmpty, !keysSuspended, let glance = session.scheduleGlance,
+              let selected = session.selectedScheduleRow, let shown = glance.join(for: selected.event.id) else { return }
         doubleTap.sequenceInput()
         if onJoinMeeting?(shown) == true { close() } else { updateScheduleGlance() }
     }
@@ -454,6 +475,8 @@ final class LeaderController: NSObject {
     private func makePanel() -> LeaderPanel {
         let panel = LeaderPanel()
         panel.bindTheme(.ting)
+        panel.schedulePosition = session.schedulePosition
+        panel.scheduleShortcuts = [session.openScheduleShortcut, session.joinScheduleShortcut]
         // Focus loss closes the open menu; Esc and other keys arrive through `onKeyDown`.
         panel.onDismiss = { [weak self] _ in
             guard let self, self.machine.isOpen else { return }

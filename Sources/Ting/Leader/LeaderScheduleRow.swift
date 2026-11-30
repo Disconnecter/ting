@@ -5,6 +5,8 @@ import TingCore
 struct LeaderScheduleRowView: View {
     let row: LeaderScheduleRow
     let hideTitles: Bool
+    let openShortcut: Hotkey
+    let joinShortcut: Hotkey
     let selected: Bool
     let action: () -> Void
 
@@ -29,19 +31,22 @@ struct LeaderScheduleRowView: View {
                         ScheduleRSVPBadge(response: response, compact: true)
                     }
                     Spacer(minLength: 8)
-                    if row.event.meeting != nil {
-                        Text("⌘↵")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(Color.tingAmber)
+                    HStack(spacing: 5) {
+                        Text(openShortcut.display).help("Open in My Schedule")
+                        if row.event.meeting != nil {
+                            Text(joinShortcut.display).help("Join meeting")
+                        }
                     }
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(Color.tingAmber)
                 }
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(row.event.meeting == nil
-            ? "Return opens My Schedule"
-            : "Return opens My Schedule. Command Return joins the meeting.")
+            ? "\(openShortcut.display) opens My Schedule"
+            : "\(openShortcut.display) opens My Schedule. \(joinShortcut.display) joins the meeting.")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
