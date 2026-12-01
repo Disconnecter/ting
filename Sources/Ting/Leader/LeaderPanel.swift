@@ -74,12 +74,23 @@ final class LeaderController: NSObject {
     private var showDelay = Config().showDelay
     private var panel: LeaderPanel?
     private var reveal: DispatchWorkItem?
+    private var spaceObserver: NSObjectProtocol?
     private let presentsWindow: Bool
 
     /// Tests exercise the controller without showing a window or taking keyboard focus.
     init(presentsWindow: Bool = true) {
         self.presentsWindow = presentsWindow
         super.init()
+        // A Space change can leave the panel behind without a key-resign callback.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+    }
+
+    deinit {
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 
     var isOpen: Bool { machine.isOpen }
