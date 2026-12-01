@@ -125,7 +125,7 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
 
         if command == .restore {
             guard let original = savedFrame(for: identity) else { throw WindowManagementError.noRestoreFrame }
-            try setFrame(original, of: window, primaryTop: primaryTop)
+            try setFrame(original, of: window, in: application, primaryTop: primaryTop)
             forget(identity)
             return
         }
@@ -158,7 +158,7 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
                 }
                 destination = cgRect(calculated)
             }
-            try setFrame(destination, of: window, primaryTop: primaryTop)
+            try setFrame(destination, of: window, in: application, primaryTop: primaryTop)
         } catch {
             if !hadRestoreFrame { forget(identity) }
             throw error
@@ -207,7 +207,14 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
         return CGRect(origin: position, size: size)
     }
 
-    private func setFrame(_ appKitFrame: CGRect, of window: AXUIElement, primaryTop: CGFloat) throws {
+    /// Points the frame read back may differ from the target before Ting sets it once more.
+    static let frameTolerance: CGFloat = 2
+    /// Not in the public headers. With it on (agterm, Chrome) the app animates Accessibility
+    /// changes and drops a size set while the move is still running.
+    private static let enhancedUserInterface = "AXEnhancedUserInterface"
+
+    private func setFrame(_ appKitFrame: CGRect, of window: AXUIElement, in application: AXUIElement,
+                          primaryTop: CGFloat) throws {
         guard isSettable(kAXPositionAttribute, on: window) else { throw WindowManagementError.windowCannotMove }
         guard isSettable(kAXSizeAttribute, on: window) else { throw WindowManagementError.windowCannotResize }
         let accessibilityFrame = WindowCoordinates.accessibilityRect(from: appKitFrame, primaryTop: primaryTop)
@@ -217,12 +224,33 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
               let sizeValue = AXValueCreate(.cgSize, &size) else {
             throw WindowManagementError.operationFailed
         }
-        // Some apps adjust their minimum size. Position again after resizing so the requested edge stays pinned.
-        guard AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue) == .success,
-              AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue) == .success,
-              AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue) == .success else {
-            throw WindowManagementError.operationFailed
+        let enhanced = attribute(application, Self.enhancedUserInterface) as? Bool == true
+        if enhanced {
+            AXUIElementSetAttributeValue(application, Self.enhancedUserInterface as CFString, kCFBooleanFalse)
         }
+        defer {
+            if enhanced {
+                AXUIElementSetAttributeValue(application, Self.enhancedUserInterface as CFString, kCFBooleanTrue)
+            }
+        }
+        // Resize first so the window does not straddle two displays at its old size, move, then resize
+        // again: macOS may have limited the size while the window was on the other display.
+        for attempt in 0..<2 {
+            guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue) == .success,
+                  AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue) == .success,
+                  AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue) == .success else {
+                throw WindowManagementError.operationFailed
+            }
+            // An app may keep a slightly different size (a terminal rounds to its cells): that is
+            // not an error, only a missed frame is worth one more try.
+            guard attempt == 0, let actual = try? frame(of: window),
+                  !Self.isClose(actual, to: accessibilityFrame) else { return }
+        }
+    }
+
+    private static func isClose(_ lhs: CGRect, to rhs: CGRect) -> Bool {
+        abs(lhs.minX - rhs.minX) <= frameTolerance && abs(lhs.minY - rhs.minY) <= frameTolerance
+            && abs(lhs.width - rhs.width) <= frameTolerance && abs(lhs.height - rhs.height) <= frameTolerance
     }
 
     private func isSettable(_ name: String, on element: AXUIElement) -> Bool {
