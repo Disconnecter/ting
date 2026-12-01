@@ -69,10 +69,7 @@ private struct SoundList: View {
             }
             .padding(.horizontal, -8)
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↑↓", "select"),
-                            .init(session.schedulePosition == .top ? "⌘↑" : "⌘↓", "calendar"),
-                            .init("←", "back"), .init("esc", "close")],
-                           palette: TingPickerStyle.palette,
+            ShortcutFooter(shortcutHints, palette: TingPickerStyle.palette,
                            settingsHelp: "Settings · ⌘,",
                            onSettings: onOpenSettings)
                 .padding(.top, 10)
@@ -85,6 +82,22 @@ private struct SoundList: View {
         .pickerPanel(palette: TingPickerStyle.palette)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ting menu")
+    }
+
+    private var shortcutHints: [ShortcutHint] {
+        var hints: [ShortcutHint] = [.init("↑↓", "move")]
+        if !session.scheduleRows.isEmpty {
+            let calendarAtTop = session.schedulePosition == .top
+            if calendarAtTop || !session.items.isEmpty {
+                hints.append(.init("⌘↑", calendarAtTop ? "calendar" : "bindings"))
+            }
+            if !calendarAtTop || !session.items.isEmpty {
+                hints.append(.init("⌘↓", calendarAtTop ? "bindings" : "calendar"))
+            }
+        }
+        if !session.path.isEmpty { hints.append(.init("←", "back")) }
+        hints.append(.init("esc", "close"))
+        return hints
     }
 
     private var scheduleRows: some View {

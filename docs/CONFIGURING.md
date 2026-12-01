@@ -137,8 +137,10 @@ Rows show time relative to the start, such as
 the start and filled after it. A checkmark means you accepted; a question mark
 means you tentatively accepted. Declined, canceled and all-day events are omitted.
 
-Calendar rows can appear above or below bindings. Use **↑↓** to select a row.
-**⌘↑** jumps to a calendar section at the top; **⌘↓** jumps to one at the bottom.
+Calendar rows can appear above or below bindings. Selecta opens on the first binding
+if one exists. Use **↑↓** to select a row. **⌘↑** jumps to the first row in the top
+section and **⌘↓** to the first row in the bottom section. If that section is empty,
+selection stays where it is.
 By default **⌘↵** opens the selected event in My Schedule. Set **Open event in** to
 **Calendar** to open it in Calendar instead. **↵** joins a recognized meeting
 (camera icon) or opens the event’s explicit web URL (link icon) when no meeting

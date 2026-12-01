@@ -109,7 +109,7 @@ final class LeaderNavigationTests: XCTestCase {
         XCTAssertFalse(controller.isOpen)
     }
 
-    func testCalendarRowsFollowConfiguredPositionAndReturnOpensSelectedEvent() {
+    func testSectionJumpsWorkInBothLayoutsAndPreserveReturnActions() {
         let now = Date()
         let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
                                     start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
@@ -124,19 +124,66 @@ final class LeaderNavigationTests: XCTestCase {
             config.schedule.selectaPosition = position
             controller.configure(config)
             controller.readScheduleGlance = { glance }
+            var ran: [Item] = []
+            var opened: [String] = []
+            controller.onRun = { ran.append($0) }
+            controller.onOpenScheduleEvent = { opened.append($0) }
             controller.leaderPressed(at: 1)
             controller.leaderReleased()
 
             XCTAssertEqual(controller.session.selectedItem?.key, "a")
-            let jumpKey = position == .top ? VirtualKey.up : VirtualKey.down
-            press(jumpKey, in: controller, flags: .command)
-            let firstCalendarIndex = position == .top ? 0 : config.items.count
-            XCTAssertEqual(controller.session.selection, firstCalendarIndex)
+            press(VirtualKey.returnKey, in: controller, flags: [])
+            XCTAssertEqual(ran, [config.items[0]])
+            XCTAssertTrue(opened.isEmpty)
+            XCTAssertFalse(controller.isOpen)
+
+            controller.leaderPressed(at: 2)
+            controller.leaderReleased()
+            let calendarKey = position == .top ? VirtualKey.up : VirtualKey.down
+            let bindingsKey = position == .top ? VirtualKey.down : VirtualKey.up
+            press(calendarKey, in: controller, flags: .command)
+            XCTAssertEqual(controller.session.selectedScheduleRow?.event.id, current.id)
+            press(bindingsKey, in: controller, repeatKey: true, flags: .command)
+            XCTAssertEqual(controller.session.selectedScheduleRow?.event.id, current.id)
+            press(bindingsKey, in: controller, flags: .command)
+            XCTAssertEqual(controller.session.selectedItem?.key, "a")
+            press(calendarKey, in: controller, flags: .command)
             press(VirtualKey.down, in: controller)
-            XCTAssertEqual(controller.session.selection, firstCalendarIndex + 1)
+            XCTAssertEqual(controller.session.selectedScheduleRow?.event.id, next.id)
             press(VirtualKey.returnKey, in: controller, flags: .command)
+            XCTAssertEqual(opened, [next.id])
             XCTAssertFalse(controller.isOpen)
         }
+    }
+
+    func testSectionJumpLeavesSelectionWhenTargetIsEmptyOrInSubmenu() {
+        let group = Item(key: "g", label: "Group", action: .group([action("b"), action("c")]))
+        let bindingsOnly = controller([group, action("a")])
+        press(VirtualKey.down, in: bindingsOnly)
+        press(VirtualKey.down, in: bindingsOnly, flags: .command)
+        XCTAssertEqual(bindingsOnly.session.selectedItem?.key, "a")
+        press(VirtualKey.up, in: bindingsOnly, flags: .command)
+        XCTAssertEqual(bindingsOnly.session.selectedItem?.key, "g")
+        press(VirtualKey.returnKey, in: bindingsOnly, flags: [])
+        press(VirtualKey.down, in: bindingsOnly)
+        press(VirtualKey.up, in: bindingsOnly, flags: .command)
+        press(VirtualKey.down, in: bindingsOnly, flags: .command)
+        XCTAssertEqual(bindingsOnly.session.path, ["g"])
+        XCTAssertEqual(bindingsOnly.session.selectedItem?.key, "c")
+
+        let now = Date()
+        let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
+                                    start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        let next = ScheduleEvent(id: "next", calendarID: "work", calendarTitle: "Work", title: "Next",
+                                 start: now.addingTimeInterval(300), end: now.addingTimeInterval(900))
+        let calendarOnly = controller([])
+        calendarOnly.readScheduleGlance = { ScheduleGlance(events: [current, next], now: now) }
+        calendarOnly.updateScheduleGlance()
+        press(VirtualKey.down, in: calendarOnly)
+        press(VirtualKey.up, in: calendarOnly, flags: .command)
+        XCTAssertEqual(calendarOnly.session.selectedScheduleRow?.event.id, next.id)
+        press(VirtualKey.down, in: calendarOnly, flags: .command)
+        XCTAssertEqual(calendarOnly.session.selectedScheduleRow?.event.id, current.id)
     }
 
     func testReturnJoinsSelectedOverlappingCalendarRow() throws {

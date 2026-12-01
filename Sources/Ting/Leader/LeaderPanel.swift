@@ -13,7 +13,6 @@ final class LeaderPanel: BobukPanel {
     var onKeyUp: ((NSEvent) -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
-    var schedulePosition: SelectaSchedulePosition = .bottom
     var scheduleShortcuts: Set<Hotkey> = []
 
     init() {
@@ -29,10 +28,13 @@ final class LeaderPanel: BobukPanel {
         super.sendEvent(event)
     }
 
-    static func isScheduleJumpShortcut(_ event: NSEvent, position: SelectaSchedulePosition) -> Bool {
-        let keyCode = position == .top ? VirtualKey.up : VirtualKey.down
-        return event.keyCode == keyCode &&
-            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+    static func sectionJumpDirection(_ event: NSEvent) -> SelectaSchedulePosition? {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command else { return nil }
+        switch event.keyCode {
+        case VirtualKey.up: return .top
+        case VirtualKey.down: return .bottom
+        default: return nil
+        }
     }
 
     /// AppKit also offers plain keys and arrows here before `sendEvent`: they must reach
@@ -44,7 +46,7 @@ final class LeaderPanel: BobukPanel {
             if !event.isARepeat { onOpenSettings?() }
             return true
         }
-        if Self.isScheduleJumpShortcut(event, position: schedulePosition) ||
+        if Self.sectionJumpDirection(event) != nil ||
             scheduleShortcuts.contains(where: { $0.matches(event) }) {
             onKeyDown?(event)
             return true
@@ -191,7 +193,6 @@ final class LeaderController: NSObject {
         session.scheduleOpenTarget = config.schedule.openTarget
         session.openScheduleShortcut = config.schedule.openShortcut
         session.joinScheduleShortcut = config.schedule.joinShortcut
-        panel?.schedulePosition = config.schedule.selectaPosition
         panel?.scheduleShortcuts = [config.schedule.openShortcut, config.schedule.joinShortcut]
         if machine.isOpen {
             session.path = machine.path
@@ -263,8 +264,8 @@ final class LeaderController: NSObject {
     }
 
     private func handleScheduleShortcut(_ event: NSEvent) -> Bool {
-        if LeaderPanel.isScheduleJumpShortcut(event, position: session.schedulePosition) {
-            if !event.isARepeat { jumpToSchedule() }
+        if let direction = LeaderPanel.sectionJumpDirection(event) {
+            if !event.isARepeat { jumpToSection(toward: direction) }
             return true
         }
         guard session.selectedScheduleRow != nil else { return false }
@@ -357,10 +358,14 @@ final class LeaderController: NSObject {
         close()
     }
 
-    private func jumpToSchedule() {
-        guard machine.isOpen, session.path.isEmpty, !session.scheduleRows.isEmpty else { return }
+    private func jumpToSection(toward direction: SelectaSchedulePosition) {
+        guard session.path.isEmpty else { return }
         doubleTap.sequenceInput()
-        session.selection = session.schedulePosition == .top ? 0 : session.items.count
+        let index = direction == session.schedulePosition
+            ? session.selectionIndex(forScheduleEventID: session.scheduleRows.first?.event.id)
+            : session.selectionIndex(forItemKey: session.items.first?.key)
+        guard let index else { return }
+        session.selection = index
         reveal?.perform()
     }
 
@@ -483,7 +488,6 @@ final class LeaderController: NSObject {
     private func makePanel() -> LeaderPanel {
         let panel = LeaderPanel()
         panel.bindTheme(.ting)
-        panel.schedulePosition = session.schedulePosition
         panel.scheduleShortcuts = [session.openScheduleShortcut, session.joinScheduleShortcut]
         // Focus loss closes the open menu; Esc and other keys arrive through `onKeyDown`.
         panel.onDismiss = { [weak self] _ in

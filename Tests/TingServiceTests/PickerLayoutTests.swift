@@ -59,7 +59,9 @@ import BobukUI
             config.schedule.selectaPosition = position
             controller.configure(config)
             controller.session.leader = "f13"
-            controller.session.scheduleGlance = ScheduleGlance(events: events, now: now)
+            controller.readScheduleGlance = { ScheduleGlance(events: events, now: now) }
+            controller.leaderPressed(at: 1)
+            controller.leaderReleased()
             try render(LeaderMenuView(session: controller.session, onSelect: { _ in XCTFail("Unexpected action") },
                                       onDismiss: {}, onOpenSettings: {}),
                        name: "selecta-schedule-\(position.rawValue)", width: 340)

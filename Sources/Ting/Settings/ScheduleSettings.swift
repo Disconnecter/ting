@@ -56,7 +56,7 @@ struct ScheduleSettingsView: View {
                 }
                 .disabled(!model.config.schedule.showInSelecta)
                 Text("Events appear 15 minutes before they start. After that, the selected percentage sets how long they stay visible. " +
-                     "Use ↑↓ to select an event. ⌘↑ jumps to calendar rows at the top; ⌘↓ jumps to rows at the bottom.")
+                     "Use ↑↓ to select a row. ⌘↑ and ⌘↓ jump to the first row in the top and bottom sections.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Selecta") }
             .id("schedule-selecta")
