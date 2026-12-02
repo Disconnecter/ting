@@ -93,10 +93,12 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   age cleanup is hourly and on restore/config changes. Limits apply in memory too; reuse does not reset age.
   `excludedApps` lists bundle identifiers whose copies are never kept,
   `ignoredPrefixes` lists case-sensitive starts of text that is never kept),
-  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13}`; `maxTimeout` is
+  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13, "runningPanelDelay": 0}`; `maxTimeout` is
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
-  for the result panel card; `resultTextSize` is 11–24 points for result panel body text),
+  for the result panel card; `resultTextSize` is 11–24 points for result panel body text;
+  `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
+  run goes straight to its question or result; `0` shows the panel at once),
   `schedule` (`{"calendars": null}`; `null` includes every current and future EventKit calendar,
   while an array of calendar identifiers is an explicit selection managed in **Settings › My Schedule**),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;

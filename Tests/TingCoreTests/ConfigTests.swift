@@ -154,7 +154,8 @@ import Testing
         #"{"sound":1}"#, #"{"soundVolume":"loud"}"#,
         #"{"launcha":"yes"}"#, #"{"launcha":{"hotkey":"nope"}}"#, #"{"launcha":{"doubleTap":"yes"}}"#,
         #"{"microApps":"yes"}"#, #"{"microApps":{"maxTimeout":"long"}}"#,
-        #"{"microApps":{"resultWidth":"wide"}}"#, #"{"microApps":{"resultTextSize":"big"}}"#])
+        #"{"microApps":{"resultWidth":"wide"}}"#, #"{"microApps":{"resultTextSize":"big"}}"#,
+        #"{"microApps":{"runningPanelDelay":"soon"}}"#])
     func invalidFormat(_ json: String) {
         #expect(throws: (any Error).self) {
             do { _ = try decode(json) }
@@ -172,21 +173,24 @@ import Testing
     }
     @Test func microAppsSettingsRoundTripAndClamping() throws {
         #expect(try decode(#"{"microApps":{}}"#).microApps == MicroAppsSettings())
-        let custom = try decode(#"{"microApps":{"maxTimeout":1800,"resultWidth":840,"resultTextSize":16,"future":true}}"#)
+        let custom = try decode(#"{"microApps":{"maxTimeout":1800,"resultWidth":840,"resultTextSize":16,"runningPanelDelay":250,"future":true}}"#)
         #expect(custom.microApps.maxTimeout == 1800)
         #expect(custom.microApps.resultWidth == 840)
         #expect(custom.microApps.resultTextSize == 16)
+        #expect(custom.microApps.runningPanelDelay == 250)
         #expect(try ConfigCodec.decode(ConfigCodec.encode(custom)) == custom)
 
-        let low = try decode(#"{"microApps":{"maxTimeout":5,"resultWidth":100,"resultTextSize":4}}"#).microApps
+        let low = try decode(#"{"microApps":{"maxTimeout":5,"resultWidth":100,"resultTextSize":4,"runningPanelDelay":-1}}"#).microApps
         #expect(low.maxTimeout == MicroAppsSettings.maxTimeoutRange.lowerBound)
         #expect(low.resultWidth == MicroAppsSettings.resultWidthRange.lowerBound)
         #expect(low.resultTextSize == MicroAppsSettings.resultTextSizeRange.lowerBound)
+        #expect(low.runningPanelDelay == MicroAppsSettings.runningPanelDelayRange.lowerBound)
 
-        let high = try decode(#"{"microApps":{"maxTimeout":999999,"resultWidth":9999,"resultTextSize":99}}"#).microApps
+        let high = try decode(#"{"microApps":{"maxTimeout":999999,"resultWidth":9999,"resultTextSize":99,"runningPanelDelay":99999}}"#).microApps
         #expect(high.maxTimeout == MicroAppsSettings.maxTimeoutRange.upperBound)
         #expect(high.resultWidth == MicroAppsSettings.resultWidthRange.upperBound)
         #expect(high.resultTextSize == MicroAppsSettings.resultTextSizeRange.upperBound)
+        #expect(high.runningPanelDelay == MicroAppsSettings.runningPanelDelayRange.upperBound)
     }
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())

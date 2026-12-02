@@ -6,7 +6,7 @@ import TingCore
 
 @MainActor
 final class MicroAppInteractionFlowTests: XCTestCase {
-    private func flow(_ steps: String) throws -> MicroAppFlowController {
+    private func flow(_ steps: String, runningPanelDelay: Duration = .zero) throws -> MicroAppFlowController {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ting-interaction-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -26,6 +26,7 @@ final class MicroAppInteractionFlowTests: XCTestCase {
             values: MicroAppValueStore(url: directory.appendingPathComponent("values.json")),
             runner: runner, pasteboard: pasteboard, presentsWindow: false)
         addTeardownBlock { @MainActor in flow.close() }
+        flow.runningPanelDelay = runningPanelDelay
         flow.setCatalog(catalog)
         flow.start(id: "dialog")
         return flow
@@ -69,6 +70,34 @@ final class MicroAppInteractionFlowTests: XCTestCase {
         XCTAssertEqual(content.text, "hello|Two")
         XCTAssertNil(flow.session.interaction)
         XCTAssertFalse(try XCTUnwrap(flow.flowPanel).isVisible)
+    }
+
+    func testQuickStepsGoStraightToTheQuestionWithoutTheWorkingCard() async throws {
+        let flow = try flow("  - text: |\n      One\n      Two\n  - choose: Pick\n  - text: done\n", runningPanelDelay: .milliseconds(100))
+        guard case .working = flow.session.state else { return XCTFail("not working") }
+        XCTAssertFalse(flow.workingCardShown)
+        _ = try await waitForQuestion(flow)
+        try await Task.sleep(for: flow.runningPanelDelay + .milliseconds(100))
+        XCTAssertFalse(flow.workingCardShown)
+        guard case .interaction = flow.session.state else { return XCTFail("the question is gone") }
+        flow.handle(.enter)
+        XCTAssertFalse(flow.workingCardShown)
+    }
+
+    func testZeroDelayShowsTheWorkingCardAtOnce() async throws {
+        let flow = try flow("  - command: sleep 1\n")
+        guard case .working = flow.session.state else { return XCTFail("not working") }
+        XCTAssertTrue(flow.workingCardShown)
+    }
+
+    func testSlowStepShowsTheWorkingCardAfterTheGraceTime() async throws {
+        let flow = try flow("  - command: sleep 1\n", runningPanelDelay: .milliseconds(100))
+        XCTAssertFalse(flow.workingCardShown)
+        try await Task.sleep(for: flow.runningPanelDelay + .milliseconds(200))
+        guard case .working = flow.session.state else { return XCTFail("not working") }
+        XCTAssertTrue(flow.workingCardShown)
+        flow.close()
+        XCTAssertFalse(flow.workingCardShown)
     }
 
     func testEscapeCancelsAndDoesNotLeakAnOldAnswerIntoNewRun() async throws {
