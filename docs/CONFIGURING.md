@@ -77,11 +77,14 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   `sound` (a system sound name from `/System/Library/Sounds` without extension,
   default `Purr`; an unknown name plays `Purr`), `soundVolume` (0–1, default 0.5),
   `launcha` (`{"hotkey": null, "doubleTap": true, "doubleTapWindow": 0.3, "calculator": true,
-  "converter": true, "appSwitching": false, "runningApps": "any"}`; `calculator` shows the value of a query such as `2*(3+4)` first in
+  "converter": true, "appSwitching": false, "runningApps": "any", "ignore": [],
+  "respectGitignore": false}`; `calculator` shows the value of a query such as `2*(3+4)` first in
   launcha, `converter` that of `5 yd to m`, `255 to hex` or `now + 2 days`; `appSwitching` also ranks
   apps by how often you bring them to the front outside launcha, counted at most once per app every
   30 minutes; `runningApps` (`higher`, `lower` or `any`, used only with `appSwitching`) lists running
-  apps first or last among equally good matches),
+  apps first or last among equally good matches; `ignore` and `respectGitignore` (repository
+  `.gitignore` files and your global gitignore) leave files out of file search, see
+  [Ignored files](#ignored-files)),
   `clipbawd` (`{"hotkey": null, "enabled": true, "fetchLinks": false, "maxItems": 100,
   "persistent": false, "maxMegabytes": 50, "maxDays": 30,
   "excludedApps": [], "ignoredPrefixes": []}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,
@@ -115,6 +118,44 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   [Window management](#window-management)). The Clipbawd and Chatta hotkeys cannot match either
   leader or another launcher hotkey. Clipbawd (while enabled), My Schedule and Chatta are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored.
 - Approved micro-app templates can read `${clipboard[-1]}` (newest history entry), `${clipboard[-2]}`, etc. The snapshot is fixed at run start. Pass history to shell through `env:`; never interpolate it into code. Disabled/unavailable history, images, videos and missing entries fail explicitly. Files yield newline-separated paths. The headless runner has no session history.
+
+### Ignored files
+
+launcha's file search already skips hidden folders, app bundles and `~/Library`. Settings › Keys &
+Launch › Ignored files leaves out more, saved as `launcha.ignore` (one line each, kept as written)
+and `launcha.respectGitignore`:
+
+```json
+"launcha": {
+  "ignore": ["# dependencies", "node_modules", "__pycache__", "*.tmp", "**/[Cc]ache/**", "Projects/old/"],
+  "respectGitignore": true
+}
+```
+
+`ignore` uses the [gitignore syntax](https://git-scm.com/docs/gitignore#_pattern_format), read as a
+`.gitignore` file in your home folder:
+
+- A name without a slash (`node_modules`, `*.tmp`) matches a file or folder at any depth.
+- A pattern with a slash matches from home: `Projects/old` (or `/Projects/old`) is `~/Projects/old`;
+  `**/old` is any `old`; `tmp/**` is what is inside `tmp`.
+- A trailing `/` matches folders only; `!` brings back a file that an earlier line left out, but not
+  one inside an ignored folder; the last matching line wins.
+- `*` is any text in a name, `?` one character, `[Cc]` one of the characters and `\` makes the next
+  one literal. Upper and lower case do not differ, as with Git on a Mac.
+- Empty lines and lines starting with `#` are skipped; a pattern with an unclosed `[` is shown in
+  amber in Settings and skipped. A list from Raycast's file search settings can be pasted as is.
+
+`respectGitignore` (off by default) also leaves out what Git ignores in a repository: its
+`.gitignore` files, `.git/info/exclude` and your global gitignore: `core.excludesFile` from
+`~/.gitconfig` or `~/.config/git/config`, or `~/.config/git/ignore` when it is not set (`include`
+lines are not followed). The global gitignore applies inside repositories only, as in Git. Ting reads these files itself, without
+running `git`, once each time launcha opens; on test paths it answered exactly as `git check-ignore`.
+
+Both apply only to file search, not to apps. Measured on 9,000 Spotlight results, 19 patterns took
+about 50 ms and `.gitignore` about 140 ms on the first search (75 ms after it); launcha stops at
+50 shown files, so a search usually spends a few ms. launcha reads the newest 2,000 Spotlight results
+a search; "Search incomplete" means there were more and the ones read did not fill the list, for
+example because most were ignored. A longer query finds the rest.
 
 ### Settings and clipboard storage
 

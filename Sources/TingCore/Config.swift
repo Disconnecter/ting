@@ -122,7 +122,8 @@ public enum RunningAppsOrder: String, Codable, Sendable, CaseIterable {
 
 /// Launcha settings: the name search panel.
 /// JSON: {"hotkey": Hotkey string or null, "doubleTap": Bool, "doubleTapWindow": seconds, "calculator": Bool,
-///       "converter": Bool, "appSwitching": Bool, "runningApps": "higher" | "lower" | "any"}.
+///       "converter": Bool, "appSwitching": Bool, "runningApps": "higher" | "lower" | "any",
+///       "ignore": [gitignore line], "respectGitignore": Bool}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// Allowed range of `doubleTapWindow`. Decoding clamps to it.
@@ -143,11 +144,17 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     public var appSwitching: Bool = false
     /// Where running apps go in the results. Used only with `appSwitching`. An unknown value reads as `.any`.
     public var runningApps: RunningAppsOrder = .any
+    /// Files and folders that file search leaves out: the lines of a .gitignore in the home folder
+    /// (see `LaunchaIgnorePatterns`), kept as written, comments included. Empty by default.
+    public var ignore: [String] = []
+    /// File search also leaves out what Git ignores in repositories: their .gitignore files,
+    /// .git/info/exclude and the global gitignore (`core.excludesFile`). Off by default.
+    public var respectGitignore: Bool = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore
     }
 
     public init(from decoder: Decoder) throws {
@@ -163,6 +170,8 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         appSwitching = try container.decodeIfPresent(Bool.self, forKey: .appSwitching) ?? defaults.appSwitching
         runningApps = (try? container.decodeIfPresent(String.self, forKey: .runningApps))
             .flatMap { $0.flatMap(RunningAppsOrder.init(rawValue:)) } ?? defaults.runningApps
+        ignore = try container.decodeIfPresent([String].self, forKey: .ignore) ?? defaults.ignore
+        respectGitignore = try container.decodeIfPresent(Bool.self, forKey: .respectGitignore) ?? defaults.respectGitignore
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -178,6 +187,8 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(converter, forKey: .converter)
         try container.encode(appSwitching, forKey: .appSwitching)
         try container.encode(runningApps, forKey: .runningApps)
+        try container.encode(ignore, forKey: .ignore)
+        try container.encode(respectGitignore, forKey: .respectGitignore)
     }
 }
 

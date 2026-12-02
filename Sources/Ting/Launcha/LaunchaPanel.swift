@@ -172,6 +172,8 @@ final class LaunchaController: NSObject {
         model.converter = config.launcha.converter
         model.runningApps = config.launcha.runningApps
         model.appSwitching = config.launcha.appSwitching
+        model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
+                                             respectGitignore: config.launcha.respectGitignore)
     }
 
     /// The real keys that open launcha, e.g. "Open launcha: ⌥Space pressed twice, or ⌘K".

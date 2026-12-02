@@ -207,6 +207,10 @@ final class LaunchaModel {
     var converter = true {
         didSet { if converter != oldValue, isOpen { recompute(keepSelection: true) } }
     }
+    /// Files that file search leaves out (`launcha.ignore`, `launcha.respectGitignore`).
+    var fileIgnore = LaunchaFileIgnore() {
+        didSet { if fileIgnore != oldValue { services.spotlight.ignore = fileIgnore } }
+    }
 
     @ObservationIgnored private let makeServices: ServiceFactory
     @ObservationIgnored private var services: Services
@@ -533,6 +537,7 @@ final class LaunchaModel {
 
     private func wireSpotlight() {
         services.spotlight.searchesICloudDrive = searchesICloudDrive
+        services.spotlight.ignore = fileIgnore
         services.spotlight.onChange = { [weak self] state in
             guard let self, self.isOpen, self.spotlightQuery != nil else { return }
             self.spotlight = state
