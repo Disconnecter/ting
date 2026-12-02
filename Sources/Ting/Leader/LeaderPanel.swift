@@ -143,6 +143,21 @@ final class LeaderController: NSObject {
         hide()
     }
 
+    /// After sleep, an unlock or a change of screens: close the menu, forget held keys whose
+    /// releases may be lost, take keys again and drop the panel. The next press makes a new one,
+    /// placed for the screens and Spaces as they are now.
+    func recover() {
+        machine.reset()
+        doubleTap.forgetKeys()
+        keysSuspended = false
+        hide()
+        guard let panel else { return }
+        // Ordered out and released, not `close()`d: a closed NSPanel may be released twice.
+        panel.onDismiss = nil
+        panel.orderOut(nil)
+        self.panel = nil
+    }
+
     // MARK: Events
 
     /// Set while a menu tracks over the panel: no keys, and losing key status keeps it open.

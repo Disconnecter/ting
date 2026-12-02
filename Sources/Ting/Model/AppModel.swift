@@ -92,6 +92,8 @@ final class AppModel {
     @ObservationIgnored private var launchaKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var clipbawdKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var chattaKey = LeaderDoubleTap(isEnabled: false)
+    /// Wake, unlock and screen changes: a repair of hotkeys and launcher panels.
+    @ObservationIgnored private let wakeRepair = WakeRepairMonitor()
     @ObservationIgnored private lazy var recordingGate = HotkeyRecordingGate { [weak self] in self?.setRecordingHotkey($0) }
     /// Loaded "ting" sounds by name; nil marks a name that cannot be loaded.
     @ObservationIgnored private var sounds: [String: NSSound?] = [:]
@@ -304,6 +306,35 @@ final class AppModel {
             if let message = current.toastMessage(since: previous) { self?.toast.show(message) }
         }
         launchaModel.prewarm()
+        // Tests (no windows) never watch the Mac's sleep, locks or screens.
+        if presentsWindows {
+            wakeRepair.onRepair = { [weak self] _ in self?.repairAfterWake() }
+            wakeRepair.start()
+        }
+    }
+
+    /// After a wake, an unlock or a change of screens. A defensive repair: the leader once stopped
+    /// opening after a wake with a reconnected display and a full-screen app, cause unproven.
+    /// Forgets held keys and stuck states, registers every hotkey again and drops the launcher
+    /// panels made for the old screens.
+    func repairAfterWake() {
+        // A menu really tracking runs the main run loop in event tracking mode.
+        if isMenuTracking, RunLoop.main.currentMode != .eventTracking { endMenuTracking() }
+        leader.recover()
+        launcha.recover()
+        clipbawdPanel.recover()
+        launchaKey.forgetKeys()
+        clipbawdKey.forgetKeys()
+        chattaKey.forgetKeys()
+        hotkeys.reregisterAll()
+        refreshAppShortcutProblems()
+        refreshMicroShortcutProblems()
+        refreshWindowShortcutProblems()
+        hotkeyStatus = hotkeys.status(.leader)
+        alternateLeaderStatus = hotkeys.status(.alternateLeader)
+        launchaHotkeyStatus = hotkeys.status(.launcha)
+        clipbawdHotkeyStatus = hotkeys.status(.clipbawd)
+        chattaHotkeyStatus = hotkeys.status(.chatta)
     }
 
     /// Loads the config file and the micro-apps folder again.
