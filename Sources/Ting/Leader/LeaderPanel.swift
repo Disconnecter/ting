@@ -117,18 +117,27 @@ final class LeaderController: NSObject {
     /// The first press acts at once; only the second press of a root double tap opens launcha.
     /// `accepted` runs before the press acts, and not at all for an ignored repeat.
     func leaderPressed(at time: TimeInterval = ProcessInfo.processInfo.systemUptime, source: LauncherHotkey = .leader, accepted: () -> Void = {}) {
+        let previousPress = doubleTap.lastPressAt
         let press = doubleTap.press(at: time, machine: machine, source: source)
-        guard press != .ignored else { return }
+        guard press != .ignored else {
+            TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public) ignored: held \(self.doubleTap.isHeld, privacy: .public), previous press \(previousPress ?? -1, format: .fixed(precision: 3), privacy: .public)")
+            return
+        }
         accepted()
         switch press {
         case .ignored:
             return
         case .double:
+            TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public): double tap, opening launcha")
             machine.reset()
             hide()
             onDoubleTap?()
         case .single:
-            apply(machine.handle(.leader))
+            let effect = machine.handle(.leader)
+            if effect != .open {
+                TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public): menu \(String(describing: effect), privacy: .public)")
+            }
+            apply(effect)
         }
     }
 
@@ -265,6 +274,7 @@ final class LeaderController: NSObject {
         session.isVisible = showNow
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+        TingLog.windows.notice("leader menu shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
         reveal?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -291,6 +301,7 @@ final class LeaderController: NSObject {
         reveal?.cancel()
         reveal = nil
         session.isVisible = false
+        if panel?.isVisible == true { TingLog.windows.notice("leader menu hidden") }
         panel?.orderOut(nil)
     }
 

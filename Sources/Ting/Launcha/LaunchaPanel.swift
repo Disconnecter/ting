@@ -212,6 +212,7 @@ final class LaunchaController: NSObject {
         panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+        TingLog.windows.notice("launcha shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
     }
 
     func close() {
@@ -221,6 +222,7 @@ final class LaunchaController: NSObject {
     }
 
     private func hidePanel() {
+        if panel?.isVisible == true { TingLog.windows.notice("launcha hidden") }
         panel?.orderOut(nil)
     }
 

@@ -201,11 +201,13 @@ final class ClipbawdController: NSObject {
         state.focusToken += 1
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+        TingLog.windows.notice("clipbawd shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
     }
 
     func close() {
         guard isOpen else { return }
         state.isOpen = false
+        TingLog.windows.notice("clipbawd hidden")
         panel?.orderOut(nil)
     }
 
