@@ -27,19 +27,19 @@ final class ClipbawdPanel: BobukPanel {
         onCommandKey = { [unowned self] event, command in self.handleCommand(event, command) }
     }
 
-    /// ⇧↩: paste the selected item as plain text.
-    var onPastePlainText: (() -> Void)?
+    /// ⇧↩: paste the selected item the other way: as plain text, or whole when ↩ pastes plain text.
+    var onPasteAlternate: (() -> Void)?
 
     /// ⇧↩ with no other modifier, and no input method composing (its ↩ confirms the text).
-    static func isPastePlainText(keyCode: UInt16, flags: NSEvent.ModifierFlags, composing: Bool) -> Bool {
+    static func isPasteAlternate(keyCode: UInt16, flags: NSEvent.ModifierFlags, composing: Bool) -> Bool {
         !composing && VirtualKey.isReturn(keyCode) && flags.intersection([.command, .shift, .option, .control]) == [.shift]
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, let onPastePlainText,
-           Self.isPastePlainText(keyCode: event.keyCode, flags: event.modifierFlags,
+        if event.type == .keyDown, let onPasteAlternate,
+           Self.isPasteAlternate(keyCode: event.keyCode, flags: event.modifierFlags,
                                  composing: KeyEquivalent.isComposing(in: self)) {
-            onPastePlainText()
+            onPasteAlternate()
             return
         }
         if event.type == .keyDown, let onMove,
@@ -93,6 +93,8 @@ final class ClipbawdState {
     var selectedID: Int?
     var showHeader = true
     var isRecording = true
+    /// `clipbawd.pastePlainText`: ↩ pastes plain text and ⇧↩ pastes the item whole.
+    var pastePlainText = false
     /// The real keys that open clipbawd, for the footer.
     var shortcut = ""
     var listHeight: CGFloat = 380
@@ -173,6 +175,7 @@ final class ClipbawdController: NSObject {
     func configure(_ config: Config) {
         state.showHeader = config.showPanelHeader
         state.isRecording = config.clipbawd.enabled
+        state.pastePlainText = config.clipbawd.pastePlainText
         state.shortcut = config.clipbawd.activeHotkey.flatMap { $0.isValid ? $0.display : nil } ?? ""
         if !config.clipbawd.enabled { close() }
     }
@@ -209,10 +212,12 @@ final class ClipbawdController: NSObject {
         panel?.orderOut(nil)
     }
 
-    /// ↩ pastes into the app that was in front; ⌘↩ (`paste` false) only copies; ⇧↩ (`plainText`)
-    /// pastes only the text, without fonts, colors or links. Items without text paste as usual.
-    func choose(id: Int? = nil, paste: Bool, plainText: Bool = false) {
+    /// ↩ pastes into the app that was in front; ⌘↩ (`paste` false) only copies; ⇧↩ (`alternate`)
+    /// pastes the other way. Plain text has no fonts, colors or links; `clipbawd.pastePlainText`
+    /// makes it the way of ↩ and ⌘↩. Items without text paste as usual.
+    func choose(id: Int? = nil, paste: Bool, alternate: Bool = false) {
         guard isOpen, let entry = id.flatMap(state.history.history.entry(id:)) ?? state.selected else { return }
+        let plainText = alternate ? !state.pastePlainText : state.pastePlainText
         guard state.history.copy(id: entry.id, plainText: plainText) else { return }
         let target = self.target
         close()
@@ -246,7 +251,7 @@ final class ClipbawdController: NSObject {
         }
         panel.onMove = { [weak self] delta in self?.state.move(by: delta) }
         panel.onCopy = { [weak self] in self?.choose(paste: false) }
-        panel.onPastePlainText = { [weak self] in self?.choose(paste: true, plainText: true) }
+        panel.onPasteAlternate = { [weak self] in self?.choose(paste: true, alternate: true) }
         panel.onDelete = { [weak self] in self?.removeSelected() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         let view = ClipbawdView(state: state,

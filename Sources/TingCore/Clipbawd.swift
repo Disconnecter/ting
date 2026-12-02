@@ -36,11 +36,13 @@ public struct ClipbawdSettings: Equatable, Sendable, Codable {
     /// Text that starts with one of these strings (after leading spaces) is never kept.
     /// Case-sensitive, so `sk-` does not drop "Sk-ating".
     public var ignoredPrefixes: [String] = []
+    /// ↩ pastes text without fonts, colors or links, and ⇧↩ pastes it whole. Off: the other way round.
+    public var pastePlainText: Bool = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, enabled, fetchLinks, maxItems, persistent, maxMegabytes, maxDays, excludedApps, ignoredPrefixes
+        case hotkey, enabled, fetchLinks, maxItems, persistent, maxMegabytes, maxDays, excludedApps, ignoredPrefixes, pastePlainText
     }
 
     public init(from decoder: Decoder) throws {
@@ -57,6 +59,7 @@ public struct ClipbawdSettings: Equatable, Sendable, Codable {
         maxDays = min(max(try container.decodeIfPresent(Int.self, forKey: .maxDays) ?? defaults.maxDays, 0), 3650)
         excludedApps = try container.decodeIfPresent([String].self, forKey: .excludedApps) ?? defaults.excludedApps
         ignoredPrefixes = try container.decodeIfPresent([String].self, forKey: .ignoredPrefixes) ?? defaults.ignoredPrefixes
+        pastePlainText = try container.decodeIfPresent(Bool.self, forKey: .pastePlainText) ?? defaults.pastePlainText
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -74,6 +77,7 @@ public struct ClipbawdSettings: Equatable, Sendable, Codable {
         try container.encode(maxDays, forKey: .maxDays)
         try container.encode(excludedApps, forKey: .excludedApps)
         try container.encode(ignoredPrefixes, forKey: .ignoredPrefixes)
+        try container.encode(pastePlainText, forKey: .pastePlainText)
     }
 
     /// The rules a capture is checked against.

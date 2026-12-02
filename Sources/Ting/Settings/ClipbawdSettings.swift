@@ -24,7 +24,12 @@ struct ClipbawdSettingsView: View {
                         if enabled { model.update { $0.clipbawd.enabled = true } }
                         else { pendingAction = "disable" }
                     }))
-                if settings.enabled { LabeledContent("Hotkey") { ClipbawdHotkeyField() } }
+                if settings.enabled {
+                    LabeledContent("Hotkey") { ClipbawdHotkeyField() }
+                    SettingsToggle("Paste as plain text",
+                                   detail: "Return pastes text without fonts, colors or links; Shift-Return pastes it with formatting.",
+                                   isOn: model.binding(\.clipbawd.pastePlainText))
+                }
             } header: { SettingsSectionTitle("Recording") }
             .id("clipbawd")
             if settings.enabled { sections(settings) }
