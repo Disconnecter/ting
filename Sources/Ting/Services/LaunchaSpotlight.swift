@@ -175,12 +175,12 @@ final class LaunchaSpotlight {
                 guard let self, self.generation == token, let query = self.query else { return }
                 query.disableUpdates()
                 // Keep only names with the full text, then bound inspection too, not just the number displayed.
+                // The name comes from the path: asking Spotlight for FSName costs ~0.3 ms a result.
                 var urls: [URL] = []
                 for index in 0..<query.resultCount {
                     guard let item = query.result(at: index) as? NSMetadataItem,
                           let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
-                    let name = item.value(forAttribute: NSMetadataItemFSNameKey) as? String ?? (path as NSString).lastPathComponent
-                    guard spotlightText == text || Self.nameContains(name, text) else { continue }
+                    guard spotlightText == text || Self.nameContains((path as NSString).lastPathComponent, text) else { continue }
                     guard urls.count < 2000 else {
                         self.state.issues.append(.init(kind: .limit, url: self.policy.home, message: "Spotlight inspection limit reached."))
                         break
