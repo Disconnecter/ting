@@ -14,6 +14,8 @@ public enum WindowCommand: String, CaseIterable, Codable, Identifiable, Sendable
     case centerThird = "center-third"
     case lastThird = "last-third"
     case cycleThirds = "cycle-thirds"
+    case cycleLeftWidth = "cycle-left-width"
+    case cycleRightWidth = "cycle-right-width"
     case smallerWidth = "smaller-width"
     case largerWidth = "larger-width"
     case maximize
@@ -38,6 +40,8 @@ public enum WindowCommand: String, CaseIterable, Codable, Identifiable, Sendable
         case .centerThird: "Center Third"
         case .lastThird: "Last Third"
         case .cycleThirds: "Cycle Thirds"
+        case .cycleLeftWidth: "Cycle Left Width"
+        case .cycleRightWidth: "Cycle Right Width"
         case .smallerWidth: "Smaller Width"
         case .largerWidth: "Larger Width"
         case .maximize: "Maximize"
@@ -55,6 +59,8 @@ public enum WindowCommand: String, CaseIterable, Codable, Identifiable, Sendable
             "Fill one quarter of the current display."
         case .firstThird, .centerThird, .lastThird: "Fill one third of the current display."
         case .cycleThirds: "Each press moves to the next third: first, center, last, then first again."
+        case .cycleLeftWidth: "Cycle through 1/2, 2/3, and 1/3, anchored to the left edge."
+        case .cycleRightWidth: "Cycle through 1/2, 2/3, and 1/3, anchored to the right edge."
         case .smallerWidth: "30 points narrower; a window at a screen edge stays at that edge. Height stays."
         case .largerWidth: "30 points wider; a window at a screen edge stays at that edge. Height stays."
         case .maximize: "Fill the usable area of the current display."
@@ -186,7 +192,7 @@ public struct WindowRect: Equatable, Codable, Sendable {
 }
 
 public enum WindowGeometry {
-    /// Points allowed between a window edge and a third or a screen edge to count as touching it.
+    /// Points of leeway when matching window frames or edges.
     public static let tolerance: Double = 2
     /// Points `smallerWidth` and `largerWidth` change the width by.
     public static let widthStep: Double = 30
@@ -222,6 +228,12 @@ public enum WindowGeometry {
                     && current.width >= $0.width - tolerance && current.width < $0.width * 2
             }
             return three[index.map { ($0 + 1) % three.count } ?? 0]
+        case .cycleLeftWidth:
+            return horizontalCycle(current: current, half: two[0], twoThirds: union(three[0], three[1]),
+                                   third: three[0])
+        case .cycleRightWidth:
+            return horizontalCycle(current: current, half: two[1], twoThirds: union(three[1], three[2]),
+                                   third: three[2])
         case .smallerWidth: return resizedWidth(current, by: -widthStep, in: available)
         case .largerWidth: return resizedWidth(current, by: widthStep, in: available)
         case .maximize: return available
@@ -292,6 +304,29 @@ public enum WindowGeometry {
             WindowRect(originX: rect.minX, originY: rect.minY + Double(index) * (height + gap),
                        width: rect.width, height: height)
         }
+    }
+
+    private static func horizontalCycle(current: WindowRect, half: WindowRect,
+                                        twoThirds: WindowRect, third: WindowRect) -> WindowRect {
+        if approximatelyEqual(current, half) { return twoThirds }
+        if approximatelyEqual(current, twoThirds) { return third }
+        return half
+    }
+
+    /// Accessibility may round a requested frame to whole backing pixels, so cycling accepts a
+    /// small difference instead of requiring exact equality with the previous destination.
+    private static func approximatelyEqual(_ lhs: WindowRect, _ rhs: WindowRect) -> Bool {
+        abs(lhs.originX - rhs.originX) <= tolerance
+            && abs(lhs.originY - rhs.originY) <= tolerance
+            && abs(lhs.width - rhs.width) <= tolerance
+            && abs(lhs.height - rhs.height) <= tolerance
+    }
+
+    private static func union(_ lhs: WindowRect, _ rhs: WindowRect) -> WindowRect {
+        let minX = min(lhs.minX, rhs.minX)
+        let minY = min(lhs.minY, rhs.minY)
+        return WindowRect(originX: minX, originY: minY, width: max(lhs.maxX, rhs.maxX) - minX,
+                          height: max(lhs.maxY, rhs.maxY) - minY)
     }
 
     private static func intersection(_ lhs: WindowRect, _ rhs: WindowRect) -> WindowRect {
