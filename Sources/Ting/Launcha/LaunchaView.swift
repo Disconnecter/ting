@@ -253,13 +253,13 @@ private struct ResultRow: View {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
             HStack(spacing: PickerMetrics.columnSpacing) {
                 if case .clipbawd = row.kind {
-                    Image(systemName: "list.clipboard").font(.system(size: 22)).frame(width: 32, height: 32)
+                    Image(systemName: "list.clipboard").font(.system(size: 16)).frame(width: 24, height: 24)
                 } else if case .schedule = row.kind {
-                    Image(systemName: "calendar").font(.system(size: 20)).foregroundStyle(Color.tingAmber).frame(width: 32, height: 32)
+                    Image(systemName: "calendar").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .chatta = row.kind {
-                    Image(systemName: "sparkles").font(.system(size: 20)).foregroundStyle(Color.tingAmber).frame(width: 32, height: 32)
+                    Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if row.isLowkeySite {
-                    Image(systemName: "globe").font(.system(size: 22)).frame(width: 32, height: 32)
+                    Image(systemName: "globe").font(.system(size: 16)).frame(width: 24, height: 24)
                 } else if row.isMicro {
                     MicroRowIcon(isWorking: row.isWorking)
                 } else if row.isCalculation {
