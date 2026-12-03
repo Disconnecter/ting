@@ -418,6 +418,8 @@ private struct LaunchaSettingsSection: View {
                            isOn: model.binding(\.launcha.calculator))
             SettingsToggle("Convert in launcha", detail: "Units, number bases and dates. Try 5 yd to m or now + 2 days.",
                            isOn: model.binding(\.launcha.converter))
+            SettingsToggle("System Settings panes", detail: "Find Wi-Fi, Sound, Keyboard and other panes and open them in System Settings.",
+                           isOn: model.binding(\.launcha.systemSettings))
             SettingsToggle("Rank by apps you use",
                            detail: "Also count the apps you switch to outside launcha, at most once per app every 30 minutes. Off by default; the record stays on this Mac, and turning this off deletes it.",
                            isOn: model.binding(\.launcha.appSwitching))

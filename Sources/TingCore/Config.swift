@@ -143,11 +143,13 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     public var appSwitching: Bool = false
     /// Where running apps go in the results. Used only with `appSwitching`. An unknown value reads as `.any`.
     public var runningApps: RunningAppsOrder = .any
+    /// Lists the basic System Settings panes, such as Wi-Fi or Sound. Off by default.
+    public var systemSettings: Bool = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, systemSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -163,6 +165,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         appSwitching = try container.decodeIfPresent(Bool.self, forKey: .appSwitching) ?? defaults.appSwitching
         runningApps = (try? container.decodeIfPresent(String.self, forKey: .runningApps))
             .flatMap { $0.flatMap(RunningAppsOrder.init(rawValue:)) } ?? defaults.runningApps
+        systemSettings = try container.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? defaults.systemSettings
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -178,6 +181,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(converter, forKey: .converter)
         try container.encode(appSwitching, forKey: .appSwitching)
         try container.encode(runningApps, forKey: .runningApps)
+        try container.encode(systemSettings, forKey: .systemSettings)
     }
 }
 

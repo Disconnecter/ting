@@ -170,6 +170,7 @@ final class LaunchaController: NSObject {
         chrome.tokenDescription = Self.tokenDescription(config)
         model.calculator = config.launcha.calculator
         model.converter = config.launcha.converter
+        model.systemSettings = config.launcha.systemSettings
         model.runningApps = config.launcha.runningApps
         model.appSwitching = config.launcha.appSwitching
     }
