@@ -116,6 +116,18 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertTrue(result.issues.isEmpty)
     }
 
+    /// `~/Applications` can carry the hidden flag; its apps must still be indexed.
+    func testIndexScansHiddenRoot() async throws {
+        let home = try temporary()
+        let apps = home.appendingPathComponent("Applications")
+        try app(apps.appendingPathComponent("Web.app"), id: "io.bobuk.web")
+        XCTAssertEqual(chflags(apps.path, UInt32(UF_HIDDEN)), 0)
+        let index = LaunchaAppIndex(home: home, roots: [apps])
+        let result = await index.refreshOnOpen()
+        XCTAssertEqual(result.apps.map(\.candidate.id), ["app:io.bobuk.web"])
+        XCTAssertTrue(result.issues.isEmpty)
+    }
+
     func testDesktopConsent() async throws {
         let home = try temporary()
         let desktop = home.appendingPathComponent("Desktop")

@@ -172,7 +172,8 @@ actor LaunchaAppIndex {
                 } else {
                     targetValues = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey])
                 }
-                guard targetValues.isDirectory == true, targetValues.isHidden != true else { continue }
+                // A root is scanned even when hidden: `~/Applications` can carry the hidden flag.
+                guard targetValues.isDirectory == true, isRoot || targetValues.isHidden != true else { continue }
                 if isApp {
                     let indexed = loadApp(at: url, nextCache: &nextBundleCache)
                     if isRoot { watchedDirs[url.path] = FileStamp.read(path: url.path) }
