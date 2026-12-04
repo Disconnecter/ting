@@ -11,7 +11,7 @@ struct EmojjaSettingsView: View {
                 LabeledContent("Hotkey") { EmojjaHotkeyField() }
                 Picker("Skin tone", selection: model.binding(\.emojja.skinTone)) {
                     ForEach(EmojjaSkinTone.allCases, id: \.self) { tone in
-                        Text("\(EmojjaCatalog.shared.item("👋")?.character(tone: tone) ?? "")  \(tone.title)").tag(tone)
+                        Text("\(tone.sample)  \(tone.title)").tag(tone)
                     }
                 }
                 Text("For emoji of people and hands.")

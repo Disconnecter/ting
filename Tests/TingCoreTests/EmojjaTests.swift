@@ -27,6 +27,7 @@ import Testing
         #expect(wave.character(tone: .light) == "👋🏻")
         #expect(wave.character(tone: .medium) == "👋🏽")
         #expect(wave.character(tone: .dark) == "👋🏿")
+        #expect(EmojjaSkinTone.allCases.map(\.sample) == EmojjaSkinTone.allCases.map(wave.character(tone:)))
         let grin = try #require(catalog.item("😀"))
         #expect(grin.character(tone: .dark) == "😀")
     }

@@ -76,6 +76,14 @@ final class EmojjaServiceTests: XCTestCase {
         XCTAssertNil(EmojjaPanel.move(keyCode: VirtualKey.left, flags: [.command, .shift], composing: false))
     }
 
+    func testListLoadsOnFirstOpen() {
+        let controller = EmojjaController(presentsWindow: false, pasteboard: pasteboard)
+        XCTAssertTrue(controller.state.sections.isEmpty)
+        controller.open()
+        XCTAssertEqual(controller.state.sections.first?.title, "Smileys & Emotion")
+        XCTAssertEqual(controller.state.selected?.character, "😀")
+    }
+
     func testCopyUsesSkinToneAndRecordsRecentlyUsed() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ting-emojja-" + UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }

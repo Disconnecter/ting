@@ -107,7 +107,8 @@ final class EmojjaPanel: BobukPanel {
 final class EmojjaState {
     static let columns = 10
 
-    /// The shipped list until the check of this Mac's fonts replaces it (`EmojjaGlyphs`).
+    /// Empty until the first open, then the shipped list until the check of this Mac's fonts
+    /// replaces it (`EmojjaGlyphs`).
     var catalog: EmojjaCatalog {
         didSet { refresh(keepSelection: true) }
     }
@@ -131,7 +132,7 @@ final class EmojjaState {
     /// open): the grid shows the group's title at the top. Any other move scrolls only as far as needed.
     private(set) var revealsTitle = true
 
-    init(catalog: EmojjaCatalog = .shared) {
+    init(catalog: EmojjaCatalog = .empty) {
         self.catalog = catalog
         refresh()
     }
@@ -197,6 +198,8 @@ final class EmojjaController: NSObject {
     /// nil keeps the recently used in memory only (tests).
     private let store: JSONFileStore<RecentList>?
     private var recentList: RecentList
+    /// Gives the list on the first open; nil once it is loaded.
+    private var catalogLoader: (() -> EmojjaCatalog)?
     /// The app that was in front at open: ↩ pastes into it.
     private(set) var target: MicroAppTarget?
 
@@ -209,8 +212,9 @@ final class EmojjaController: NSObject {
     var isOpen: Bool { state.isOpen }
 
     init(presentsWindow: Bool = true, recentsURL: URL? = nil, keyboard: MicroAppKeyboardSending? = nil,
-         pasteboard: NSPasteboard = .general, catalog: EmojjaCatalog = .shared) {
-        state = EmojjaState(catalog: catalog)
+         pasteboard: NSPasteboard = .general, catalog: EmojjaCatalog? = nil) {
+        state = EmojjaState()
+        catalogLoader = { catalog ?? .shared }
         self.presentsWindow = presentsWindow
         self.keyboard = keyboard ?? MicroAppKeyboard(pasteboard: pasteboard)
         self.pasteboard = pasteboard
@@ -220,12 +224,6 @@ final class EmojjaController: NSObject {
         recentList.limit = EmojjaCatalog.recentLimit
         super.init()
         state.recent = recentList.entries
-        if presentsWindow {
-            Task { [state] in
-                let supported = await Task.detached(priority: .userInitiated) { EmojjaGlyphs.supported(catalog) }.value
-                state.catalog = supported
-            }
-        }
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.close() }
@@ -247,6 +245,7 @@ final class EmojjaController: NSObject {
 
     func open() {
         guard !isOpen else { return }
+        loadCatalog()
         target = MicroAppTarget.frontmost()
         state.query = ""
         state.select(state.grid.first, revealingTitle: true)
@@ -262,6 +261,20 @@ final class EmojjaController: NSObject {
         state.focusToken += 1
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+    }
+
+    /// The list is parsed on the first open, not at launch, as most launches never open Emojja:
+    /// about 10 ms here, then the glyph check runs off the main thread (about 50 ms).
+    private func loadCatalog() {
+        guard let load = catalogLoader else { return }
+        catalogLoader = nil
+        let catalog = load()
+        state.catalog = catalog
+        guard presentsWindow else { return }
+        Task { [state] in
+            let supported = await Task.detached(priority: .userInitiated) { EmojjaGlyphs.supported(catalog) }.value
+            state.catalog = supported
+        }
     }
 
     func close() {

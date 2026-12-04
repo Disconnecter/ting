@@ -21,6 +21,12 @@ public enum EmojjaSkinTone: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The waving hand in this tone, for Settings, which shows it without loading the list.
+    public var sample: String {
+        guard let index = variantIndex, let modifier = Unicode.Scalar(0x1F3FB + UInt32(index)) else { return "👋" }
+        return "👋" + String(modifier)
+    }
+
     /// The tone's place among an item's variants (light … dark); nil for `none`.
     var variantIndex: Int? {
         switch self {
@@ -88,8 +94,10 @@ public struct EmojjaCatalog: Sendable {
     /// that cannot match before the fuzzy matcher runs.
     private let haystacks: [String]
 
-    /// The list that ships with Ting.
+    /// The list that ships with Ting, parsed on first use.
     public static let shared = EmojjaCatalog(data: data)
+    /// No items: what Emojja holds until its first open.
+    public static let empty = EmojjaCatalog(data: "")
 
     /// Parses `EmojjaData.swift`'s format: "|Group" lines, then `character|name|keywords|tones` lines.
     public init(data: String) {
