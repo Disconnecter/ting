@@ -54,6 +54,57 @@ import Testing
         #expect(reduced == WindowRect(originX: -490, originY: 10, width: 180, height: 130))
     }
 
+    @Test func cycleThirdsGoesFirstCenterLastThenFirstAgain() throws {
+        var frame = current
+        var visited: [WindowRect] = []
+        for _ in 0..<4 {
+            frame = try #require(WindowGeometry.frame(for: .cycleThirds, current: frame, visibleFrame: screen, gap: 10))
+            visited.append(frame)
+        }
+        let thirds = [WindowCommand.firstThird, .centerThird, .lastThird].compactMap {
+            WindowGeometry.frame(for: $0, current: current, visibleFrame: screen, gap: 10)
+        }
+        #expect(visited == thirds + [thirds[0]])
+
+        // A third the app kept a point narrower and lower still counts as that third.
+        let roughCenter = WindowRect(originX: 341, originY: 40, width: 319, height: 700)
+        #expect(WindowGeometry.frame(for: .cycleThirds, current: roughCenter, visibleFrame: screen, gap: 10) == thirds[2])
+
+        // An app that keeps a wider minimum still moves on; a maximized window starts at the first third.
+        let wideFirst = WindowRect(originX: 10, originY: 10, width: 400, height: 780)
+        #expect(WindowGeometry.frame(for: .cycleThirds, current: wideFirst, visibleFrame: screen, gap: 10) == thirds[1])
+        let maximized = WindowRect(originX: 10, originY: 10, width: 980, height: 780)
+        #expect(WindowGeometry.frame(for: .cycleThirds, current: maximized, visibleFrame: screen, gap: 10) == thirds[0])
+    }
+
+    @Test func widthCommandsKeepTheTouchedEdgeAndNeverChangeHeight() throws {
+        func frame(_ command: WindowCommand, _ x: Double, _ width: Double, gap: Double = 0) -> WindowRect? {
+            WindowGeometry.frame(for: command, current: WindowRect(originX: x, originY: 200, width: width, height: 300),
+                                 visibleFrame: screen, gap: gap)
+        }
+        func rect(_ x: Double, _ width: Double) -> WindowRect {
+            WindowRect(originX: x, originY: 200, width: width, height: 300)
+        }
+        // Touching neither edge: both sides move around the center.
+        #expect(frame(.largerWidth, 300, 400) == rect(285, 430))
+        #expect(frame(.smallerWidth, 300, 400) == rect(315, 370))
+        // Touching the left edge: it stays, the right side moves. Same for the right edge.
+        #expect(frame(.largerWidth, 0, 400) == rect(0, 430))
+        #expect(frame(.smallerWidth, 0, 400) == rect(0, 370))
+        #expect(frame(.largerWidth, 600, 400) == rect(570, 430))
+        #expect(frame(.smallerWidth, 600, 400) == rect(630, 370))
+        // With a gap the edge is the gap's line.
+        #expect(frame(.largerWidth, 10, 400, gap: 10)?.minX == 10)
+        // Touching both: never wider than the screen; smaller leaves both edges.
+        #expect(frame(.largerWidth, 0, 1000) == rect(0, 1000))
+        #expect(frame(.smallerWidth, 0, 1000) == rect(15, 970))
+        // Growing near an edge stays inside the screen.
+        #expect(frame(.largerWidth, 900, 95) == rect(875, 125))
+        // Smaller stops at a quarter of the usable width; a narrower window keeps its width.
+        #expect(frame(.smallerWidth, 100, 260) == rect(105, 250))
+        #expect(frame(.smallerWidth, 100, 240) == rect(100, 240))
+    }
+
     @Test func statefulCommandsDoNotInventAFrame() {
         for command in [WindowCommand.restore, .previousDisplay, .nextDisplay] {
             #expect(WindowGeometry.frame(for: command, current: current, visibleFrame: screen, gap: 0) == nil)

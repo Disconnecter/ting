@@ -13,6 +13,9 @@ public enum WindowCommand: String, CaseIterable, Codable, Identifiable, Sendable
     case firstThird = "first-third"
     case centerThird = "center-third"
     case lastThird = "last-third"
+    case cycleThirds = "cycle-thirds"
+    case smallerWidth = "smaller-width"
+    case largerWidth = "larger-width"
     case maximize
     case center
     case restore
@@ -34,6 +37,9 @@ public enum WindowCommand: String, CaseIterable, Codable, Identifiable, Sendable
         case .firstThird: "First Third"
         case .centerThird: "Center Third"
         case .lastThird: "Last Third"
+        case .cycleThirds: "Cycle Thirds"
+        case .smallerWidth: "Smaller Width"
+        case .largerWidth: "Larger Width"
         case .maximize: "Maximize"
         case .center: "Center"
         case .restore: "Restore"
@@ -48,6 +54,9 @@ public enum WindowCommand: String, CaseIterable, Codable, Identifiable, Sendable
         case .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter:
             "Fill one quarter of the current display."
         case .firstThird, .centerThird, .lastThird: "Fill one third of the current display."
+        case .cycleThirds: "Each press moves to the next third: first, center, last, then first again."
+        case .smallerWidth: "30 points narrower; a window at a screen edge stays at that edge. Height stays."
+        case .largerWidth: "30 points wider; a window at a screen edge stays at that edge. Height stays."
         case .maximize: "Fill the usable area of the current display."
         case .center: "Keep the current size and center the window."
         case .restore: "Return to the frame before Ting first moved this window."
@@ -177,6 +186,13 @@ public struct WindowRect: Equatable, Codable, Sendable {
 }
 
 public enum WindowGeometry {
+    /// Points allowed between a window edge and a third or a screen edge to count as touching it.
+    public static let tolerance: Double = 2
+    /// Points `smallerWidth` and `largerWidth` change the width by.
+    public static let widthStep: Double = 30
+    /// `smallerWidth` stops at this fraction of the usable width.
+    public static let minimumWidthFraction: Double = 0.25
+
     /// The destination of a command on `visibleFrame`. Display movement and restore need service state.
     public static func frame(for command: WindowCommand, current: WindowRect,
                              visibleFrame: WindowRect, gap rawGap: Double) -> WindowRect? {
@@ -198,6 +214,16 @@ public enum WindowGeometry {
         case .firstThird: return three[0]
         case .centerThird: return three[1]
         case .lastThird: return three[2]
+        case .cycleThirds:
+            // Only the column counts: an app may keep another height, or a minimum width wider than
+            // the third (agterm keeps 640 pt), so any width from one third up to two still counts.
+            let index = three.firstIndex {
+                abs(current.minX - $0.minX) <= tolerance
+                    && current.width >= $0.width - tolerance && current.width < $0.width * 2
+            }
+            return three[index.map { ($0 + 1) % three.count } ?? 0]
+        case .smallerWidth: return resizedWidth(current, by: -widthStep, in: available)
+        case .largerWidth: return resizedWidth(current, by: widthStep, in: available)
         case .maximize: return available
         case .center:
             let width = min(max(1, current.width), available.width)
@@ -226,6 +252,21 @@ public enum WindowGeometry {
             originY: min(max(centerY - height / 2, destination.minY), destination.maxY - height),
             width: width,
             height: height)
+    }
+
+    /// Changes only the width by `step`, between the minimum and `available`. A window touching one
+    /// screen edge keeps that edge; touching both or neither, it keeps its center.
+    private static func resizedWidth(_ current: WindowRect, by step: Double, in available: WindowRect) -> WindowRect {
+        let width = step < 0
+            ? min(current.width, max(current.width + step, available.width * minimumWidthFraction))
+            : min(current.width + step, available.width)
+        let left = abs(current.minX - available.minX) <= tolerance
+        let right = abs(current.maxX - available.maxX) <= tolerance
+        let originX = left && !right ? available.minX
+            : right && !left ? available.maxX - width
+            : current.midX - width / 2
+        return WindowRect(originX: min(max(originX, available.minX), available.maxX - width),
+                          originY: current.originY, width: width, height: current.height)
     }
 
     private static func inset(_ rect: WindowRect, by amount: Double) -> WindowRect {
