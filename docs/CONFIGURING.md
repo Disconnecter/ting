@@ -78,13 +78,14 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   default `Purr`; an unknown name plays `Purr`), `soundVolume` (0–1, default 0.5),
   `launcha` (`{"hotkey": null, "doubleTap": true, "doubleTapWindow": 0.3, "calculator": true,
   "converter": true, "appSwitching": false, "runningApps": "any", "ignore": [],
-  "respectGitignore": false}`; `calculator` shows the value of a query such as `2*(3+4)` first in
+  "respectGitignore": false, "systemSettings": false}`; `calculator` shows the value of a query such as `2*(3+4)` first in
   launcha, `converter` that of `5 yd to m`, `255 to hex` or `now + 2 days`; `appSwitching` also ranks
   apps by how often you bring them to the front outside launcha, counted at most once per app every
   30 minutes; `runningApps` (`higher`, `lower` or `any`, used only with `appSwitching`) lists running
   apps first or last among equally good matches; `ignore` and `respectGitignore` (repository
   `.gitignore` files and your global gitignore) leave files out of file search, see
-  [Ignored files](#ignored-files)),
+  [Ignored files](#ignored-files); `systemSettings` lists the basic System Settings panes,
+  such as Wi-Fi, Sound or Keyboard, and opens them in System Settings),
   `clipbawd` (`{"hotkey": null, "enabled": true, "fetchLinks": false, "maxItems": 100,
   "persistent": false, "maxMegabytes": 50, "maxDays": 30,
   "excludedApps": [], "ignoredPrefixes": [], "pastePlainText": false}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,

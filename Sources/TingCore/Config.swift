@@ -150,11 +150,13 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// File search also leaves out what Git ignores in repositories: their .gitignore files,
     /// .git/info/exclude and the global gitignore (`core.excludesFile`). Off by default.
     public var respectGitignore: Bool = false
+    /// Lists the basic System Settings panes, such as Wi-Fi or Sound. Off by default.
+    public var systemSettings: Bool = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, systemSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -172,6 +174,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
             .flatMap { $0.flatMap(RunningAppsOrder.init(rawValue:)) } ?? defaults.runningApps
         ignore = try container.decodeIfPresent([String].self, forKey: .ignore) ?? defaults.ignore
         respectGitignore = try container.decodeIfPresent(Bool.self, forKey: .respectGitignore) ?? defaults.respectGitignore
+        systemSettings = try container.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? defaults.systemSettings
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -189,6 +192,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(runningApps, forKey: .runningApps)
         try container.encode(ignore, forKey: .ignore)
         try container.encode(respectGitignore, forKey: .respectGitignore)
+        try container.encode(systemSettings, forKey: .systemSettings)
     }
 }
 

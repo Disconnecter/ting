@@ -283,6 +283,8 @@ private struct ResultRow: View {
                     Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if row.isLowkeySite {
                     Image(systemName: "globe").font(.system(size: 16)).frame(width: 24, height: 24)
+                } else if case .settingsPane = row.kind, let app = ResultRow.systemSettingsApp {
+                    RowIcon(url: app, icons: icons)
                 } else if row.isMicro {
                     MicroRowIcon(isWorking: row.isWorking, icon: row.microIcon)
                 } else if row.isCalculation {
@@ -309,7 +311,7 @@ private struct ResultRow: View {
                         .accessibilityLabel("Global shortcut \(shortcut.display)")
                 }
                 if selected {
-                    Image(systemName: row.isCalculation ? "doc.on.doc" : row.isApp || row.isMicro || row.isLowkeySite ? "arrow.right" : "arrow.up.right")
+                    Image(systemName: row.isCalculation ? "doc.on.doc" : row.isApp || row.isMicro || row.isLowkeySite || row.isSettingsPane ? "arrow.right" : "arrow.up.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color.tingAmber)
                         .accessibilityHidden(true)
@@ -338,6 +340,9 @@ private struct ResultRow: View {
         }
     }
 
+    /// System Settings: its icon stands for every pane.
+    private static let systemSettingsApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences")
+
     private var help: String {
         if row.isMicro { return row.detail.isEmpty ? row.name : "\(row.name): \(row.detail)" }
         if row.isCalculation { return row.name }
@@ -345,6 +350,7 @@ private struct ResultRow: View {
         if case .clipbawd = row.kind { return "Open Clipbawd clipboard history" }
         if case .schedule = row.kind { return "Open My Schedule calendar" }
         if case .chatta = row.kind { return "Open Chatta agent chat" }
+        if row.isSettingsPane { return "Open \(row.name) in System Settings" }
         return row.isApp ? row.name : row.url?.path ?? row.name
     }
 
@@ -359,6 +365,7 @@ private struct ResultRow: View {
         case .schedule: "My Schedule, calendar events and availability"
         case .chatta: "Chatta, AI agent chat"
         case .lowkeySite: "\(row.name), lowkey site. \(row.detail)"
+        case .settingsPane: "\(row.name), System Settings pane"
         }
     }
 
@@ -372,6 +379,7 @@ private struct ResultRow: View {
         case .schedule: "Opens upcoming calendar events and availability"
         case .chatta: "Opens Chatta agent chat"
         case .lowkeySite: "Opens the site in its lowkey profile"
+        case .settingsPane: "Opens the pane in System Settings"
         }
     }
 }

@@ -8,6 +8,7 @@ private final class FakeOpener: LaunchaOpening {
     private(set) var opened: [URL] = []
     private(set) var files: [URL] = []
     private(set) var revealed: [URL] = []
+    private(set) var panes: [URL] = []
 
     func openApp(at url: URL, name: String) async -> LaunchOutcome {
         opened.append(url)
@@ -16,6 +17,11 @@ private final class FakeOpener: LaunchaOpening {
 
     func openFile(_ url: URL, name: String) async -> LaunchOutcome {
         files.append(url)
+        return outcome
+    }
+
+    func openSettingsPane(_ url: URL, name: String) async -> LaunchOutcome {
+        panes.append(url)
         return outcome
     }
 
@@ -82,6 +88,28 @@ final class LaunchaModelTests: XCTestCase {
         model.query = "Clipbawd"
         XCTAssertFalse(model.rows.contains { $0.kind == .clipbawd })
         model.close()
+    }
+
+    func testSystemSettingsPanesSearchOpenAndDisabled() async throws {
+        let fixture = try makeModel()
+        let model = fixture.model
+        model.open()
+        model.query = "wifi"
+        XCTAssertFalse(model.rows.contains(where: \.isSettingsPane))
+        model.systemSettings = true
+        XCTAssertEqual(model.rows.first?.name, "Wi-Fi")
+        XCTAssertEqual(model.rows.first?.detail, "System Settings")
+        model.query = "dock"
+        XCTAssertEqual(model.rows.first?.name, "Desktop & Dock")
+        let revealed = await model.activateSelection(reveal: true)
+        XCTAssertNil(revealed)
+        XCTAssertTrue(fixture.opener.panes.isEmpty)
+        model.open()
+        model.query = "dock"
+        let outcome = await model.activateSelection()
+        XCTAssertEqual(outcome, .opened)
+        XCTAssertEqual(fixture.opener.panes.map(\.absoluteString), ["x-apple.systempreferences:com.apple.Desktop-Settings.extension"])
+        XCTAssertTrue(fixture.opener.opened.isEmpty)
     }
 
     func testScheduleSearchAndOpen() async throws {

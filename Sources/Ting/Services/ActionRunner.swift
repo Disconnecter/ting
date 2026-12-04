@@ -12,12 +12,15 @@ protocol LaunchaOpening: AnyObject {
     func openFile(_ url: URL, name: String) async -> LaunchOutcome
     /// Sends a saved-site deep link explicitly to Lowkey, not to an arbitrary URL handler.
     func openLowkeySite(_ url: URL, name: String) async -> LaunchOutcome
+    /// Opens a System Settings pane by its `x-apple.systempreferences:` URL.
+    func openSettingsPane(_ url: URL, name: String) async -> LaunchOutcome
     /// Shows the item in Finder. Never counts as a launch.
     func reveal(_ url: URL) -> LaunchOutcome
 }
 
 extension LaunchaOpening {
     func openLowkeySite(_ url: URL, name: String) async -> LaunchOutcome { .failed }
+    func openSettingsPane(_ url: URL, name: String) async -> LaunchOutcome { .failed }
 }
 
 @MainActor
@@ -176,6 +179,19 @@ final class ActionRunner: LaunchaOpening {
             return .opened
         } catch {
             onError?("lowkey: cannot open \(name.isEmpty ? "the site" : name).")
+            return .failed
+        }
+    }
+
+    func openSettingsPane(_ url: URL, name: String) async -> LaunchOutcome {
+        onPlaySound?()
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        do {
+            _ = try await NSWorkspace.shared.open(url, configuration: configuration)
+            return .opened
+        } catch {
+            onError?("\(name): \(error.localizedDescription)")
             return .failed
         }
     }

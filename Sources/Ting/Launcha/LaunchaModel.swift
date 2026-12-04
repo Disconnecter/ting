@@ -18,6 +18,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case schedule
         case chatta
         case lowkeySite(URL)
+        /// A System Settings pane, by its `x-apple.systempreferences:` URL.
+        case settingsPane(URL)
         /// A micro-app or a broken micro-app file. A start goes to the micro-app flow.
         case micro(file: URL, start: LaunchaMicroStart, isWorking: Bool)
         /// The value of the query as a calculation or a conversion. Return copies it; the row
@@ -34,7 +36,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .clipbawd, .schedule, .chatta, .calculation: nil
+        case .clipbawd, .schedule, .chatta, .calculation, .settingsPane: nil
         }
     }
     var isFile: Bool { if case .file = kind { true } else { false } }
@@ -59,6 +61,11 @@ struct LaunchaRow: Identifiable, Equatable {
         return false
     }
 
+    var isSettingsPane: Bool {
+        if case .settingsPane = kind { return true }
+        return false
+    }
+
     var isCalculation: Bool {
         if case .calculation = kind { return true }
         return false
@@ -76,6 +83,7 @@ private enum LaunchaEntry {
     case app(IndexedLaunchaApp)
     case micro(LaunchaMicroCandidate)
     case site(LowkeySite)
+    case settingsPane(SystemSettingsPane)
     case clipbawd
     case schedule
     case chatta
@@ -85,6 +93,7 @@ private enum LaunchaEntry {
         case .app(let app): app.candidate
         case .micro(let micro): micro.candidate
         case .site(let site): site.candidate
+        case .settingsPane(let pane): pane.candidate
         case .clipbawd: LaunchaCandidate(id: "ting:clipbawd", name: "Clipbawd", target: .url("ting:clipbawd"))
         case .schedule: LaunchaCandidate(id: "ting:schedule", name: "My Schedule", target: .url("ting:schedule"),
                                          searchNames: ["calendar", "events", "agenda", "availability", "daily plan", "today"])
@@ -106,6 +115,10 @@ private enum LaunchaEntry {
         case .site(let site):
             kind = .lowkeySite(site.url())
             detail = "lowkey · \(site.alias) · \(site.startURL.host ?? "")"
+        case .settingsPane(let pane):
+            // Every pane URL in the list is valid; the fallback only keeps this total.
+            kind = .settingsPane(URL(string: pane.url) ?? URL(fileURLWithPath: "/"))
+            detail = "System Settings"
         case .clipbawd:
             kind = .clipbawd
             detail = "Clipboard history"
@@ -214,6 +227,10 @@ final class LaunchaModel {
     /// Files that file search leaves out (`launcha.ignore`, `launcha.respectGitignore`).
     var fileIgnore = LaunchaFileIgnore() {
         didSet { if fileIgnore != oldValue { services.spotlight.ignore = fileIgnore } }
+    }
+    /// The basic System Settings panes are listed (`launcha.systemSettings`).
+    var systemSettings = false {
+        didSet { if systemSettings != oldValue, isOpen { recompute(keepSelection: true) } }
     }
 
     @ObservationIgnored private let makeServices: ServiceFactory
@@ -403,6 +420,9 @@ final class LaunchaModel {
         case .lowkeySite(let url):
             guard !reveal else { return nil }
             outcome = await opener.openLowkeySite(url, name: row.name)
+        case .settingsPane(let url):
+            guard !reveal else { return nil }
+            outcome = await opener.openSettingsPane(url, name: row.name)
         case .app(let url):
             if reveal { return opener.reveal(url) }
             outcome = await opener.openApp(at: url, name: row.name)
@@ -568,6 +588,7 @@ final class LaunchaModel {
         if chattaEnabled { entries.append(.chatta) }
         entries.append(contentsOf: microApps.map(LaunchaEntry.micro))
         entries.append(contentsOf: lowkeySites.map(LaunchaEntry.site))
+        if systemSettings { entries.append(contentsOf: SystemSettingsPane.all.map(LaunchaEntry.settingsPane)) }
         entries.append(contentsOf: apps.map(LaunchaEntry.app))
         let ranking = LaunchaRanking(history: history, usage: appSwitching ? usage : LaunchHistory(),
                                      running: running, runningOrder: appSwitching ? runningApps : .any)
