@@ -606,6 +606,13 @@ private struct MicroAppsSection: View {
                     Text("\(settings.resultTextSize) pt").monospacedDigit()
                 }
             }
+            LabeledContent("Running panel delay") {
+                Stepper(value: model.binding(\.microApps.runningPanelDelay), in: MicroAppsSettings.runningPanelDelayRange, step: 50) {
+                    Text("\(settings.runningPanelDelay) ms").monospacedDigit()
+                }
+            }
+            Text("The Running panel shows only when a run takes longer. A quicker run goes straight to its question or result.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Maximum run timeout") {
                 TextField("", value: Binding(get: { settings.maxTimeout }, set: { value in
                     let range = MicroAppsSettings.maxTimeoutRange

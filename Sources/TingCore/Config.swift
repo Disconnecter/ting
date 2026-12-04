@@ -182,7 +182,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
 }
 
 /// Micro-apps settings: maximum allowed run timeout and result panel layout.
-/// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points}.
+/// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points, "runningPanelDelay": milliseconds}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Default maximum `timeout` a micro-app file may ask for, in seconds.
@@ -200,6 +200,11 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Allowed range of `resultTextSize`. Decoding clamps to it.
     public static let resultTextSizeRange: ClosedRange<Int> = 11...24
 
+    /// Default time a run works with no panel before its working card shows, in milliseconds.
+    public static let defaultRunningPanelDelay = 0
+    /// Allowed range of `runningPanelDelay`. Decoding clamps to it.
+    public static let runningPanelDelayRange: ClosedRange<Int> = 0...2000
+
     /// Longest `timeout` a micro-app file may ask for, in seconds. A micro-app still defaults to
     /// 60s and may set any whole number of seconds from 1 up to this limit.
     public var maxTimeout: Int = defaultMaxTimeout
@@ -207,11 +212,14 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     public var resultWidth: Int = defaultResultWidth
     /// Body text size in the micro-app result panel, in points.
     public var resultTextSize: Int = defaultResultTextSize
+    /// How long a run works with no panel before its working card shows, in milliseconds. A run
+    /// that asks or finishes sooner goes straight to its question or result.
+    public var runningPanelDelay: Int = defaultRunningPanelDelay
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case maxTimeout, resultWidth, resultTextSize
+        case maxTimeout, resultWidth, resultTextSize, runningPanelDelay
     }
 
     public init(from decoder: Decoder) throws {
@@ -223,6 +231,8 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         resultWidth = min(max(width, Self.resultWidthRange.lowerBound), Self.resultWidthRange.upperBound)
         let textSize = try container.decodeIfPresent(Int.self, forKey: .resultTextSize) ?? defaults.resultTextSize
         resultTextSize = min(max(textSize, Self.resultTextSizeRange.lowerBound), Self.resultTextSizeRange.upperBound)
+        let delay = try container.decodeIfPresent(Int.self, forKey: .runningPanelDelay) ?? defaults.runningPanelDelay
+        runningPanelDelay = min(max(delay, Self.runningPanelDelayRange.lowerBound), Self.runningPanelDelayRange.upperBound)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -230,6 +240,7 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         try container.encode(maxTimeout, forKey: .maxTimeout)
         try container.encode(resultWidth, forKey: .resultWidth)
         try container.encode(resultTextSize, forKey: .resultTextSize)
+        try container.encode(runningPanelDelay, forKey: .runningPanelDelay)
     }
 }
 
