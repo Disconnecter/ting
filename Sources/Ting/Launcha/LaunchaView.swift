@@ -321,6 +321,9 @@ private struct ResultRow: View {
 
         }
         .buttonStyle(.plain)
+        // Focus stays in the search field: with macOS keyboard navigation on, a focused row would
+        // draw a ring that looks like a second selection (#46).
+        .focusable(false)
         .help(help)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])

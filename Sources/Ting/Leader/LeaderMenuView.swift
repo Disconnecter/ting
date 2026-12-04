@@ -18,6 +18,9 @@ struct LeaderMenuView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
             SoundList(session: session, onSelect: onSelect, onOpenSettings: onOpenSettings)
+                // With macOS keyboard navigation on, AppKit focuses a row or the gear when the panel
+                // becomes key and draws its ring beside Ting's own selection, which ↑↓ move (#46).
+                .focusEffectDisabled()
                 .modifier(Shake(token: session.shakeToken))
         }
     }
