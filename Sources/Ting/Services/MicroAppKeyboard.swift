@@ -119,7 +119,7 @@ final class MicroAppKeyboard: MicroAppKeyboardSending {
     /// is not, when Ting may not send keys or when a password field holds the keyboard.
     private func ready(_ target: MicroAppTarget?) async throws {
         guard let target, target.pid != ProcessInfo.processInfo.processIdentifier else {
-            throw MicroAppInputError(message: "Ting was in front when the micro-app started, so there is no app to send to.")
+            throw MicroAppInputError(message: "Ting was in front, so there is no app to send to.")
         }
         try MicroAppAccessibility.require()
         if IsSecureEventInputEnabled() {
