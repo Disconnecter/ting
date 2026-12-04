@@ -21,6 +21,23 @@ import Testing
         #expect(SystemSounds.names(in: missing).isEmpty)
     }
 
+    @Test func findsNamedSoundInFirstFolderThatHasIt() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ting-sounds-\(UUID().uuidString)")
+        let user = root.appendingPathComponent("user"), system = root.appendingPathComponent("system")
+        for folder in [user, system] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: system.appendingPathComponent("Tink.aiff"))
+        try Data().write(to: system.appendingPathComponent("Glass.aiff"))
+        try Data().write(to: user.appendingPathComponent("Glass.wav"))
+        // A directory with a sound extension is not a sound.
+        try FileManager.default.createDirectory(at: user.appendingPathComponent("Tink.aiff"), withIntermediateDirectories: false)
+        #expect(SystemSounds.url(named: "Tink", in: [user, system])?.lastPathComponent == "Tink.aiff")
+        #expect(SystemSounds.url(named: "Tink", in: [user, system])?.deletingLastPathComponent().lastPathComponent == "system")
+        #expect(SystemSounds.url(named: "Glass", in: [user, system])?.lastPathComponent == "Glass.wav")
+        #expect(SystemSounds.url(named: "Nope", in: [user, system]) == nil)
+        #expect(SystemSounds.url(named: "", in: [user, system]) == nil)
+    }
+
     @Test func defaults() {
         #expect(SystemSounds.defaultFolder.path == "/System/Library/Sounds")
         #expect(SystemSounds.defaultName == "Purr")
