@@ -130,7 +130,7 @@ final class LaunchaModelTests: XCTestCase {
     private var policies: [ProtectedFolderPolicy] = []
     private var folderRequests: [[String]] = []
 
-    private func makeModel(files: [URL] = [], spotlightDelay: Duration = .zero, running: Set<String> = []) throws -> Fixture {
+    private func makeModel(files: [URL] = [], spotlightDelay: Duration = .zero, running: LaunchaRunningApps = LaunchaRunningApps()) throws -> Fixture {
         let apps = root.appendingPathComponent("Applications")
         try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
         let opener = FakeOpener()
@@ -490,14 +490,16 @@ final class LaunchaModelTests: XCTestCase {
         try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
         _ = try app("Safari", id: "com.apple.Safari", in: apps)
         _ = try app("1Password for Safari", id: "com.1password.safari", in: apps)
-        let fixture = try makeModel(running: ["app:com.apple.safari"])
+        // Safari is a Dock app; 1Password for Safari stands in for a menu bar app.
+        let fixture = try makeModel(running: LaunchaRunningApps(regular: ["app:com.apple.safari"],
+                                                                all: ["app:com.apple.safari", "app:com.1password.safari"]))
         let model = fixture.model
         let usage = root.appendingPathComponent("app-usage.json")
         model.open()
         try await wait("index") { model.hasIndex && model.rows.count == 2 }
 
-        // Off: nothing is recorded and running apps do not move, but are still marked.
-        XCTAssertEqual(model.rows.filter { model.running.contains($0.id) }.map(\.name), ["Safari"])
+        // Off: nothing is recorded and running apps do not move, but are still marked, menu bar apps too.
+        XCTAssertEqual(Set(model.rows.filter { model.running.contains($0.id) }.map(\.name)), ["Safari", "1Password for Safari"])
         model.noteActivation(bundleID: "com.1password.safari")
         model.query = "sfr"
         XCTAssertEqual(model.rows.map(\.name), ["Safari", "1Password for Safari"])
@@ -508,7 +510,7 @@ final class LaunchaModelTests: XCTestCase {
         try await wait("usage") { model.rows.first?.name == "1Password for Safari" }
         XCTAssertTrue(FileManager.default.fileExists(atPath: usage.path))
 
-        // The running Safari goes first, above more use.
+        // The running Safari goes first, above more use; the running menu bar app does not count.
         model.runningApps = .higher
         XCTAssertEqual(model.rows.map(\.name), ["Safari", "1Password for Safari"])
         model.runningApps = .lower

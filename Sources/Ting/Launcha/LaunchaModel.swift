@@ -244,9 +244,11 @@ final class LaunchaModel {
     @ObservationIgnored private var appliedUsage = 0
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     /// Candidate ids of the running apps; read on open and on every scan.
-    @ObservationIgnored private let runningAppIDs: () -> Set<String>
-    /// Running apps get a dot in the list; ranking uses them only with `appSwitching`.
+    @ObservationIgnored private let runningAppIDs: () -> LaunchaRunningApps
+    /// Running apps, menu bar apps included, get a dot in the list.
     private(set) var running: Set<String> = []
+    /// Running regular apps: what ranking counts, only with `appSwitching`.
+    @ObservationIgnored private var rankedRunning: Set<String> = []
     @ObservationIgnored private let consent: LaunchaConsentStore
     @ObservationIgnored private let requestFolderAccess: FolderAccess
     @ObservationIgnored private let home: URL
@@ -274,7 +276,7 @@ final class LaunchaModel {
          home: URL = FileManager.default.homeDirectoryForCurrentUser,
          refreshInterval: Duration = .seconds(15),
          lowkeySites: @escaping () -> [LowkeySite] = { [] },
-         runningAppIDs: @escaping () -> Set<String> = { [] },
+         runningAppIDs: @escaping () -> LaunchaRunningApps = { LaunchaRunningApps() },
          makeServices: ServiceFactory? = nil,
          requestFolderAccess: @escaping FolderAccess = LaunchaModel.readFolders) {
         self.opener = opener
@@ -592,7 +594,7 @@ final class LaunchaModel {
         if systemSettings { entries.append(contentsOf: SystemSettingsPane.all.map(LaunchaEntry.settingsPane)) }
         entries.append(contentsOf: apps.map(LaunchaEntry.app))
         let ranking = LaunchaRanking(history: history, usage: appSwitching ? usage : LaunchHistory(),
-                                     running: ranksRunning ? running : [], runningOrder: ranksRunning ? runningApps : .any)
+                                     running: ranksRunning ? rankedRunning : [], runningOrder: ranksRunning ? runningApps : .any)
         let matches = LaunchaSearch.ranked(for: trimmed, in: entries, ranking: ranking, now: Date(), candidate: \.candidate)
         let appRows = matches.map { $0.row(microFolder: microFolder ?? home) }
         if trimmed.isEmpty { followsFiles = false }
@@ -677,9 +679,9 @@ final class LaunchaModel {
     private func startScan(onOpen: Bool, refreshContext: Bool = true) {
         if refreshContext {
             let nextSites = loadLowkeySites()
-            let previousRunning = running
+            let previousRanked = rankedRunning
             refreshRunning()
-            let contextChanged = nextSites != lowkeySites || (ranksRunning && running != previousRunning)
+            let contextChanged = nextSites != lowkeySites || (ranksRunning && rankedRunning != previousRanked)
             lowkeySites = nextSites
             if isOpen && contextChanged { recompute(keepSelection: true) }
         }
@@ -728,11 +730,16 @@ final class LaunchaModel {
 
     // MARK: App use outside launcha
 
-    /// The ids of running apps, as launcha candidates. Menu bar apps (accessory) count;
-    /// background agents (prohibited) do not.
-    static func runningAppIDs(_ workspace: NSWorkspace = .shared) -> Set<String> {
-        Set(workspace.runningApplications.filter { $0.activationPolicy != .prohibited }
-            .compactMap(\.bundleIdentifier).map { LaunchaCandidate.app(bundleID: $0, name: "").id })
+    /// The running apps, as launcha candidates, in one pass. Background agents (prohibited) are left out.
+    static func runningAppIDs(_ workspace: NSWorkspace = .shared) -> LaunchaRunningApps {
+        var apps = LaunchaRunningApps()
+        for app in workspace.runningApplications where app.activationPolicy != .prohibited {
+            guard let bundleID = app.bundleIdentifier else { continue }
+            let id = LaunchaCandidate.app(bundleID: bundleID, name: "").id
+            apps.all.insert(id)
+            if app.activationPolicy == .regular { apps.regular.insert(id) }
+        }
+        return apps
     }
 
     /// An app came to the front. Ting itself is not counted.
@@ -794,9 +801,18 @@ final class LaunchaModel {
 
     private var ranksRunning: Bool { appSwitching && runningApps != .any }
 
-    /// Assigned only on a change, so the list redraws only when an app starts or quits.
+    /// `running` is assigned only on a change, so the list redraws only when an app starts or quits.
     private func refreshRunning() {
         let next = runningAppIDs()
-        if next != running { running = next }
+        if next.all != running { running = next.all }
+        rankedRunning = next.regular
     }
+}
+
+/// Running apps as launcha candidate ids.
+struct LaunchaRunningApps: Equatable {
+    /// Dock apps: ranking with `appSwitching` counts only these.
+    var regular: Set<String> = []
+    /// Dock and menu bar apps: these get the dot.
+    var all: Set<String> = []
 }
