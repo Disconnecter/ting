@@ -110,17 +110,52 @@ final class LaunchaSpotlight {
     }
 
     /// Spotlight finds no name that contains a text ending in `_` or `.` (`img_` misses
-    /// `k_IMG_0548.png`), so it gets the text without trailing punctuation. Results are then
-    /// matched against the full text with `nameContains`.
+    /// `k_IMG_0548.png`), so it gets each word without trailing punctuation, words joined by one
+    /// space. Results are then matched against the full text with `nameContains`.
     nonisolated static func spotlightText(_ text: String) -> String {
-        var scalars = Substring(text).unicodeScalars
-        while let last = scalars.last, !CharacterSet.alphanumerics.contains(last) { scalars.removeLast() }
-        return String(scalars)
+        text.split(whereSeparator: \.isWhitespace).compactMap { word -> String? in
+            var scalars = word.unicodeScalars
+            while let last = scalars.last, !CharacterSet.alphanumerics.contains(last) { scalars.removeLast() }
+            return scalars.isEmpty ? nil : String(scalars)
+        }.joined(separator: " ")
     }
 
-    /// The local counterpart of the Spotlight predicate (`FSName CONTAINS[cd]`).
+    /// Characters a space in the typed text stands for in a name.
+    nonisolated static let nameSeparators = CharacterSet(charactersIn: "-_.").union(.whitespaces)
+
+    /// Where `text` is in `name`, ignoring case and diacritics. A space in `text` stands for any
+    /// run of spaces, `-`, `_` and `.` in the name, or none: `my scripts` finds `my-scripts`,
+    /// `my_scripts` and `MyScripts`.
+    nonisolated static func nameRange(of text: String, in name: String) -> Range<String.Index>? {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard let first = words.first else { return nil }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        var from = name.startIndex
+        while let head = name.range(of: first, options: options, range: from..<name.endIndex) {
+            if let end = rest(words.dropFirst(), in: name, from: head.upperBound) { return head.lowerBound..<end }
+            from = name.index(after: head.lowerBound)
+        }
+        return nil
+    }
+
+    /// End of `words` in `name` from `start`, each after a run of separators or none.
+    private nonisolated static func rest(_ words: ArraySlice<Substring>, in name: String, from start: String.Index) -> String.Index? {
+        guard let word = words.first else { return start }
+        var index = start
+        while true {
+            if let match = name.range(of: word, options: [.caseInsensitive, .diacriticInsensitive, .anchored],
+                                      range: index..<name.endIndex),
+               let end = rest(words.dropFirst(), in: name, from: match.upperBound) {
+                return end
+            }
+            guard index < name.endIndex, name[index].unicodeScalars.allSatisfy(nameSeparators.contains) else { return nil }
+            index = name.index(after: index)
+        }
+    }
+
+    /// The local counterpart of the Spotlight predicate (`FSName CONTAINS[cd]` per word).
     nonisolated static func nameContains(_ name: String, _ text: String) -> Bool {
-        name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        nameRange(of: text, in: name) != nil
     }
 
     /// The answer of a remembered search: the same text, or more text than a complete one,
@@ -140,6 +175,10 @@ final class LaunchaSpotlight {
         if remembered.count > Self.rememberedLimit { remembered.removeFirst(remembered.count - Self.rememberedLimit) }
     }
 
+    /// Spotlight results read at most per search of several words, matching or not. One word
+    /// reads on until 2000 names match: `img_` must find old `img_` names among new `img` ones.
+    static let readLimit = 2000
+
     func search(_ text: String) {
         cancel()
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -149,6 +188,8 @@ final class LaunchaSpotlight {
             LaunchaServiceIssue(kind: .needsConsent, url: $0, message: "Protected-folder search needs a user action.")
         } : []
         let spotlightText = Self.spotlightText(text)
+        // One word as typed: Spotlight's matches need no local check.
+        let exact = spotlightText == text && !text.contains(" ")
         // Only punctuation: nothing Spotlight can match.
         guard !spotlightText.isEmpty else { return publish(State(status: .empty, issues: issues)) }
         if let answer = rememberedAnswer(for: text) {
@@ -166,7 +207,7 @@ final class LaunchaSpotlight {
             if let provider = self.provider {
                 do {
                     let urls = try await provider(spotlightText).filter {
-                        spotlightText == text || Self.nameContains($0.lastPathComponent, text)
+                        exact || Self.nameContains($0.lastPathComponent, text)
                     }
                     guard !Task.isCancelled, self.generation == token else { return }
                     await self.complete(Array(urls.prefix(Self.inspectionLimit)), text: text, token: token,
@@ -175,8 +216,18 @@ final class LaunchaSpotlight {
                     guard !Task.isCancelled else { return }
                     self.fail(error.localizedDescription, token: token, issue: .access(error, at: self.policy.home))
                 }
-            } else { self.startQuery(text, spotlightText: spotlightText, token: token) }
+            } else { self.startQuery(text, spotlightText: spotlightText, exact: exact, token: token) }
         }
+    }
+
+    /// Names that contain every word of `spotlightText`. Wildcards in the user's input are literal,
+    /// not Spotlight pattern operators. Each word on its own: `my scripts` must find `my-scripts`.
+    nonisolated static func predicate(_ spotlightText: String) -> NSPredicate {
+        let words = spotlightText.split(separator: " ").map {
+            NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, String($0))
+        }
+        // NSMetadataQuery throws on an AND of a single predicate.
+        return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
     }
 
     /// Visible top-level folders of home that the policy allows, and iCloud Drive when it is on.
@@ -192,7 +243,7 @@ final class LaunchaSpotlight {
         }.sorted { $0.path < $1.path }
     }
 
-    private func startQuery(_ text: String, spotlightText: String, token: UUID) {
+    private func startQuery(_ text: String, spotlightText: String, exact: Bool, token: UUID) {
         let scopes = Self.searchScopes(policy)
         // An empty scope list would search the whole Mac.
         guard !scopes.isEmpty else {
@@ -200,8 +251,7 @@ final class LaunchaSpotlight {
             return
         }
         let query = NSMetadataQuery()
-        // Wildcards in the user's input are literal, not Spotlight pattern operators.
-        query.predicate = NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, spotlightText)
+        query.predicate = Self.predicate(spotlightText)
         query.searchScopes = scopes
         // Recently changed files first, so the inspection limit drops old files, not late names.
         query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
@@ -216,9 +266,11 @@ final class LaunchaSpotlight {
                 var urls: [URL] = []
                 var truncated = false
                 for index in 0..<query.resultCount {
+                    // Short words (`a e`) match most names, and each read costs ~4 µs on the main thread.
+                    guard !spotlightText.contains(" ") || index < Self.readLimit else { truncated = true; break }
                     guard let item = query.result(at: index) as? NSMetadataItem,
                           let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
-                    guard spotlightText == text || Self.nameContains((path as NSString).lastPathComponent, text) else { continue }
+                    guard exact || Self.nameContains((path as NSString).lastPathComponent, text) else { continue }
                     guard urls.count < Self.inspectionLimit else {
                         truncated = true
                         break
