@@ -6,10 +6,17 @@ import CoreAudio
 import TingCore
 
 final class SoundPlayer: @unchecked Sendable {
+    /// How long the output stays awake after a panel closes, so the ting that follows is on time.
+    static let coolDownDelay: TimeInterval = 2
+
     private let queue = DispatchQueue(label: "io.bobuk.ting.sound", qos: .userInitiated)
     // Only used on `queue`.
     /// Loaded players by name; nil marks a name that cannot be loaded.
     private var players: [String: AVAudioPlayer?] = [:]
+    /// Renders silence to keep the output awake; created on the first warm-up.
+    private var engine: AVAudioEngine?
+    /// Bumped by every warm-up, so an older pending cool-down does nothing.
+    private var warmth = 0
 
     /// Plays `name` from the start at `volume` (0...1). A name that cannot be loaded plays the
     /// default sound. Nothing when the system output is muted.
@@ -21,6 +28,37 @@ final class SoundPlayer: @unchecked Sendable {
             player.currentTime = 0
             player.play()
         }
+    }
+
+    /// Wakes the audio output by rendering silence until `coolDown()`. Bluetooth outputs take
+    /// 300-500 ms to wake. Nothing when the system output is muted.
+    func warmUp() {
+        queue.async { [self] in
+            warmth += 1
+            guard !Self.systemOutputIsSilent() else { return }
+            let engine = engine ?? makeEngine()
+            guard !engine.isRunning else { return }
+            try? engine.start()
+        }
+    }
+
+    /// Lets the output sleep again after `coolDownDelay`, unless a warm-up comes first.
+    func coolDown() {
+        queue.async { [self] in
+            let token = warmth
+            queue.asyncAfter(deadline: .now() + Self.coolDownDelay) { [self] in
+                guard token == warmth, let engine, engine.isRunning else { return }
+                engine.stop()
+            }
+        }
+    }
+
+    private func makeEngine() -> AVAudioEngine {
+        let engine = AVAudioEngine()
+        // Touching the main mixer connects it to the output; never touch `inputNode` (microphone).
+        engine.mainMixerNode.outputVolume = 0
+        self.engine = engine
+        return engine
     }
 
     private func player(_ name: String) -> AVAudioPlayer? {

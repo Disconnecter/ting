@@ -376,7 +376,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 /// The whole config file (`~/.config/ting/config.json`).
 /// JSON keys: "version", "leader" and "alternateLeader" (Hotkey strings or null), "showDelay", "unknownKey",
 /// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "playSound", "extendedKeys",
-/// "sound", "soundVolume", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
+/// "sound", "soundVolume", "wakeSoundOutput", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
 /// "microApps" (`MicroAppsSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
 /// "windowManagement" (`WindowManagementSettings`), "appHotkeys", "microHotkeys", "microIcons", "items".
 /// Every key is optional when decoding; a missing key takes the default below.
@@ -415,6 +415,9 @@ public struct Config: Equatable, Sendable, Codable {
     public var sound: String = SystemSounds.defaultName
     /// Volume of `sound`, relative to the system output volume. Clamped to 0...1 when decoding.
     public var soundVolume: Double = 0.5
+    /// Keep the audio output awake while selecta or launcha is open, so the ting is on time on a
+    /// Bluetooth output (300-500 ms to wake). Off by default: it also wakes the output when nothing plays.
+    public var wakeSoundOutput: Bool = false
     /// Launcha settings. Older files without "launcha" get the defaults.
     public var launcha: LaunchaSettings = LaunchaSettings()
     /// clipbawd settings. Older files without "clipbawd" get the defaults.
@@ -456,7 +459,7 @@ public struct Config: Equatable, Sendable, Codable {
 
     private enum ConfigCodingKeys: String, CodingKey {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
-        case launchAtLogin, showMenuBarIcon, showPanelHeader, playSound, sound, soundVolume, extendedKeys
+        case launchAtLogin, showMenuBarIcon, showPanelHeader, playSound, sound, soundVolume, wakeSoundOutput, extendedKeys
         case launcha, clipbawd, microApps, schedule, chatta, windowManagement
         case appHotkeys, microHotkeys, microIcons, items
     }
@@ -480,6 +483,7 @@ public struct Config: Equatable, Sendable, Codable {
         sound = try container.decodeIfPresent(String.self, forKey: .sound) ?? defaults.sound
         let volume = try container.decodeIfPresent(Double.self, forKey: .soundVolume) ?? defaults.soundVolume
         soundVolume = min(max(volume, 0), 1)
+        wakeSoundOutput = try container.decodeIfPresent(Bool.self, forKey: .wakeSoundOutput) ?? defaults.wakeSoundOutput
         launcha = try container.decodeIfPresent(LaunchaSettings.self, forKey: .launcha) ?? defaults.launcha
         clipbawd = try container.decodeIfPresent(ClipbawdSettings.self, forKey: .clipbawd) ?? defaults.clipbawd
         microApps = try container.decodeIfPresent(MicroAppsSettings.self, forKey: .microApps) ?? defaults.microApps
@@ -512,6 +516,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(playSound, forKey: .playSound)
         try container.encode(sound, forKey: .sound)
         try container.encode(soundVolume, forKey: .soundVolume)
+        try container.encode(wakeSoundOutput, forKey: .wakeSoundOutput)
         try container.encode(extendedKeys, forKey: .extendedKeys)
         try container.encode(launcha, forKey: .launcha)
         try container.encode(clipbawd, forKey: .clipbawd)

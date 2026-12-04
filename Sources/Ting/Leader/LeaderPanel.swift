@@ -67,6 +67,8 @@ final class LeaderController: NSObject {
     var onDoubleTap: (() -> Void)?
     /// ⌘, in the menu.
     var onOpenSettings: (() -> Void)?
+    /// The menu opened (true) or closed (false).
+    var onVisibilityChange: ((Bool) -> Void)?
 
     private var machine = LeaderMachine(items: [])
     private var doubleTap = LeaderDoubleTap()
@@ -291,6 +293,7 @@ final class LeaderController: NSObject {
         if session.path != machine.path { session.path = machine.path }
         if session.items != machine.currentItems { session.items = machine.currentItems }
         session.selection = 0
+        onVisibilityChange?(true)
         guard presentsWindow else { return }
         let panel = panelForPresentation()
         resizePanel()
@@ -340,6 +343,7 @@ final class LeaderController: NSObject {
         session.isVisible = false
         if panel?.isVisible == true { TingLog.windows.notice("leader menu hidden") }
         panel?.orderOut(nil)
+        onVisibilityChange?(false)
     }
 
     private func makePanel() -> LeaderPanel {

@@ -76,6 +76,8 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   [Extended key capture](#extended-key-capture)),
   `sound` (a system sound name from `/System/Library/Sounds` without extension,
   default `Purr`; an unknown name plays `Purr`), `soundVolume` (0–1, default 0.5),
+  `wakeSoundOutput` (default false; keeps the audio output awake while selecta or launcha is
+  open, so the ting is on time on Bluetooth headphones, which take about 0.3 s to wake),
   `launcha` (`{"hotkey": null, "doubleTap": true, "doubleTapWindow": 0.3, "calculator": true,
   "converter": true, "appSwitching": false, "runningApps": "any", "ignore": [],
   "respectGitignore": false, "systemSettings": false}`; `calculator` shows the value of a query such as `2*(3+4)` first in

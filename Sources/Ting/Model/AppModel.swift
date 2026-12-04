@@ -260,6 +260,8 @@ final class AppModel {
             DispatchQueue.main.async { [weak self] in self?.playSound() }
         }
         leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
+        leader.onVisibilityChange = { [weak self] open in self?.prepareSound(open) }
+        launcha.onVisibilityChange = { [weak self] open in self?.prepareSound(open) }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
@@ -872,6 +874,15 @@ final class AppModel {
     /// A name that cannot be loaded plays the default sound. Never blocks the main thread.
     func previewSound() {
         sound.play(config.sound, volume: Float(config.soundVolume))
+    }
+
+    /// With `wakeSoundOutput`, wakes the audio output while selecta or launcha is open, so the
+    /// ting of what they open plays on time (a Bluetooth output takes 300-500 ms to wake).
+    /// Nothing when the ting is off.
+    private func prepareSound(_ open: Bool) {
+        guard open else { return sound.coolDown() }
+        guard config.wakeSoundOutput, config.playSound, config.soundVolume > 0 else { return }
+        sound.warmUp()
     }
 
     /// Opens a selecta binding and counts a successful launch once. A micro-app binding starts
