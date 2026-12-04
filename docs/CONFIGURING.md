@@ -84,8 +84,9 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   apps first or last among equally good matches),
   `clipbawd` (`{"hotkey": null, "enabled": true, "fetchLinks": false, "maxItems": 100,
   "persistent": false, "maxMegabytes": 50, "maxDays": 30,
-  "excludedApps": [], "ignoredPrefixes": []}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,
-  the hotkey is free and the window does not open;
+  "excludedApps": [], "ignoredPrefixes": [], "pastePlainText": false}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,
+  the hotkey is free and the window does not open; `pastePlainText: true` makes ↩ and ⌘↩ paste and copy
+  only the text (no fonts, colors or links) and ⇧↩ paste the item whole;
   `fetchLinks` loads the title, icon or image of a copied link, `maxItems` is
   20–1000, `persistent` saves history between launches (off by default; turning it off deletes the archive),
   `maxMegabytes` is 1–4096 MiB (including all representations and disk archive metadata),

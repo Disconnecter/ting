@@ -39,11 +39,13 @@ import Testing
         #expect(old.clipbawd == ClipbawdSettings())
         #expect(old.clipbawd.enabled)
         #expect(!old.clipbawd.fetchLinks)
+        #expect(!old.clipbawd.pastePlainText)
         var config = Config()
         config.clipbawd.hotkey = Hotkey(string: "cmd+shift+v")
         config.clipbawd.excludedApps = ["com.example.bank"]
         config.clipbawd.ignoredPrefixes = ["sk-", "ghp_"]
         config.clipbawd.fetchLinks = true
+        config.clipbawd.pastePlainText = true
         #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
         let clamped = try ConfigCodec.decode(Data(#"{"clipbawd":{"maxItems":5}}"#.utf8))
         #expect(clamped.clipbawd.maxItems == ClipbawdSettings.maxItemsRange.lowerBound)

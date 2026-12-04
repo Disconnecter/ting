@@ -305,12 +305,12 @@ final class ClipbawdPanelTests: XCTestCase {
         XCTAssertEqual(state.query, "")
     }
 
-    func testShiftReturnIsPasteAsPlainText() {
-        XCTAssertTrue(ClipbawdPanel.isPastePlainText(keyCode: VirtualKey.returnKey, flags: .shift, composing: false))
-        XCTAssertTrue(ClipbawdPanel.isPastePlainText(keyCode: VirtualKey.keypadEnter, flags: [.shift, .capsLock], composing: false))
-        XCTAssertFalse(ClipbawdPanel.isPastePlainText(keyCode: VirtualKey.returnKey, flags: [], composing: false))
-        XCTAssertFalse(ClipbawdPanel.isPastePlainText(keyCode: VirtualKey.returnKey, flags: [.shift, .command], composing: false))
-        XCTAssertFalse(ClipbawdPanel.isPastePlainText(keyCode: VirtualKey.returnKey, flags: .shift, composing: true),
+    func testShiftReturnIsPasteAlternate() {
+        XCTAssertTrue(ClipbawdPanel.isPasteAlternate(keyCode: VirtualKey.returnKey, flags: .shift, composing: false))
+        XCTAssertTrue(ClipbawdPanel.isPasteAlternate(keyCode: VirtualKey.keypadEnter, flags: [.shift, .capsLock], composing: false))
+        XCTAssertFalse(ClipbawdPanel.isPasteAlternate(keyCode: VirtualKey.returnKey, flags: [], composing: false))
+        XCTAssertFalse(ClipbawdPanel.isPasteAlternate(keyCode: VirtualKey.returnKey, flags: [.shift, .command], composing: false))
+        XCTAssertFalse(ClipbawdPanel.isPasteAlternate(keyCode: VirtualKey.returnKey, flags: .shift, composing: true),
                        "An input method's Return confirms its text")
     }
 
@@ -343,6 +343,27 @@ final class ClipbawdPanelTests: XCTestCase {
         XCTAssertNil(image.plainText)
         XCTAssertEqual(ClipContent.link("https://bobuk.io").plainText, "https://bobuk.io")
         XCTAssertEqual(ClipContent.color("#ff8800").plainText, "#ff8800")
+    }
+
+    func testPastePlainTextMakesCopyPlain() {
+        let (controller, history, pasteboard) = controller()
+        history.record(ClipCapture(types: [ClipboardTypes.plainText, ClipboardTypes.rtf], text: "Bold text",
+                                   representations: [ClipRepresentation(type: ClipboardTypes.plainText, data: Data("Bold text".utf8)),
+                                                     ClipRepresentation(type: ClipboardTypes.rtf, data: Data(#"{\rtf1\ansi {\b Bold} text}"#.utf8))]))
+        var config = Config()
+        config.clipbawd.pastePlainText = true
+        controller.configure(config)
+        XCTAssertTrue(controller.state.pastePlainText)
+        controller.open()
+        controller.choose(paste: false)
+        XCTAssertNil(pasteboard.data(forType: .rtf), "⌘↩ copies plain text")
+        XCTAssertEqual(pasteboard.string(forType: .string), "Bold text")
+
+        config.clipbawd.pastePlainText = false
+        controller.configure(config)
+        controller.open()
+        controller.choose(paste: false)
+        XCTAssertNotNil(pasteboard.data(forType: .rtf), "Off: ⌘↩ keeps the formatting")
     }
 
     func testCopyPutsTheItemBackAndCloses() {
