@@ -135,11 +135,15 @@ final class AppModel {
         self.runner = runner
         let lowkey = presentsWindows ? LowkeyIntegration() : LowkeyIntegration(locate: { nil })
         self.lowkey = lowkey
+        // Tests (no windows) never list the person's shortcuts.
+        let listShortcuts: @Sendable () async -> [AppleShortcut]
+        if presentsWindows { listShortcuts = { await AppleShortcuts.list() } } else { listShortcuts = { [] } }
         launchaModel = LaunchaModel(opener: runner,
             historyStore: LaunchaHistoryStore(url: LaunchaHistoryStore.defaultURL(environment: environment)),
             consent: LaunchaConsentStore(url: LaunchaConsentStore.defaultURL(environment: environment)),
             usageStore: LaunchaHistoryStore(url: LaunchaHistoryStore.usageURL(environment: environment)),
             lowkeySites: { lowkey.refresh(); return lowkey.sites },
+            shortcuts: listShortcuts,
             // Tests (no windows) never read the person's running apps.
             runningAppIDs: presentsWindows ? { LaunchaModel.runningAppIDs() } : { [] })
         launcha = LaunchaController(model: launchaModel, presentsWindow: presentsWindows)

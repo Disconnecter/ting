@@ -81,6 +81,8 @@ import Testing
         #expect(!noConverter.launcha.converter && noConverter.launcha.calculator)
         #expect(!Config().launcha.systemSettings)
         #expect(try decode(#"{"launcha":{"systemSettings":true}}"#).launcha.systemSettings)
+        #expect(!Config().launcha.shortcuts)
+        #expect(try decode(#"{"launcha":{"shortcuts":true}}"#).launcha.shortcuts)
         // Ranking by app use is off and has no running-app preference in older files.
         let older = try decode(#"{"launcha":{"calculator":true}}"#).launcha
         #expect(!older.appSwitching && older.runningApps == .any)

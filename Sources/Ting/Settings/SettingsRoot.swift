@@ -421,6 +421,8 @@ private struct LaunchaSettingsSection: View {
                            isOn: model.binding(\.launcha.converter))
             SettingsToggle("System Settings panes", detail: "Find Wi-Fi, Sound, Keyboard and other panes and open them in System Settings.",
                            isOn: model.binding(\.launcha.systemSettings))
+            SettingsToggle("Shortcuts", detail: "Find shortcuts of the Shortcuts app by name and run them. Ting lists them with the shortcuts tool each time launcha opens.",
+                           isOn: model.binding(\.launcha.shortcuts))
             SettingsToggle("Rank by apps you use",
                            detail: "Also count the apps you switch to outside launcha, at most once per app every 30 minutes. Off by default; the record stays on this Mac, and turning this off deletes it.",
                            isOn: model.binding(\.launcha.appSwitching))
