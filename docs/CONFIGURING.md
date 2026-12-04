@@ -227,7 +227,7 @@ and press Command-Shift-K, or open its context menu and choose **Set Global
 Shortcut…**. Press the shortcut, then Return or Save. Record Again captures
 another key, Remove Global Shortcut clears the assignment, and Esc cancels.
 The same editor sets the hotkey of a working micro-app (`microHotkeys`), Clipbawd
-(`clipbawd.hotkey`) and Chatta (`chatta.hotkey`); launcha shows each assigned key on
+(`clipbawd.hotkey`), Chatta (`chatta.hotkey`) and Emojja (`emojja.hotkey`); launcha shows each assigned key on
 its row. A key that an app holds moves to the new owner; other Ting keys are refused.
 Files, calculations, lowkey sites, System Settings panes and My Schedule have no shortcut editor.
 

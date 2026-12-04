@@ -79,7 +79,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case .micro(_, .id(let micro), true): .micro(micro)
         case .clipbawd: .launcher(.clipbawd)
         case .chatta: .launcher(.chatta)
-        case .file, .schedule, .lowkeySite, .micro, .calculation, .settingsPane, .emojja: nil
+        case .emojja: .launcher(.emojja)
+        case .file, .schedule, .lowkeySite, .micro, .calculation, .settingsPane: nil
         }
     }
 

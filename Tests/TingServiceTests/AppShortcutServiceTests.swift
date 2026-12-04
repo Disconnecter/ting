@@ -160,12 +160,13 @@ final class AppShortcutServiceTests: XCTestCase {
         XCTAssertEqual(service.status(.application(0)), .active)
     }
 
-    func testMicroAndChattaRowsTakeShortcutsFromLaunchaAndFreeApps() throws {
+    func testMicroChattaAndEmojjaRowsTakeShortcutsFromLaunchaAndFreeApps() throws {
         let (model, service, _) = try model()
         model.update { $0.leader = key("home") }
         let micro = LaunchaRow(id: "micro:sort", kind: .micro(file: URL(fileURLWithPath: "/tmp/sort.yaml"), start: .id("sort"), isWorking: true),
                                name: "Sort", detail: "")
         let chatta = LaunchaRow(id: "ting:chatta", kind: .chatta, name: "Chatta", detail: "")
+        let emojja = LaunchaRow(id: "ting:emojja", kind: .emojja, name: "Emojja", detail: "")
         try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
         model.launcha.open()
         model.launcha.editShortcut(for: micro)
@@ -182,9 +183,16 @@ final class AppShortcutServiceTests: XCTestCase {
         try model.setLaunchaShortcut(for: chatta, hotkey: key("cmd+f13"))
         XCTAssertEqual(model.config.chatta.hotkey, key("cmd+f13"))
         XCTAssertEqual(service.status(.chatta), .active)
+        XCTAssertThrowsError(try model.setLaunchaShortcut(for: emojja, hotkey: key("cmd+f13")))
+        try model.setLaunchaShortcut(for: emojja, hotkey: key("cmd+f14"))
+        XCTAssertEqual(model.config.emojja.hotkey, key("cmd+f14"))
+        XCTAssertEqual(model.launcha.chrome.hotkeys[.launcher(.emojja)], key("cmd+f14"))
+        XCTAssertEqual(service.status(.emojja), .active)
         try model.setLaunchaShortcut(for: chatta, hotkey: nil)
+        try model.setLaunchaShortcut(for: emojja, hotkey: nil)
         try model.setLaunchaShortcut(for: micro, hotkey: nil)
         XCTAssertNil(model.config.chatta.hotkey)
+        XCTAssertNil(model.config.emojja.hotkey)
         XCTAssertEqual(model.config.microHotkeys, [])
         model.launcha.close()
     }
