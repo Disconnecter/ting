@@ -487,7 +487,8 @@ public struct LeaderDoubleTap: Sendable {
     private var heldKeys: Set<LauncherHotkey> = []
     public var isHeld: Bool { !heldKeys.isEmpty }
     private var firstPressAt: TimeInterval?
-    private var lastPressAt: TimeInterval?
+    /// The time of the last press, any monotonic clock; nil before the first one.
+    public private(set) var lastPressAt: TimeInterval?
 
     public init(isEnabled: Bool = true, window: TimeInterval = 0.3) {
         self.isEnabled = isEnabled
