@@ -245,7 +245,8 @@ final class LaunchaModel {
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     /// Candidate ids of the running apps; read on open and on every scan.
     @ObservationIgnored private let runningAppIDs: () -> Set<String>
-    @ObservationIgnored private var running: Set<String> = []
+    /// Running apps get a dot in the list; ranking uses them only with `appSwitching`.
+    private(set) var running: Set<String> = []
     @ObservationIgnored private let consent: LaunchaConsentStore
     @ObservationIgnored private let requestFolderAccess: FolderAccess
     @ObservationIgnored private let home: URL
@@ -591,7 +592,7 @@ final class LaunchaModel {
         if systemSettings { entries.append(contentsOf: SystemSettingsPane.all.map(LaunchaEntry.settingsPane)) }
         entries.append(contentsOf: apps.map(LaunchaEntry.app))
         let ranking = LaunchaRanking(history: history, usage: appSwitching ? usage : LaunchHistory(),
-                                     running: running, runningOrder: appSwitching ? runningApps : .any)
+                                     running: ranksRunning ? running : [], runningOrder: ranksRunning ? runningApps : .any)
         let matches = LaunchaSearch.ranked(for: trimmed, in: entries, ranking: ranking, now: Date(), candidate: \.candidate)
         let appRows = matches.map { $0.row(microFolder: microFolder ?? home) }
         if trimmed.isEmpty { followsFiles = false }
@@ -678,7 +679,7 @@ final class LaunchaModel {
             let nextSites = loadLowkeySites()
             let previousRunning = running
             refreshRunning()
-            let contextChanged = nextSites != lowkeySites || running != previousRunning
+            let contextChanged = nextSites != lowkeySites || (ranksRunning && running != previousRunning)
             lowkeySites = nextSites
             if isOpen && contextChanged { recompute(keepSelection: true) }
         }
@@ -790,7 +791,11 @@ final class LaunchaModel {
         if isOpen && changed { recompute(keepSelection: true) }
     }
 
+    private var ranksRunning: Bool { appSwitching && runningApps != .any }
+
+    /// Assigned only on a change, so the list redraws only when an app starts or quits.
     private func refreshRunning() {
-        running = appSwitching && runningApps != .any ? runningAppIDs() : []
+        let next = runningAppIDs()
+        if next != running { running = next }
     }
 }

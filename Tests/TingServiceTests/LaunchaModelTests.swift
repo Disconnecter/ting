@@ -496,7 +496,8 @@ final class LaunchaModelTests: XCTestCase {
         model.open()
         try await wait("index") { model.hasIndex && model.rows.count == 2 }
 
-        // Off: nothing is recorded and running apps do not move.
+        // Off: nothing is recorded and running apps do not move, but are still marked.
+        XCTAssertEqual(model.rows.filter { model.running.contains($0.id) }.map(\.name), ["Safari"])
         model.noteActivation(bundleID: "com.1password.safari")
         model.query = "sfr"
         XCTAssertEqual(model.rows.map(\.name), ["Safari", "1Password for Safari"])

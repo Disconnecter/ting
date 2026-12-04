@@ -208,12 +208,13 @@ private struct ResultList: View {
         let preparedQuery = model.query.isEmpty ? nil : FuzzyQuery(model.query)
         let literalQuery = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortcuts = chrome.appHotkeysByID
+        let running = model.running
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         ResultRow(row: row, preparedQuery: preparedQuery, literalQuery: literalQuery, selected: index == selection, icons: chrome.icons,
-                                  shortcut: shortcuts[row.id]) {
+                                  shortcut: shortcuts[row.id], running: row.isApp && running.contains(row.id)) {
                             model.select(row.id)
                             onActivate(false)
                         }
@@ -260,6 +261,8 @@ private struct ResultRow: View {
     let selected: Bool
     let icons: LaunchaIconCache
     let shortcut: Hotkey?
+    /// An app that is already open: a dot under its icon, as in the Dock.
+    let running: Bool
     let action: () -> Void
 
     /// Files highlight the typed text, punctuation included; other rows the fuzzy match.
@@ -291,6 +294,7 @@ private struct ResultRow: View {
                     CalculationRowIcon()
                 } else if let url = row.url {
                     RowIcon(url: url, icons: icons)
+                        .overlay(alignment: .bottom) { if running { RunningDot() } }
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
@@ -359,7 +363,7 @@ private struct ResultRow: View {
 
     private var accessibilityLabel: String {
         switch row.kind {
-        case .app: "\(row.name), app"
+        case .app: running ? "\(row.name), app, running" : "\(row.name), app"
         case .file: "\(row.name), file in \(row.detail)"
         case .micro(_, _, let isWorking):
             isWorking ? "\(row.name), micro-app" : "\(row.name), micro-app, not working. \(row.detail)"
@@ -417,6 +421,13 @@ private struct MicroRowIcon: View {
             .frame(width: 24, height: 24)
             .background(RoundedRectangle(cornerRadius: 5).fill(Color.tingInk.opacity(0.06)))
             .accessibilityHidden(true)
+    }
+}
+
+/// Below the 24-point icon, inside the 40-point row, so it costs no layout.
+private struct RunningDot: View {
+    var body: some View {
+        Circle().fill(Color.tingMuted).frame(width: 2.5, height: 2.5).offset(y: 4.5).accessibilityHidden(true)
     }
 }
 
