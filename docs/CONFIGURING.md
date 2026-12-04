@@ -344,8 +344,10 @@ a window hotkey with the same key, which is then disabled; both editors refuse s
 
    It prints `<file>: ok`, or one line per problem: JSON and format errors,
    duplicate keys, empty targets, bad URLs and `micro` ids that do not load.
-   Fix every problem. With a broken file Ting keeps its last good settings and
-   shows the error in its menu.
+   Fix every problem. With a broken file Ting keeps its last good settings,
+   shows the error in its menu and in Settings, and saves nothing over the file
+   until it loads again, so a change in Settings never replaces your bindings
+   with the defaults.
 5. Tell the person what changed and the backup path.
 
 ## Adding a micro-app with a key

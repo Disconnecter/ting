@@ -46,7 +46,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let problem = model.needsAttention
         statusItem?.button?.appearsDisabled = !model.isLeaderActive
         statusItem?.button?.toolTip = model.isPaused ? "Ting is paused"
-            : model.config.leaders.isEmpty ? "Ting: no leader key yet"
+            : model.needsLeader ? "Ting: no leader key yet"
             : problem ? "Ting: needs attention" : "Ting: \(model.leaderDisplay)"
     }
 
@@ -73,7 +73,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let problems = NSMenu(title: "Needs Attention")
 
         let leaderItem = NSMenuItem(title: "Leader: \(model.leaderDisplay)", action: nil, keyEquivalent: "")
-        if model.config.leaders.isEmpty {
+        if model.needsLeader {
             leaderItem.title = "Leader: Not set — Choose…"
             leaderItem.action = #selector(chooseLeader)
             leaderItem.target = self

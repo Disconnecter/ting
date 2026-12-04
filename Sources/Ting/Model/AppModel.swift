@@ -347,10 +347,16 @@ final class AppModel {
             configError = nil
             apply(loaded, reloadMicroApps: false)
         case .failure(let error):
-            configError = error.message
+            // A file that exists but does not load is never saved over (`ConfigStore.write`).
+            configError = store.brokenFile.map { ConfigStore.WriteRefused(reason: $0.message).localizedDescription }
+                ?? error.message
         }
         applyMicroApps(microStore.load())
     }
+
+    /// No leader yet, and the config file is not just broken: Welcome asks for one. A file that does
+    /// not load shows its error in Settings instead, since a leader picked there could not be saved.
+    var needsLeader: Bool { config.leaders.isEmpty && store.brokenFile == nil }
 
     private func applyMicroApps(_ loaded: MicroAppCatalog) {
         var catalog = loaded
