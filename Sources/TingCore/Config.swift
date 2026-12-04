@@ -2,7 +2,7 @@ import Foundation
 
 /// A Ting window a binding can open.
 public enum TingPanel: String, Equatable, Sendable, Codable, CaseIterable {
-    case launcha, clipbawd, schedule, chatta
+    case launcha, clipbawd, schedule, chatta, emojja
 }
 
 /// One binding: a key and what it does.
@@ -15,7 +15,7 @@ public struct Item: Equatable, Sendable, Codable {
         case url(String)
         /// A micro-app id, e.g. "format-json". The micro-app does not have to be loaded.
         case micro(String)
-        /// A Ting window: launcha, clipbawd, schedule or chatta.
+        /// A Ting window: launcha, clipbawd, schedule, chatta or emojja.
         case open(TingPanel)
         /// Move or resize the focused macOS window.
         case window(WindowCommand)
@@ -337,6 +337,37 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
     }
 }
 
+/// Emojja settings: the emoji and symbols picker.
+/// JSON: {"hotkey": Hotkey string or null, "skinTone": "none", "light", "medium-light", "medium",
+///        "medium-dark" or "dark"}. Every key is optional; a missing or unknown value takes the default.
+public struct EmojjaSettings: Equatable, Sendable, Codable {
+    /// Global hotkey that opens Emojja. nil (default) means none.
+    public var hotkey: Hotkey? = nil
+    /// The skin tone of emoji that have one.
+    public var skinTone: EmojjaSkinTone = .none
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case hotkey, skinTone }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hotkey = try container.decodeIfPresent(Hotkey.self, forKey: .hotkey)
+        let tone = try container.decodeIfPresent(String.self, forKey: .skinTone)
+        skinTone = tone.flatMap(EmojjaSkinTone.init(rawValue:)) ?? .none
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let hotkey {
+            try container.encode(hotkey, forKey: .hotkey)
+        } else {
+            try container.encodeNil(forKey: .hotkey)
+        }
+        try container.encode(skinTone, forKey: .skinTone)
+    }
+}
+
 /// Schedule settings: nil means every current and future calendar; an array is an explicit selection.
 /// JSON: {"calendars": [EventKit calendar identifiers] or null}.
 public struct ScheduleSettings: Equatable, Sendable, Codable {
@@ -378,7 +409,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 /// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "playSound", "extendedKeys",
 /// "sound", "soundVolume", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
 /// "microApps" (`MicroAppsSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
-/// "windowManagement" (`WindowManagementSettings`), "appHotkeys", "microHotkeys", "microIcons", "items".
+/// "emojja" (`EmojjaSettings`), "windowManagement" (`WindowManagementSettings`), "appHotkeys", "microHotkeys", "microIcons", "items".
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct Config: Equatable, Sendable, Codable {
     public static let currentVersion = 1
@@ -425,6 +456,8 @@ public struct Config: Equatable, Sendable, Codable {
     public var schedule: ScheduleSettings = ScheduleSettings()
     /// Chatta settings. Older files without "chatta" get the defaults.
     public var chatta: ChattaSettings = ChattaSettings()
+    /// Emojja settings. Older files without "emojja" get the defaults.
+    public var emojja: EmojjaSettings = EmojjaSettings()
     /// Focused-window commands, gaps and direct hotkeys. Older files get the defaults.
     public var windowManagement: WindowManagementSettings = WindowManagementSettings()
     /// Direct global shortcuts assigned from launcha; older files default to none.
@@ -457,7 +490,7 @@ public struct Config: Equatable, Sendable, Codable {
     private enum ConfigCodingKeys: String, CodingKey {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
         case launchAtLogin, showMenuBarIcon, showPanelHeader, playSound, sound, soundVolume, extendedKeys
-        case launcha, clipbawd, microApps, schedule, chatta, windowManagement
+        case launcha, clipbawd, microApps, schedule, chatta, emojja, windowManagement
         case appHotkeys, microHotkeys, microIcons, items
     }
 
@@ -485,6 +518,7 @@ public struct Config: Equatable, Sendable, Codable {
         microApps = try container.decodeIfPresent(MicroAppsSettings.self, forKey: .microApps) ?? defaults.microApps
         schedule = try container.decodeIfPresent(ScheduleSettings.self, forKey: .schedule) ?? defaults.schedule
         chatta = try container.decodeIfPresent(ChattaSettings.self, forKey: .chatta) ?? defaults.chatta
+        emojja = try container.decodeIfPresent(EmojjaSettings.self, forKey: .emojja) ?? defaults.emojja
         windowManagement = try container.decodeIfPresent(WindowManagementSettings.self, forKey: .windowManagement)
             ?? defaults.windowManagement
         appHotkeys = try container.decodeIfPresent([AppShortcut].self, forKey: .appHotkeys) ?? defaults.appHotkeys
@@ -518,6 +552,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(microApps, forKey: .microApps)
         try container.encode(schedule, forKey: .schedule)
         try container.encode(chatta, forKey: .chatta)
+        try container.encode(emojja, forKey: .emojja)
         try container.encode(windowManagement, forKey: .windowManagement)
         try container.encode(appHotkeys, forKey: .appHotkeys)
         try container.encode(microHotkeys, forKey: .microHotkeys)
@@ -617,6 +652,10 @@ public struct ConfigIssue: Equatable, Sendable {
         case invalidChattaHotkey
         /// The chatta hotkey conflicts with another reserved launcher hotkey.
         case chattaHotkeyConflict
+        /// The emojja hotkey is not `isValid`.
+        case invalidEmojjaHotkey
+        /// The emojja hotkey conflicts with another reserved launcher hotkey.
+        case emojjaHotkeyConflict
         /// Invalid, reserved or duplicate application hotkey assignment.
         case appHotkey
         /// Invalid, reserved or duplicate focused-window hotkey assignment.

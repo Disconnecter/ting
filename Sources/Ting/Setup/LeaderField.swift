@@ -137,6 +137,7 @@ final class HotkeyRecording: HotkeyRecordingOwner {
         case .launcher(.launcha): model?.setLaunchaHotkey(hotkey)
         case .launcher(.clipbawd): model?.setClipbawdHotkey(hotkey)
         case .launcher(.chatta): model?.setChattaHotkey(hotkey)
+        case .launcher(.emojja): model?.setEmojjaHotkey(hotkey)
         case .micro(let micro): model?.setMicroHotkey(hotkey, for: micro)
         case .window: break
         }
@@ -223,7 +224,12 @@ struct ChattaHotkeyField: View {
     var body: some View { WindowHotkeyField(target: .chatta) }
 }
 
-/// The hotkey of a Ting window (launcha, clipbawd or chatta).
+/// Records the Emojja hotkey. It starts unset; Clear removes it.
+struct EmojjaHotkeyField: View {
+    var body: some View { WindowHotkeyField(target: .emojja) }
+}
+
+/// The hotkey of a Ting window (launcha, clipbawd, chatta or emojja).
 private struct WindowHotkeyField: View {
     let target: LauncherHotkey
     @Environment(AppModel.self) private var model
@@ -233,6 +239,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: "Clipbawd"
         case .chatta: "Chatta"
+        case .emojja: "Emojja"
         default: "launcha"
         }
     }
@@ -240,6 +247,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: model.config.clipbawd.hotkey
         case .chatta: model.config.chatta.hotkey
+        case .emojja: model.config.emojja.hotkey
         default: model.config.launcha.hotkey
         }
     }
@@ -247,6 +255,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: model.clipbawdHotkeyProblem
         case .chatta: model.chattaHotkeyProblem
+        case .emojja: model.emojjaHotkeyProblem
         default: model.launchaHotkeyProblem
         }
     }
@@ -254,6 +263,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: model.setClipbawdHotkey(hotkey)
         case .chatta: model.setChattaHotkey(hotkey)
+        case .emojja: model.setEmojjaHotkey(hotkey)
         default: model.setLaunchaHotkey(hotkey)
         }
     }

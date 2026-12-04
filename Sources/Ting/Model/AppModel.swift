@@ -24,6 +24,7 @@ final class AppModel {
     private(set) var launchaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var clipbawdHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var chattaHotkeyStatus: HotkeyService.Status = .inactive
+    private(set) var emojjaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var windowHotkeyStatuses: [WindowCommand: HotkeyService.Status] = [:]
     private(set) var loginItemError: String?
     /// Every file of the micro-apps folder, good and broken, by file name.
@@ -70,6 +71,8 @@ final class AppModel {
     @ObservationIgnored let clipbawd: ClipbawdHistory
     @ObservationIgnored let clipbawdPanel: ClipbawdController
     @ObservationIgnored let schedule: ScheduleController
+    /// The emoji and symbols picker.
+    @ObservationIgnored let emojja: EmojjaController
     @ObservationIgnored private(set) lazy var chatta = ChattaController(
         theme: theme,
         configURL: store.url,
@@ -96,6 +99,7 @@ final class AppModel {
     @ObservationIgnored private let wakeRepair = WakeRepairMonitor()
     /// Sleep, wake, locks and screen changes, for the log.
     @ObservationIgnored private let systemEvents = SystemEventMonitor()
+    @ObservationIgnored private var emojjaKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private lazy var recordingGate = HotkeyRecordingGate { [weak self] in self?.setRecordingHotkey($0) }
     /// Loaded "ting" sounds by name; nil marks a name that cannot be loaded.
     @ObservationIgnored private var sounds: [String: NSSound?] = [:]
@@ -127,6 +131,9 @@ final class AppModel {
             : NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString)),
             directory: presentsWindows ? ClipHistoryDisk.defaultDirectory(environment: environment) : nil)
         clipbawdPanel = ClipbawdController(history: self.clipbawd, presentsWindow: presentsWindows)
+        // Tests (no windows) keep the recently used in memory only.
+        emojja = EmojjaController(presentsWindow: presentsWindows,
+                                  recentsURL: presentsWindows ? AppPaths.ting(environment: environment).dataFile("emojja-recent.json") : nil)
         let resolvedScheduleService = scheduleService ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
         schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows)
         self.hotkeys = hotkeys ?? HotkeyService()
@@ -188,7 +195,7 @@ final class AppModel {
     /// The menu-bar item shows its problem mark.
     var needsAttention: Bool {
         configError != nil || hotkeyProblem != nil || launchaHotkeyProblem != nil || clipbawdHotkeyProblem != nil
-            || chattaHotkeyProblem != nil || !microAppIssues.isEmpty
+            || chattaHotkeyProblem != nil || emojjaHotkeyProblem != nil || !microAppIssues.isEmpty
             || !launcha.chrome.appShortcutProblems.isEmpty || !microHotkeyProblems.isEmpty
             || windowHotkeyStatuses.values.contains { if case .failed = $0 { true } else { false } }
             || issues.contains { $0.kind == .appHotkey || $0.kind == .microHotkey || $0.kind == .windowHotkey }
@@ -237,6 +244,17 @@ final class AppModel {
         }
     }
 
+    /// Why the emojja hotkey does not work: invalid, the same as another Ting key, or taken.
+    var emojjaHotkeyProblem: String? {
+        if let issue = issues.first(where: { $0.kind == .invalidEmojjaHotkey || $0.kind == .emojjaHotkeyConflict }) {
+            return issue.message
+        }
+        switch emojjaHotkeyStatus {
+        case .failed(let reason): return reason
+        case .inactive, .active: return nil
+        }
+    }
+
     // MARK: Lifecycle
 
     func start() {
@@ -247,6 +265,7 @@ final class AppModel {
             case .launcha: self?.launchaHotkeyStatus = status
             case .clipbawd: self?.clipbawdHotkeyStatus = status
             case .chatta: self?.chattaHotkeyStatus = status
+            case .emojja: self?.emojjaHotkeyStatus = status
             case .application: self?.refreshAppShortcutProblems()
             case .micro: self?.refreshMicroShortcutProblems()
             case .window: self?.refreshWindowShortcutProblems()
@@ -263,6 +282,12 @@ final class AppModel {
         leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
+        emojja.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .emojja) }
+        emojja.onToast = { [weak self] message in self?.toast.show(message) }
+        emojja.onPasteError = { [weak self] error in
+            if error.needsAccessibility { self?.accessibility.show() }
+            self?.toast.show("Copied, not pasted: \(error.localizedDescription)")
+        }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
         launchaModel.onCopyValue = { [weak self] value in self?.copyValue(value) }
         launchaModel.onStartMicro = { [weak self] start in
@@ -285,6 +310,7 @@ final class AppModel {
         launchaModel.onOpenClipbawd = { [weak self] in self?.openClipbawd() }
         launchaModel.onOpenSchedule = { [weak self] in self?.openSchedule() }
         launchaModel.onOpenChatta = { [weak self] in self?.openChatta() }
+        launchaModel.onOpenEmojja = { [weak self] in self?.openEmojja() }
         microFlow.clipboardSnapshot = { [weak self] in self?.clipbawd.microAppSnapshot() }
         microFlow.onToast = { [weak self] message in self?.toast.show(message) }
         microFlow.onAccessibilityNeeded = { [weak self] in self?.accessibility.show() }
@@ -442,6 +468,11 @@ final class AppModel {
         update { $0.chatta.hotkey = hotkey }
     }
 
+    /// nil removes the emojja hotkey.
+    func setEmojjaHotkey(_ hotkey: Hotkey?) {
+        update { $0.emojja.hotkey = hotkey }
+    }
+
     /// The one hotkey of a micro-app, set in Settings; nil removes it.
     func setMicroHotkey(_ hotkey: Hotkey?, for micro: String) {
         update { MicroShortcutRules.assign(hotkey, to: micro, in: &$0) }
@@ -567,6 +598,7 @@ final class AppModel {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         clipbawdPanel.close()
+        emojja.close()
         schedule.close()
         launcha.open()
     }
@@ -580,6 +612,7 @@ final class AppModel {
         leader.close()
         launcha.close()
         schedule.close()
+        emojja.close()
         clipbawdPanel.open()
     }
 
@@ -588,7 +621,17 @@ final class AppModel {
         leader.close()
         launcha.close()
         clipbawdPanel.close()
+        emojja.close()
         schedule.open()
+    }
+
+    func openEmojja() {
+        guard !isPaused, !isRecordingHotkey else { return }
+        leader.close()
+        launcha.close()
+        clipbawdPanel.close()
+        schedule.close()
+        emojja.open()
     }
 
     func openChatta(mode: ChattaMode? = nil) {
@@ -596,6 +639,7 @@ final class AppModel {
         leader.close()
         launcha.close()
         clipbawdPanel.close()
+        emojja.close()
         schedule.close()
         chatta.open(mode: mode)
     }
@@ -605,6 +649,7 @@ final class AppModel {
         leader.close()
         launcha.close()
         clipbawdPanel.close()
+        emojja.close()
         schedule.close()
         if let page {
             settingsPageOpener(page)
@@ -705,10 +750,12 @@ final class AppModel {
         launchaModel.clipbawdEnabled = next.clipbawd.enabled
         launchaModel.scheduleEnabled = true
         launchaModel.chattaEnabled = true
+        launchaModel.emojjaEnabled = true
         clipbawd.configure(next.clipbawd)
         schedule.configure(next)
         clipbawdPanel.configure(next)
         chatta.configure(next.chatta)
+        emojja.configure(next)
         microStore.maxTimeLimit = next.microApps.maxTimeout
         microFlow.configure(next)
         if reloadMicroApps && next.microApps.maxTimeout != previous.microApps.maxTimeout {
@@ -741,6 +788,7 @@ final class AppModel {
         if active == nil {
             leader.close()
             clipbawdPanel.close()
+            emojja.close()
             schedule.close()
             if isPaused || launcha.chrome.shortcutEditor == nil { launcha.close() }
         }
@@ -752,6 +800,7 @@ final class AppModel {
         launchaHotkeyStatus = hotkeys.status(.launcha)
         clipbawdHotkeyStatus = hotkeys.status(.clipbawd)
         chattaHotkeyStatus = hotkeys.status(.chatta)
+        emojjaHotkeyStatus = hotkeys.status(.emojja)
     }
 
     func hotkeyReleased(_ slot: HotkeyService.Slot) {
@@ -762,6 +811,7 @@ final class AppModel {
         case .launcha: launchaKey.release()
         case .clipbawd: clipbawdKey.release()
         case .chatta: chattaKey.release()
+        case .emojja: emojjaKey.release()
         case .application, .micro, .window: break
         }
     }
@@ -777,9 +827,10 @@ final class AppModel {
         case .leader, .alternateLeader:
             // The leader switches from launcha back to selecta. A repeat of a held leader
             // is ignored and leaves launcha open.
-            leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, schedule] in
+            leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, schedule] in
                 if launcha.isOpen { launcha.close() }
                 clipbawdPanel.close()
+                emojja.close()
                 schedule.close()
             }
         case .application(let index):
@@ -788,6 +839,7 @@ final class AppModel {
             leader.close()
             launcha.close()
             clipbawdPanel.close()
+            emojja.close()
             schedule.close()
             Task { [runner, launchaModel] in
                 let outcome = await runner.openApp(at: URL(fileURLWithPath: shortcut.path), name: shortcut.name)
@@ -798,6 +850,7 @@ final class AppModel {
             leader.close()
             launcha.close()
             clipbawdPanel.close()
+            emojja.close()
             schedule.close()
             // The app in front keeps the keyboard, so `context` and `output.to: [app]` work as from the leader.
             microFlow.start(id: activeMicroShortcuts[index].micro)
@@ -807,6 +860,7 @@ final class AppModel {
             leader.close()
             launcha.close()
             clipbawdPanel.close()
+            emojja.close()
             schedule.close()
             DispatchQueue.main.async { [weak self] in self?.runWindowCommand(command) }
         case .launcha:
@@ -815,6 +869,7 @@ final class AppModel {
             }
             if leader.isOpen { leader.close() }
             clipbawdPanel.close()
+            emojja.close()
             schedule.close()
             launcha.toggle()
         case .clipbawd:
@@ -835,8 +890,17 @@ final class AppModel {
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close() }
             clipbawdPanel.close()
+            emojja.close()
             schedule.close()
             chatta.toggle()
+        case .emojja:
+            guard !isPaused, !isRecordingHotkey,
+                  emojjaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            if leader.isOpen { leader.close() }
+            if launcha.isOpen { launcha.close() }
+            clipbawdPanel.close()
+            schedule.close()
+            emojja.toggle()
         }
     }
 
@@ -850,6 +914,7 @@ final class AppModel {
         leader.suspendKeys()
         launcha.suspendKeys()
         clipbawdPanel.suspendKeys()
+        emojja.suspendKeys()
         schedule.suspendKeys()
     }
 
@@ -859,6 +924,7 @@ final class AppModel {
         leader.resumeKeys()
         launcha.resumeKeys()
         clipbawdPanel.resumeKeys()
+        emojja.resumeKeys()
         schedule.resumeKeys()
     }
 
@@ -898,6 +964,7 @@ final class AppModel {
                 case .clipbawd: self?.openClipbawd()
                 case .schedule: self?.openSchedule()
                 case .chatta: self?.openChatta()
+                case .emojja: self?.openEmojja()
                 }
             }
             return
