@@ -1,4 +1,5 @@
 // The entry point: command-line modes first, then the menu-bar app.
+import AppKit
 import BobukUI
 import BobukUpdates
 import Foundation
@@ -7,10 +8,6 @@ import TingCore
 @main
 enum TingMain {
     static func main() {
-        // Only the progress window of a Homebrew update, from the copy in its run folder; never returns.
-        MainActor.assumeIsolated {
-            HomebrewLaunch.runViewerIfRequested(app: .ting, theme: .ting)
-        }
         // The update helper restarts Ting with its own arguments: they are not a command line.
         let arguments = HomebrewLaunch.isUpdateLaunch() ? [] : Array(CommandLine.arguments.dropFirst())
         if MicroAppCheckCommand.handles(arguments) {
@@ -21,6 +18,12 @@ enum TingMain {
             // The same rules as --check: nothing starts, nothing is read but the bundle, nothing is written.
             print(AgentPromptSource.text())
             exit(0)
+        }
+        MainActor.assumeIsolated {
+            // ThemeStore follows System light/dark only if NSApp exists when the store is made.
+            _ = NSApplication.shared
+            // Only the progress window of a Homebrew update, from the copy in its run folder; never returns.
+            HomebrewLaunch.runViewerIfRequested(app: .ting, theme: .ting)
         }
         TingApp.main()
     }
