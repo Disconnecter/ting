@@ -187,6 +187,14 @@ final class HotkeyService {
         for (slot, key) in desired { activate(key, for: slot) }
     }
 
+    /// Unregisters every assigned hotkey and registers it again, after sleep or a change of
+    /// screens. A key held meanwhile reports a release.
+    func reregisterAll() {
+        let current = hotkeys
+        for slot in current.keys { deactivate(slot) }
+        for (slot, hotkey) in current { activate(hotkey, for: slot) }
+    }
+
     /// Probe an OS conflict while Ting's registrations are suspended for recording.
     func checkAvailable(_ hotkey: Hotkey) -> String? {
         let slot = Slot.application(Int(UInt32.max - 3))

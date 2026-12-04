@@ -536,4 +536,11 @@ public struct LeaderDoubleTap: Sendable {
     public mutating func reset() {
         firstPressAt = nil
     }
+
+    /// After sleep, a lock or a change of screens: forget held keys and a pending double tap.
+    /// Their releases may never have arrived, so the next press counts as a new `.single`.
+    public mutating func forgetKeys() {
+        heldKeys.removeAll()
+        firstPressAt = nil
+    }
 }

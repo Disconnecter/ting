@@ -212,6 +212,17 @@ final class ClipbawdController: NSObject {
         panel?.orderOut(nil)
     }
 
+    /// After sleep, an unlock or a change of screens: close and drop the panel; the next
+    /// `open()` makes a new one for the screens and Spaces as they are now.
+    func recover() {
+        close()
+        guard let panel else { return }
+        // Ordered out and released, not `close()`d: a closed NSPanel may be released twice.
+        panel.onDismiss = nil
+        panel.orderOut(nil)
+        self.panel = nil
+    }
+
     /// ↩ pastes into the app that was in front; ⌘↩ (`paste` false) only copies; ⇧↩ (`alternate`)
     /// pastes the other way. Plain text has no fonts, colors or links; `clipbawd.pastePlainText`
     /// makes it the way of ↩ and ⌘↩. Items without text paste as usual.

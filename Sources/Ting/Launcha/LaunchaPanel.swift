@@ -223,6 +223,12 @@ final class LaunchaController: NSObject {
         model.close()
     }
 
+    /// After sleep, an unlock or a change of screens. The panel is kept: making it again would
+    /// add its observers twice; `open()` places it on the screen under the pointer anyway.
+    func recover() {
+        if isOpen { close() }
+    }
+
     private func hidePanel() {
         panel?.orderOut(nil)
     }
