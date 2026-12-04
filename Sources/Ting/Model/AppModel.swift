@@ -154,7 +154,7 @@ final class AppModel {
         launcha.onEndShortcutRecording = { [weak self] owner in self?.endHotkeyRecording(owner) }
         launcha.onSaveShortcut = { [weak self] row, hotkey in
             guard let self else { throw CancellationError() }
-            try self.setAppShortcut(for: row, hotkey: hotkey)
+            try self.setLaunchaShortcut(for: row, hotkey: hotkey)
         }
         themeObserver = NotificationCenter.default.addObserver(
             forName: ThemeStore.didChangeNotification, object: self.theme, queue: .main
@@ -501,19 +501,23 @@ final class AppModel {
     }
 
     /// Saves exactly the retained app selected in launcha, never a different bundle-ID match.
-    func setAppShortcut(for row: LaunchaRow, hotkey: Hotkey?) throws {
-        guard case .app(let url) = row.kind else { throw AppShortcutRules.Problem.invalidTarget }
-        let id = row.id
+    /// A micro-app or a Ting panel takes the key the same way, without a path.
+    func setLaunchaShortcut(for row: LaunchaRow, hotkey: Hotkey?) throws {
+        guard let target = row.shortcutTarget else { throw AppShortcutRules.Problem.invalidTarget }
         var next = config
-        if let hotkey {
-            let shortcut = AppShortcut(id: id, name: row.name, path: url.path, hotkey: hotkey)
-            try AppShortcutRules.assign(shortcut, in: &next)
-            // The editor suspends Ting's registrations first. OS conflicts fail without a save.
-            if isRecordingHotkey, let error = hotkeys.checkAvailable(hotkey) {
-                throw NSError(domain: "io.bobuk.ting.shortcuts", code: 1,
-                              userInfo: [NSLocalizedDescriptionKey: error])
-            }
-        } else { next.appHotkeys.removeAll { $0.id == id } }
+        switch (row.kind, hotkey) {
+        case (.app(let url), let hotkey?):
+            try AppShortcutRules.assign(AppShortcut(id: row.id, name: row.name, path: url.path, hotkey: hotkey), in: &next)
+        case (.app, nil):
+            next.appHotkeys.removeAll { $0.id == row.id }
+        default:
+            try LaunchaShortcuts.assign(hotkey, to: target, in: &next)
+        }
+        // The editor suspends Ting's registrations first. OS conflicts fail without a save.
+        if let hotkey, isRecordingHotkey, let error = hotkeys.checkAvailable(hotkey) {
+            throw NSError(domain: "io.bobuk.ting.shortcuts", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: error])
+        }
         try store.write(next)
         configError = nil
         apply(next)

@@ -72,6 +72,17 @@ struct LaunchaRow: Identifiable, Equatable {
         return false
     }
 
+    /// What a global shortcut of this row starts; nil when the row cannot have one.
+    var shortcutTarget: LaunchaShortcutTarget? {
+        switch kind {
+        case .app: .app(id: id)
+        case .micro(_, .id(let micro), true): .micro(micro)
+        case .clipbawd: .launcher(.clipbawd)
+        case .chatta: .launcher(.chatta)
+        case .file, .schedule, .lowkeySite, .micro, .calculation, .settingsPane, .emojja: nil
+        }
+    }
+
     /// False only for a broken micro-app file.
     var isWorking: Bool {
         if case .micro(_, _, let working) = kind { return working }

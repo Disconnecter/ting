@@ -1,0 +1,54 @@
+import XCTest
+import TingCore
+
+final class LaunchaShortcutTests: XCTestCase {
+    private func key(_ name: String) -> Hotkey { Hotkey(string: name)! }
+    private func app(_ name: String, _ hotkey: String) -> AppShortcut {
+        AppShortcut(id: "app:" + name, name: name, path: "/Applications/\(name).app", hotkey: key(hotkey))
+    }
+
+    func testAllListsAppsMicrosAndPanels() {
+        var config = Config()
+        config.chatta.hotkey = key("cmd+f1")
+        config.clipbawd.hotkey = key("cmd+f2")
+        config.microHotkeys = [MicroShortcut(micro: "sort", hotkey: key("cmd+f3")), MicroShortcut(micro: "sort", hotkey: key("cmd+f4"))]
+        config.appHotkeys = [app("Editor", "cmd+f5")]
+        XCTAssertEqual(LaunchaShortcuts.all(in: config), [
+            .launcher(.chatta): key("cmd+f1"), .launcher(.clipbawd): key("cmd+f2"),
+            .micro("sort"): key("cmd+f3"), .app(id: "app:Editor"): key("cmd+f5"),
+        ])
+    }
+
+    func testProblemsOwnKeyAndAppReplacement() {
+        var config = Config()
+        config.leader = key("home")
+        config.chatta.hotkey = key("cmd+f1")
+        config.microHotkeys = [MicroShortcut(micro: "sort", hotkey: key("cmd+f3"))]
+        config.appHotkeys = [app("Editor", "cmd+f5")]
+        XCTAssertNotNil(LaunchaShortcuts.problem(for: key("home"), target: .micro("sort"), in: config))
+        XCTAssertNotNil(LaunchaShortcuts.problem(for: key("cmd+f1"), target: .micro("sort"), in: config))
+        XCTAssertNotNil(LaunchaShortcuts.problem(for: key("cmd+f3"), target: .launcher(.chatta), in: config))
+        XCTAssertNil(LaunchaShortcuts.problem(for: key("cmd+f1"), target: .launcher(.chatta), in: config))
+        XCTAssertNil(LaunchaShortcuts.problem(for: key("cmd+f3"), target: .micro("sort"), in: config))
+        XCTAssertNil(LaunchaShortcuts.problem(for: key("cmd+f5"), target: .micro("sort"), in: config))
+        XCTAssertEqual(LaunchaShortcuts.replaced(by: key("cmd+f5"), target: .micro("sort"), in: config), "Editor")
+        XCTAssertNil(LaunchaShortcuts.replaced(by: key("cmd+f5"), target: .app(id: "app:Editor"), in: config))
+    }
+
+    func testAssignFreesAppsAndRefusalChangesNothing() throws {
+        var config = Config()
+        config.leader = key("home")
+        config.appHotkeys = [app("Editor", "cmd+f5")]
+        try LaunchaShortcuts.assign(key("cmd+f5"), to: .launcher(.clipbawd), in: &config)
+        XCTAssertEqual(config.clipbawd.hotkey, key("cmd+f5"))
+        XCTAssertEqual(config.appHotkeys, [])
+        let before = config
+        XCTAssertThrowsError(try LaunchaShortcuts.assign(key("cmd+f5"), to: .micro("sort"), in: &config))
+        XCTAssertThrowsError(try LaunchaShortcuts.assign(key("cmd+f6"), to: .app(id: "app:Editor"), in: &config))
+        XCTAssertEqual(config, before)
+        try LaunchaShortcuts.assign(key("cmd+f6"), to: .micro("sort"), in: &config)
+        try LaunchaShortcuts.assign(nil, to: .launcher(.clipbawd), in: &config)
+        XCTAssertEqual(config.microHotkeys, [MicroShortcut(micro: "sort", hotkey: key("cmd+f6"))])
+        XCTAssertNil(config.clipbawd.hotkey)
+    }
+}

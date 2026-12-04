@@ -63,7 +63,8 @@ private struct LaunchaCard: View {
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
             ShortcutFooter([.init("↩", "open"), .init("⌘↩", "reveal")]
                             + (model.canJumpToFiles ? [.init("⌘↓", "files")] : [])
-                            + [.init("⌘⇧K", "shortcut"), .init("esc", "pull up")],
+                            + (model.selectedRow?.shortcutTarget == nil ? [] : [.init("⌘⇧K", "shortcut")])
+                            + [.init("esc", "pull up")],
                            palette: TingPickerStyle.palette,
                            settingsHelp: "Settings · ⌘,",
                            onSettings: onOpenSettings)
@@ -207,13 +208,13 @@ private struct ResultList: View {
         let selection = model.selection
         let preparedQuery = model.query.isEmpty ? nil : FuzzyQuery(model.query)
         let literalQuery = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let shortcuts = chrome.appHotkeysByID
+        let shortcuts = chrome.hotkeys
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         ResultRow(row: row, preparedQuery: preparedQuery, literalQuery: literalQuery, selected: index == selection, icons: chrome.icons,
-                                  shortcut: shortcuts[row.id]) {
+                                  shortcut: row.shortcutTarget.flatMap { shortcuts[$0] }) {
                             model.select(row.id)
                             onActivate(false)
                         }
@@ -331,14 +332,14 @@ private struct ResultRow: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(accessibilityHint)
         .contextMenu {
-            if row.isApp {
+            if row.shortcutTarget != nil {
                 Button(shortcut == nil ? "Set Global Shortcut…" : "Change Global Shortcut…",
                        systemImage: "keyboard") {
-                    NotificationCenter.default.post(name: .launchaEditAppShortcut, object: row.id)
+                    NotificationCenter.default.post(name: .launchaEditShortcut, object: row.id)
                 }
                 if shortcut != nil {
                     Button("Remove Global Shortcut", systemImage: "keyboard.badge.ellipsis", role: .destructive) {
-                        NotificationCenter.default.post(name: .launchaRemoveAppShortcut, object: row.id)
+                        NotificationCenter.default.post(name: .launchaRemoveShortcut, object: row.id)
                     }
                 }
             }

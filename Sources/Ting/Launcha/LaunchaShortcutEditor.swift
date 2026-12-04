@@ -109,7 +109,7 @@ struct LaunchaShortcutEditorView: View {
                     .font(.caption).foregroundStyle(Color.tingAmber)
             } else {
                 Text(editor.isListening ? "Press a key, optionally with modifiers. Esc cancels." :
-                     "Return saves and replaces this app’s old shortcut. Esc cancels.")
+                     "Return saves and replaces the old shortcut. Esc cancels.")
                     .font(.caption).foregroundStyle(Color.tingMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }

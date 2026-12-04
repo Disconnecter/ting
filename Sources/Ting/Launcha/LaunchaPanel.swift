@@ -7,8 +7,8 @@ import TingCore
 import BobukSystem
 
 extension Notification.Name {
-    static let launchaEditAppShortcut = Notification.Name("io.bobuk.ting.launcha.editAppShortcut")
-    static let launchaRemoveAppShortcut = Notification.Name("io.bobuk.ting.launcha.removeAppShortcut")
+    static let launchaEditShortcut = Notification.Name("io.bobuk.ting.launcha.editShortcut")
+    static let launchaRemoveShortcut = Notification.Name("io.bobuk.ting.launcha.removeShortcut")
 }
 
 /// A `BobukPanel`: it closes on focus loss, Esc and ⌘W, sends ⌘C/⌘V/⌘X/⌘A/⌘Z to the field by
@@ -68,7 +68,7 @@ final class LaunchaPanel: BobukPanel {
 
     /// launcha's own ⌘ shortcuts, on top of BobukPanel's edit routing.
     enum Command: Equatable {
-        /// ⇧⌘K: record a shortcut for the selected app.
+        /// ⇧⌘K: record a shortcut for the selected app, micro-app or panel.
         case editShortcut
         /// ⌘↩: show the selected result in Finder.
         case reveal
@@ -113,15 +113,8 @@ final class LaunchaChrome {
     var maxListHeight: CGFloat = 360
     /// Bumped on every open to move focus into the search field.
     var focusToken = 0
-    var appHotkeys: [AppShortcut] = [] {
-        didSet {
-            var map: [String: Hotkey] = [:]
-            map.reserveCapacity(appHotkeys.count)
-            for item in appHotkeys where map[item.id] == nil { map[item.id] = item.hotkey }
-            appHotkeysByID = map
-        }
-    }
-    private(set) var appHotkeysByID: [String: Hotkey] = [:]
+    /// Configured global shortcuts of apps, micro-apps and Ting's panels.
+    var hotkeys: [LaunchaShortcutTarget: Hotkey] = [:]
     var appShortcutProblems: [String: String] = [:]
     var shortcutEditor: LaunchaShortcutEditor?
     @ObservationIgnored let icons = LaunchaIconCache()
@@ -164,7 +157,7 @@ final class LaunchaController: NSObject {
 
     func configure(_ config: Config) {
         self.config = config
-        chrome.appHotkeys = config.appHotkeys
+        chrome.hotkeys = LaunchaShortcuts.all(in: config)
         chrome.showHeader = config.showPanelHeader
         chrome.leader = config.leaderDisplay
         chrome.tokenDescription = Self.tokenDescription(config)
@@ -236,13 +229,12 @@ final class LaunchaController: NSObject {
     }
 
     func editShortcut(for row: LaunchaRow? = nil) {
-        guard isOpen, let row = row ?? model.selectedRow, row.isApp else { return }
+        guard isOpen, let row = row ?? model.selectedRow, let target = row.shortcutTarget else { return }
         chrome.shortcutEditor?.cancel()
-        let original = config.appHotkeys.first { $0.id == row.id }?.hotkey
-        let editor = LaunchaShortcutEditor(row: row, original: original)
+        let editor = LaunchaShortcutEditor(row: row, original: chrome.hotkeys[target])
         editor.validate = { [weak self] hotkey in
             guard let self else { return "The launcher closed." }
-            return AppShortcutRules.problem(for: hotkey, in: self.config)?.description
+            return LaunchaShortcuts.problem(for: hotkey, target: target, in: self.config)
         }
         editor.persist = { [weak self] hotkey in
             guard let self, let save = self.onSaveShortcut else {
@@ -252,7 +244,8 @@ final class LaunchaController: NSObject {
             try save(row, hotkey)
         }
         editor.replacing = { [weak self] hotkey in
-            self?.config.appHotkeys.first { $0.id != row.id && $0.hotkey == hotkey }?.name
+            guard let self else { return nil }
+            return LaunchaShortcuts.replaced(by: hotkey, target: target, in: self.config)
         }
         editor.onFinish = { [weak self, weak editor] in
             guard let self, let editor else { return }
@@ -278,7 +271,7 @@ final class LaunchaController: NSObject {
         panel.onEditShortcut = { [weak self] in self?.editShortcut() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         observers.append(NotificationCenter.default.addObserver(
-            forName: .launchaEditAppShortcut, object: nil, queue: .main) { [weak self] notification in
+            forName: .launchaEditShortcut, object: nil, queue: .main) { [weak self] notification in
                 MainActor.assumeIsolated {
                     guard let self, let id = notification.object as? String,
                           let row = self.model.rows.first(where: { $0.id == id }) else { return }
@@ -286,7 +279,7 @@ final class LaunchaController: NSObject {
                 }
             })
         observers.append(NotificationCenter.default.addObserver(
-            forName: .launchaRemoveAppShortcut, object: nil, queue: .main) { [weak self] notification in
+            forName: .launchaRemoveShortcut, object: nil, queue: .main) { [weak self] notification in
                 MainActor.assumeIsolated {
                     guard let self, let id = notification.object as? String,
                           let row = self.model.rows.first(where: { $0.id == id }) else { return }

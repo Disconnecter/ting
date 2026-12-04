@@ -31,19 +31,19 @@ final class AppShortcutServiceTests: XCTestCase {
     func testSaveReplacementRemovalAndProtectedKeysAreAtomic() throws {
         let (model, service, store) = try model()
         model.update { $0.leader = key("home"); $0.launcha.hotkey = key("cmd+space") }
-        try model.setAppShortcut(for: row(), hotkey: key("cmd+f12"))
-        try model.setAppShortcut(for: row("Other"), hotkey: key("cmd+f13"))
-        try model.setAppShortcut(for: row(), hotkey: key("cmd+f13"))
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
+        try model.setLaunchaShortcut(for: row("Other"), hotkey: key("cmd+f13"))
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f13"))
         XCTAssertEqual(model.config.appHotkeys.map(\.id), [row().id])
         XCTAssertEqual(service.hotkey(.application(0)), key("cmd+f13"))
         let saved = try Data(contentsOf: store.url)
         for protected in [key("home"), key("cmd+space")] {
-            XCTAssertThrowsError(try model.setAppShortcut(for: row(), hotkey: protected))
+            XCTAssertThrowsError(try model.setLaunchaShortcut(for: row(), hotkey: protected))
             XCTAssertEqual(try Data(contentsOf: store.url), saved)
         }
         XCTAssertEqual(service.status(.leader), .active)
         XCTAssertEqual(service.status(.launcha), .active)
-        try model.setAppShortcut(for: row(), hotkey: nil)
+        try model.setLaunchaShortcut(for: row(), hotkey: nil)
         XCTAssertEqual(try store.load().get().appHotkeys, [])
         XCTAssertEqual(service.status(.application(0)), .inactive)
     }
@@ -99,7 +99,7 @@ final class AppShortcutServiceTests: XCTestCase {
 
     func testChangingLeaderDisablesConflictingAppAndNeverStealsLeader() throws {
         let (model, service, _) = try model()
-        try model.setAppShortcut(for: row(), hotkey: key("cmd+f12"))
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
         model.update { $0.leader = key("cmd+f12") }
         XCTAssertEqual(service.status(.leader), .active)
         XCTAssertEqual(service.status(.application(0)), .inactive)
@@ -112,7 +112,7 @@ final class AppShortcutServiceTests: XCTestCase {
         }
         XCTAssertEqual(HotkeyService.Slot(rawValue: HotkeyService.Slot.micro(2).rawValue), .micro(2))
         XCTAssertEqual(HotkeyService.Slot(rawValue: HotkeyService.Slot.application(2).rawValue), .application(2))
-        try model.setAppShortcut(for: row(), hotkey: key("cmd+f12"))
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
         model.update {
             $0.leader = key("home")
             $0.microHotkeys = [MicroShortcut(micro: "sort", hotkey: key("cmd+f12")),
@@ -143,7 +143,7 @@ final class AppShortcutServiceTests: XCTestCase {
         let (model, service, store) = try model { hotkey, _ in
             hotkey == self.key("cmd+f13") ? .failed("Already used by another app.") : .active
         }
-        try model.setAppShortcut(for: row(), hotkey: key("cmd+f12"))
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
         let saved = try Data(contentsOf: store.url)
         model.launcha.open()
         model.launcha.editShortcut(for: row())
@@ -158,6 +158,35 @@ final class AppShortcutServiceTests: XCTestCase {
         model.launcha.close()
         XCTAssertFalse(model.isRecordingHotkey)
         XCTAssertEqual(service.status(.application(0)), .active)
+    }
+
+    func testMicroAndChattaRowsTakeShortcutsFromLaunchaAndFreeApps() throws {
+        let (model, service, _) = try model()
+        model.update { $0.leader = key("home") }
+        let micro = LaunchaRow(id: "micro:sort", kind: .micro(file: URL(fileURLWithPath: "/tmp/sort.yaml"), start: .id("sort"), isWorking: true),
+                               name: "Sort", detail: "")
+        let chatta = LaunchaRow(id: "ting:chatta", kind: .chatta, name: "Chatta", detail: "")
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
+        model.launcha.open()
+        model.launcha.editShortcut(for: micro)
+        let editor = try XCTUnwrap(model.launcha.chrome.shortcutEditor)
+        editor.capture(try event("f12"))
+        XCTAssertNil(editor.warning)
+        XCTAssertEqual(editor.replacement, "Editor")
+        editor.save()
+        XCTAssertEqual(model.config.microHotkeys, [MicroShortcut(micro: "sort", hotkey: key("cmd+f12"))])
+        XCTAssertEqual(model.config.appHotkeys, [])
+        XCTAssertEqual(model.launcha.chrome.hotkeys[.micro("sort")], key("cmd+f12"))
+        XCTAssertEqual(service.status(.micro(0)), .active)
+        XCTAssertThrowsError(try model.setLaunchaShortcut(for: chatta, hotkey: key("cmd+f12")))
+        try model.setLaunchaShortcut(for: chatta, hotkey: key("cmd+f13"))
+        XCTAssertEqual(model.config.chatta.hotkey, key("cmd+f13"))
+        XCTAssertEqual(service.status(.chatta), .active)
+        try model.setLaunchaShortcut(for: chatta, hotkey: nil)
+        try model.setLaunchaShortcut(for: micro, hotkey: nil)
+        XCTAssertNil(model.config.chatta.hotkey)
+        XCTAssertEqual(model.config.microHotkeys, [])
+        model.launcha.close()
     }
 
     func testRecorderCapturesReservedKeysAndEscapeRestoresOldBinding() throws {
@@ -189,7 +218,7 @@ final class AppShortcutServiceTests: XCTestCase {
 
     func testFailedWriteKeepsOldAssignmentAndRecorderOpen() throws {
         let (model, _, store) = try model()
-        try model.setAppShortcut(for: row(), hotkey: key("cmd+f12"))
+        try model.setLaunchaShortcut(for: row(), hotkey: key("cmd+f12"))
         let saved = model.config
         try FileManager.default.removeItem(at: store.url)
         try FileManager.default.createDirectory(at: store.url, withIntermediateDirectories: true)
@@ -263,7 +292,7 @@ final class AppShortcutServiceTests: XCTestCase {
 
     func testReplacementNoticeAndRecordAgainDoNotChangeConfigUntilSave() throws {
         let (model, _, _) = try model()
-        try model.setAppShortcut(for: row("Other"), hotkey: key("cmd+f12"))
+        try model.setLaunchaShortcut(for: row("Other"), hotkey: key("cmd+f12"))
         model.launcha.open()
         model.launcha.editShortcut(for: row())
         let editor = try XCTUnwrap(model.launcha.chrome.shortcutEditor)
