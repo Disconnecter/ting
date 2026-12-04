@@ -230,7 +230,8 @@ This fragment belongs at the top level of `config.json`. `id` is the stable
 launcha/history identity, normally `app:` plus the lower-case bundle identifier;
 keep the id produced by launcha for apps without a bundle identifier. `path`
 is the absolute path of the indexed `.app` bundle, not an executable. Ting opens
-that exact copy or brings it forward. `name` is its display name. `hotkey` uses
+that exact copy or brings it forward; when that app is already in front, the
+shortcut hides it. `name` is its display name. `hotkey` uses
 the same syntax as the leader: a non-modifier key, optionally with modifiers.
 
 Each app has one shortcut and each shortcut belongs to one app. Saving in
@@ -269,7 +270,8 @@ id, as in a `micro` binding; `hotkey` uses the same syntax as `appHotkeys`.
 
 A start from the hotkey is the same as a start from the leader: the same
 approval panel on first use, and the app in front is the app of `context` and
-`output.to: [app]`. A micro-app may have several hotkeys; each hotkey starts one
+`output.to: [app]`. While that micro-app's panel is open, its hotkey closes it
+and stops a running command; another micro-app's hotkey replaces it. A micro-app may have several hotkeys; each hotkey starts one
 micro-app. Both leaders, `launcha.hotkey`, the enabled clipbawd hotkey and the
 chatta hotkey are reserved, and a micro-app hotkey wins over an `appHotkeys`
 entry with the same key in a hand-written file, which is then disabled;

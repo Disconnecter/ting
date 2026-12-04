@@ -157,6 +157,8 @@ final class MicroAppFlowController: NSObject {
     private var workingReveal: Task<Void, Never>?
     /// Whether the working card is on screen (or would be, without a window).
     private(set) var workingCardShown = false
+    /// The micro-app id the open flow started from; nil when closed or started from a file.
+    private var startedID: String?
 
     init(approvals: MicroAppApprovalStore? = nil, values: MicroAppValueStore? = nil, runner: MicroAppRunner = MicroAppRunner(),
          pasteboard: NSPasteboard = .general, presentsWindow: Bool = true, contextReader: MicroAppContextReading? = nil,
@@ -199,10 +201,20 @@ final class MicroAppFlowController: NSObject {
     /// Starts the micro-app bound as `id`. A missing or broken micro-app shows its error and starts nothing.
     func start(id: String) {
         close()
+        startedID = id
         target = frontmost()
         approvals.load()
         begin(MicroAppStartStep.first(id: id, catalog: catalog, approvals: approvals.approvals, folder: folderDisplay()),
               title: id)
+    }
+
+    /// The hotkey of `id`: closes its open flow, or starts it.
+    func toggle(id: String) {
+        if isOpen && startedID == id {
+            close()
+            return
+        }
+        start(id: id)
     }
 
     /// Starts the file `file` of the folder, as launcha starts a broken file: shows that file's
@@ -239,6 +251,7 @@ final class MicroAppFlowController: NSObject {
         session.interaction = nil
         task = nil
         pendingHash = ""
+        startedID = nil
         session.state = .closed
         panel?.orderOut(nil)
     }

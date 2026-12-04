@@ -41,6 +41,32 @@ final class MicroAppFlowTests: XCTestCase {
         MicroApp(id: "test", description: "Test", input: .clipboard, command: command, output: .init(targets: to, style: .console))
     }
 
+    func testHotkeyTogglesItsOwnFlowAndSwitchesFromAnother() throws {
+        let store = MicroAppStore(configURL: configURL, environment: environment)
+        try FileManager.default.createDirectory(at: store.folderURL, withIntermediateDirectories: true)
+        for id in ["one", "two"] {
+            try FileManager.default.copyItem(at: example, to: store.folderURL.appendingPathComponent(id + ".yaml"))
+        }
+        let flow = MicroAppFlowController(approvals: MicroAppApprovalStore(url: directory.appendingPathComponent("approvals.json")),
+                                          values: MicroAppValueStore(url: directory.appendingPathComponent("values.json")),
+                                          presentsWindow: false, frontmost: { nil })
+        addTeardownBlock { @MainActor in flow.close() }
+        flow.setCatalog(store.load())
+
+        // Neither is approved: each start shows its approval panel.
+        flow.toggle(id: "one")
+        XCTAssertTrue(flow.isOpen, "The first press shows the flow")
+        flow.toggle(id: "one")
+        XCTAssertFalse(flow.isOpen, "The second press closes it")
+
+        flow.start(id: "two")
+        flow.toggle(id: "one")
+        guard case .approval(let app, _) = flow.session.state else { return XCTFail("expected the approval panel") }
+        XCTAssertEqual(app.id, "one", "Another micro-app's flow is replaced, not closed")
+        flow.toggle(id: "one")
+        XCTAssertFalse(flow.isOpen)
+    }
+
     func testApprovalFileIsNextToTheConfigNotInTheFolderOrConfig() {
         let store = MicroAppStore(configURL: configURL, environment: environment)
         let url = MicroAppApprovalStore.defaultURL(environment: environment)
