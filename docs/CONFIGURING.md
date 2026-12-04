@@ -236,6 +236,25 @@ launcha's editor refuses such a key. Invalid, reserved or duplicate entries prod
 recording a shortcut suspends micro-app hotkeys too. Holding one starts the
 micro-app only once until release.
 
+### Micro-app icons
+
+A micro-app shows a terminal symbol in the leader menu and launcha unless it has
+an icon: one character (an emoji or a letter) or an SF Symbol name in lower case,
+such as `globe`. The author sets it with the `icon` key of the micro-app file
+(see FORMAT.md). To change the icon without touching the file, which would ask
+for approval again, click the Icon cell in Settings › Micro-apps and pick a symbol
+(or type an emoji, a letter or another symbol name), or add it to `microIcons` at the top level
+of `config.json`, by micro-app id:
+
+```json
+"microIcons": { "sort-selection": "🔤", "dns-lookup": "globe" }
+```
+
+`microIcons` wins over the `icon` key; “Use the icon of the file” in the Icon
+cell removes the entry.
+`ting-micro check-config` reports a value that is not an icon and an id that the
+micro-apps folder does not have.
+
 ### Window management
 
 A binding can use one of these `window` values:
