@@ -728,9 +728,10 @@ final class LaunchaModel {
 
     // MARK: App use outside launcha
 
-    /// The ids of running regular apps, as launcha candidates.
+    /// The ids of running apps, as launcha candidates. Menu bar apps (accessory) count;
+    /// background agents (prohibited) do not.
     static func runningAppIDs(_ workspace: NSWorkspace = .shared) -> Set<String> {
-        Set(workspace.runningApplications.filter { $0.activationPolicy == .regular }
+        Set(workspace.runningApplications.filter { $0.activationPolicy != .prohibited }
             .compactMap(\.bundleIdentifier).map { LaunchaCandidate.app(bundleID: $0, name: "").id })
     }
 
