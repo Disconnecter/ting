@@ -71,6 +71,15 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertEqual(refreshed.apps.count, 2)
     }
 
+    func testDefaultIndexFindsCoreServicesApplications() async throws {
+        let keychain = "/System/Library/CoreServices/Applications/Keychain Access.app"
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: keychain), "Keychain Access is elsewhere on this macOS")
+        let index = LaunchaAppIndex(home: try temporary())
+        _ = await index.refreshOnOpen()
+        let found = await index.search("Keychain Access", history: LaunchHistory())
+        XCTAssertEqual(found.first?.candidate.id, "app:com.apple.keychainaccess")
+    }
+
     func testDefaultIndexFindsFinderAndInstalledSafari() async throws {
         let index = LaunchaAppIndex(home: try temporary())
         _ = await index.refreshOnOpen()

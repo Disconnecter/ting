@@ -64,8 +64,10 @@ actor LaunchaAppIndex {
         self.roots = roots ?? [
             URL(fileURLWithPath: "/Applications"),
             URL(fileURLWithPath: "/System/Applications"),
-            // Include Finder without indexing the other CoreServices bundles.
+            // From CoreServices only Finder and the apps in its Applications folder (Keychain Access,
+            // Archive Utility, ...), not Dock, loginwindow and the other system bundles.
             URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"),
+            URL(fileURLWithPath: "/System/Library/CoreServices/Applications"),
             home.appendingPathComponent("Applications"),
             home.appendingPathComponent("Desktop")
         ]
