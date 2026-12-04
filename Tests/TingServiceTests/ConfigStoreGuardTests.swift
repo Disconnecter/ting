@@ -18,7 +18,7 @@ final class ConfigStoreGuardTests: XCTestCase {
         let url = try directory().appendingPathComponent("config.json")
         var good = Config()
         good.leader = Hotkey(string: "ctrl+p")
-        let broken = String(decoding: try ConfigCodec.encode(good), as: UTF8.self)
+        let broken = String(decoding: ConfigCodec.encode(good), as: UTF8.self)
             .replacingOccurrences(of: "\"leader\"", with: "\"windowManagement\": {\"shortcuts\": [{\"command\": \"no-such-command\", \"hotkey\": \"ctrl+option+f\"}]}, \"leader\"")
         try Data(broken.utf8).write(to: url)
 
