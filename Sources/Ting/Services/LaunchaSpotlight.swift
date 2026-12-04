@@ -1,8 +1,16 @@
 import Foundation
+import TingCore
 
 struct LaunchaFileResult: Equatable, Sendable {
     var url: URL
     var name: String
+}
+
+/// What file search leaves out besides hidden folders and apps: `LaunchaSettings.ignore` and
+/// `LaunchaSettings.respectGitignore`.
+struct LaunchaFileIgnore: Equatable, Sendable {
+    var patterns: [String] = []
+    var respectGitignore = false
 }
 
 /// Own one instance per panel. Cancel whenever app matches take priority, and `forget` on close.
@@ -18,6 +26,8 @@ final class LaunchaSpotlight {
     }
     /// The most recent finished searches that `search` answers from without Spotlight.
     static let rememberedLimit = 32
+    /// Spotlight results read at most per search, newest first: ~5 µs each on the main thread.
+    static let inspectionLimit = 2000
 
     struct State: Equatable, Sendable {
         enum Status: Equatable, Sendable { case idle, searching, results, empty, error(String) }
@@ -39,6 +49,17 @@ final class LaunchaSpotlight {
             forget()
         }
     }
+    /// Changing it forgets the remembered searches.
+    var ignore = LaunchaFileIgnore() {
+        didSet {
+            guard ignore != oldValue else { return }
+            forget()
+        }
+    }
+    /// Remakes per session, so its folder cache does not grow without end.
+    private var patterns: LaunchaIgnorePatterns
+    /// Reads .gitignore files once per session: `forget()` drops it, so edits show on the next open.
+    private var gitIgnore: GitIgnoreMatcher?
     private let debounce: Duration
     private let timeout: Duration
     private let cap: Int
@@ -56,6 +77,7 @@ final class LaunchaSpotlight {
          debounce: Duration = .milliseconds(200), timeout: Duration = .seconds(10),
          cap: Int = 50, provider: Provider? = nil) {
         policy = LaunchaPathPolicy(home: home, protectedFolders: protectedFolders)
+        patterns = LaunchaIgnorePatterns(home: home.standardizedFileURL.path)
         self.debounce = debounce
         self.timeout = timeout
         self.cap = max(1, cap)
@@ -71,6 +93,20 @@ final class LaunchaSpotlight {
     /// Ends the session: later searches ask Spotlight again, so files changed since show up.
     func forget() {
         remembered.removeAll()
+        gitIgnore = nil
+        patterns = LaunchaIgnorePatterns(ignore.patterns, home: policy.home.standardizedFileURL.path)
+    }
+
+    private func currentGitIgnore() -> GitIgnoreMatcher? {
+        guard ignore.respectGitignore else { return nil }
+        if let gitIgnore { return gitIgnore }
+        let fileSystem = GitIgnoreMatcher.FileSystem.live
+        let excludes = GitGlobalExcludes.path(home: policy.home.standardizedFileURL.path,
+                                              xdgConfigHome: ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"],
+                                              read: fileSystem.read)
+        let matcher = GitIgnoreMatcher(globalExcludesFile: excludes, fileSystem: fileSystem)
+        gitIgnore = matcher
+        return matcher
     }
 
     /// Spotlight finds no name that contains a text ending in `_` or `.` (`img_` misses
@@ -133,7 +169,8 @@ final class LaunchaSpotlight {
                         spotlightText == text || Self.nameContains($0.lastPathComponent, text)
                     }
                     guard !Task.isCancelled, self.generation == token else { return }
-                    await self.complete(urls, text: text, token: token)
+                    await self.complete(Array(urls.prefix(Self.inspectionLimit)), text: text, token: token,
+                                        truncated: urls.count > Self.inspectionLimit)
                 } catch {
                     guard !Task.isCancelled else { return }
                     self.fail(error.localizedDescription, token: token, issue: .access(error, at: self.policy.home))
@@ -177,40 +214,46 @@ final class LaunchaSpotlight {
                 // Keep only names with the full text, then bound inspection too, not just the number displayed.
                 // The name comes from the path: asking Spotlight for FSName costs ~0.3 ms a result.
                 var urls: [URL] = []
+                var truncated = false
                 for index in 0..<query.resultCount {
                     guard let item = query.result(at: index) as? NSMetadataItem,
                           let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
                     guard spotlightText == text || Self.nameContains((path as NSString).lastPathComponent, text) else { continue }
-                    guard urls.count < 2000 else {
-                        self.state.issues.append(.init(kind: .limit, url: self.policy.home, message: "Spotlight inspection limit reached."))
+                    guard urls.count < Self.inspectionLimit else {
+                        truncated = true
                         break
                     }
                     urls.append(URL(fileURLWithPath: path))
                 }
                 self.stopQuery()
-                self.work = Task { [weak self] in await self?.complete(urls, text: text, token: token) }
+                self.work = Task { [weak self] in await self?.complete(urls, text: text, token: token, truncated: truncated) }
             }
         })
         if !query.start() { fail("Spotlight could not start the home search.", token: token) }
     }
 
-    private func complete(_ urls: [URL], text: String, token: UUID) async {
+    /// `truncated`: Spotlight had more results than `urls`.
+    private func complete(_ urls: [URL], text: String, token: UUID, truncated: Bool = false) async {
         let policy = policy
         let cap = cap
+        let patterns = patterns
+        let gitIgnore = currentGitIgnore()
         let filtered = Task.detached(priority: .userInitiated) { () -> ([LaunchaFileResult], [LaunchaServiceIssue]) in
             var files: [LaunchaFileResult] = []
-            var issues: [LaunchaServiceIssue] = urls.count > 2000
-                ? [.init(kind: .limit, url: policy.home, message: "Spotlight inspection limit reached.")]
-                : []
+            var issues: [LaunchaServiceIssue] = []
             var seen: Set<String> = []
-            for url in urls.prefix(2000) {
+            for url in urls {
                 guard !Task.isCancelled else { break }
-                guard policy.lexicalSearchable(url) else { continue }
+                let isFolder = { (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                let path = url.standardizedFileURL.path
+                // Patterns first (~1.5 µs a path): the hidden and app check costs ~7 µs.
+                guard !patterns.ignores(path, isFolder: isFolder), policy.lexicalSearchable(url),
+                      gitIgnore?.ignores(path) != true else { continue }
                 guard let real = LaunchaPathPolicy.realURL(url) else {
                     issues.append(.access(NSError(domain: NSPOSIXErrorDomain, code: Int(errno)), at: url))
                     continue
                 }
-                guard policy.searchable(url) else { continue }
+                guard policy.searchable(url), !patterns.ignores(real.path, isFolder: isFolder), gitIgnore?.ignores(real.path) != true else { continue }
                 guard seen.insert(real.path).inserted else { continue }
                 do {
                     var excluded = false
@@ -234,6 +277,10 @@ final class LaunchaSpotlight {
                     files.append(.init(url: real, name: values.localizedName ?? real.lastPathComponent))
                     if files.count == cap { break }
                 } catch { issues.append(.access(error, at: real)) }
+            }
+            // A full list holds the newest matches anyway: the search is only incomplete when it is not.
+            if truncated && files.count < cap {
+                issues.append(.init(kind: .limit, url: policy.home, message: "Spotlight inspection limit reached."))
             }
             return (files, issues)
         }

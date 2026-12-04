@@ -313,6 +313,88 @@ final class LaunchaServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testSpotlightLeavesOutIgnoredPatternsAndGitIgnoredFiles() async throws {
+        let home = try temporary()
+        let repo = home.appendingPathComponent("Projects/app")
+        let names = ["Projects/app/node_modules/x/note.txt", "Projects/app/src/note.txt", "Projects/app/build/note.txt",
+                     "Projects/app/note.log", "Projects/other/build/note.txt", "Projects/app/Cache/note.txt"]
+        for name in names {
+            let url = home.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try Data("build/\n*.log\n".utf8).write(to: repo.appendingPathComponent(".gitignore"))
+        let urls = names.map { home.appendingPathComponent($0) }
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { _ in urls }
+        func found(_ text: String) async throws -> [String] {
+            service.search(text)
+            try await finished(service)
+            return service.state.files.map { String($0.url.path.dropFirst(home.path.count + 1)) }.sorted()
+        }
+
+        var files = try await found("note")
+        XCTAssertEqual(files.count, 6, "nothing is left out by default")
+        service.ignore = LaunchaFileIgnore(patterns: ["# deps", "node_modules", "**/[Cc]ache/**"])
+        files = try await found("note")
+        XCTAssertEqual(files, ["Projects/app/build/note.txt", "Projects/app/note.log",
+                                                 "Projects/app/src/note.txt", "Projects/other/build/note.txt"],
+                       "changing the patterns forgets the remembered search")
+        service.ignore.respectGitignore = true
+        files = try await found("note")
+        XCTAssertEqual(files, ["Projects/app/src/note.txt", "Projects/other/build/note.txt"],
+                       "only the repository's own .gitignore counts")
+
+        // A .gitignore edited while launcha is open counts from the next session.
+        try Data("".utf8).write(to: repo.appendingPathComponent(".gitignore"))
+        service.forget()
+        files = try await found("note")
+        XCTAssertEqual(files.count, 4)
+    }
+
+    @MainActor
+    func testSearchIsIncompleteOnlyWhenTheListIsNotFull() async throws {
+        let home = try temporary()
+        let deps = home.appendingPathComponent("app/node_modules")
+        try FileManager.default.createDirectory(at: deps, withIntermediateDirectories: true)
+        var urls: [URL] = []
+        for index in 0..<1990 {
+            let url = deps.appendingPathComponent("eve\(index).js")
+            try Data().write(to: url)
+            urls.append(url)
+        }
+        for name in ["eve-a.txt", "eve-b.txt", "eve-c.txt"] {
+            let url = home.appendingPathComponent(name)
+            try Data().write(to: url)
+            urls.append(url)
+        }
+        let all = urls
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { _ in all }
+        service.ignore = LaunchaFileIgnore(patterns: ["node_modules"])
+        service.search("eve")
+        try await finished(service)
+        XCTAssertEqual(service.state.files.map(\.name).sorted(), ["eve-a.txt", "eve-b.txt", "eve-c.txt"])
+        XCTAssertFalse(service.state.issues.contains { $0.kind == .limit }, "all results were read")
+
+        // The newest 2000 results are all ignored: older ones were never read.
+        let buried = Array(repeating: urls[0], count: 2000) + urls.suffix(3)
+        let deep = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { _ in buried }
+        deep.ignore = LaunchaFileIgnore(patterns: ["node_modules"])
+        deep.search("eve")
+        try await finished(deep)
+        XCTAssertTrue(deep.state.files.isEmpty)
+        XCTAssertTrue(deep.state.issues.contains { $0.kind == .limit })
+
+        // More than the limit, but the list fills with the newest: nothing is missing.
+        service.ignore = LaunchaFileIgnore()
+        service.forget()
+        service.search("eve")
+        try await finished(service)
+        XCTAssertEqual(service.state.files.count, 50)
+        XCTAssertFalse(service.state.issues.contains { $0.kind == .limit })
+    }
+
+    @MainActor
     func testSpotlightAnswersFromRememberedSearches() async throws {
         let home = try temporary()
         let names = ["k_IMG_0549.png", "0548-other.jpg", "notes.txt"]

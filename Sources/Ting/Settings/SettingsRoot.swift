@@ -269,6 +269,7 @@ private struct GeneralSettings: View {
             .id("activation")
             ExtendedKeysSection().id("extended-keys")
             LaunchaSettingsSection().id("launcha")
+            LaunchaIgnoreSection().id("launcha-ignore")
             }
             if !activation {
             Section {
@@ -456,6 +457,82 @@ private struct LaunchaSettingsSection: View {
         } message: {
             Text("launcha will also find files in iCloud Drive. macOS may ask you to allow Ting to access it. Files in other apps' iCloud folders are not searched.")
         }
+    }
+}
+
+// MARK: - Ignored files
+
+private struct LaunchaIgnoreSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var text = ""
+    @State private var loaded = false
+    @State private var pendingSave: Task<Void, Never>?
+    /// What this box saved last, so its own save never resets what is being typed.
+    @State private var lastSaved: [String]?
+
+    /// Non-empty lines as typed, comments included: config.json shows what the box shows.
+    private static func patterns(_ text: String) -> [String] {
+        text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    var body: some View {
+        let launcha = model.config.launcha
+        let problems = LaunchaIgnorePatterns(launcha.ignore, home: NSHomeDirectory()).problems
+        Section {
+            SettingsToggle("Respect .gitignore",
+                           detail: "Leave out what Git ignores in repositories, such as build output and dependencies: their .gitignore files, .git/info/exclude and your global gitignore (core.excludesFile).",
+                           isOn: model.binding(\.launcha.respectGitignore))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Ignore these files and folders").font(.system(size: 13))
+                TextEditor(text: $text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .frame(minHeight: 96)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)))
+                    .accessibilityLabel("Ignored files, one pattern per line")
+                ForEach(problems, id: \.pattern) { problem in
+                    Text(problem.description).font(.caption).foregroundStyle(Color.tingAmber)
+                }
+                Text("One pattern per line, as in a .gitignore file in your home folder; # starts a comment. A name without a slash, such as node_modules or *.tmp, matches anywhere. Projects/old is ~/Projects/old, **/old is any old folder, build/ matches folders only and ! brings a file back. Upper and lower case do not differ.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
+        } header: { SettingsSectionTitle("Ignored files") }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            text = launcha.ignore.joined(separator: "\n")
+        }
+        .onChange(of: text) { scheduleSave() }
+        .onChange(of: launcha.ignore) { _, saved in
+            // config.json changed elsewhere: show it, unless it is what the box already says.
+            guard saved != lastSaved, Self.patterns(text) != saved else { return }
+            text = saved.joined(separator: "\n")
+        }
+        .onDisappear { save() }
+    }
+
+    /// Saves after a pause in typing, not on every key.
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            save()
+        }
+    }
+
+    private func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        let patterns = Self.patterns(text)
+        guard loaded, patterns != model.config.launcha.ignore else { return }
+        lastSaved = patterns
+        model.update { $0.launcha.ignore = patterns }
     }
 }
 
