@@ -230,8 +230,9 @@ This fragment belongs at the top level of `config.json`. `id` is the stable
 launcha/history identity, normally `app:` plus the lower-case bundle identifier;
 keep the id produced by launcha for apps without a bundle identifier. `path`
 is the absolute path of the indexed `.app` bundle, not an executable. Ting opens
-that exact copy or brings it forward; when that app is already in front, the
-shortcut hides it. `name` is its display name. `hotkey` uses
+that exact copy or brings it forward. With `appHotkeysToggle: true` (Settings ›
+Keys & Launch › launcha, off by default), the shortcut hides the app when it is
+already in front. `name` is its display name. `hotkey` uses
 the same syntax as the leader: a non-modifier key, optionally with modifiers.
 
 Each app has one shortcut and each shortcut belongs to one app. Saving in

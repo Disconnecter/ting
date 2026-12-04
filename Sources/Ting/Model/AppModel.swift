@@ -790,7 +790,7 @@ final class AppModel {
             clipbawdPanel.close()
             schedule.close()
             let url = URL(fileURLWithPath: shortcut.path)
-            if runner.hideIfFrontmost(url) { return }
+            if config.appHotkeysToggle, runner.hideIfFrontmost(url) { return }
             Task { [runner, launchaModel] in
                 let outcome = await runner.openApp(at: url, name: shortcut.name)
                 await launchaModel.record(outcome, id: shortcut.id)

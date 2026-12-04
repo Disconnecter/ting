@@ -31,6 +31,8 @@ import Testing
         #expect(!c.extendedKeys)
         #expect(c.sound == "Purr")
         #expect(c.soundVolume == 0.5)
+        #expect(!c.appHotkeysToggle)
+        #expect(try decode(#"{"appHotkeysToggle":true}"#).appHotkeysToggle)
         #expect(Config().sound == "Purr")
         #expect(Config().soundVolume == 0.5)
         #expect(c.items.isEmpty)
@@ -216,6 +218,7 @@ import Testing
         full.playSound = false
         full.sound = "Glass"
         full.soundVolume = 0.8
+        full.appHotkeysToggle = true
         full.launcha.hotkey = .combo(keyCode: 49, modifiers: [.option])
         full.launcha.doubleTap = false
         full.launcha.doubleTapWindow = 0.5
