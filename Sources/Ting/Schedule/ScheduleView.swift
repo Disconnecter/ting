@@ -165,7 +165,7 @@ private struct ScheduleContent: View {
                         if let selectedEventID { proxy.scrollTo("event-\(selectedEventID)", anchor: .center) }
                     }
                 }
-                .frame(minHeight: 260, maxHeight: 460)
+                .frame(minHeight: 260, maxHeight: .infinity)
                 .accessibilityLabel("Upcoming calendar events")
             }
         }
