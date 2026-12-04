@@ -127,8 +127,8 @@ final class ScheduleController: NSObject {
     func refresh() { Task { await model.refresh() } }
     func requestAccess() { Task { await model.requestAccess() } }
 
-    func join(eventID: String? = nil) {
-        if let eventID { model.select(eventID) }
+    func join(rowID: String? = nil) {
+        if let rowID { model.select(rowID) }
         guard let event = model.selectedEvent else { return }
         guard let meeting = event.meeting else {
             model.showMessage("No meeting link found in \(event.title).")
@@ -159,7 +159,7 @@ final class ScheduleController: NSObject {
                                 onRequestAccess: { [weak self] in self?.requestAccess() },
                                 onOpenPrivacy: { [weak self] in self?.openPrivacySettings() },
                                 onSelect: { [weak self] id in self?.model.select(id) },
-                                onJoin: { [weak self] id in self?.join(eventID: id) },
+                                onJoin: { [weak self] id in self?.join(rowID: id) },
                                 onOpenSettings: { [weak self] in self?.onOpenSettings?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []

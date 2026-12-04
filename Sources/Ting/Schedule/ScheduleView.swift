@@ -89,7 +89,7 @@ private struct ScheduleCard: View {
             case .fullAccess:
                 ScheduleContent(plan: model.plan, now: model.now, hasCalendars: !model.calendars.isEmpty,
                                 hasSelection: model.selectedCalendarIDs?.isEmpty != true,
-                                selectedEventID: model.selectedEventID, message: model.message,
+                                selectedRowID: model.selectedRowID, message: model.message,
                                 onSelect: onSelect, onJoin: onJoin)
             }
         }
@@ -122,7 +122,7 @@ private struct ScheduleContent: View {
     let now: Date
     let hasCalendars: Bool
     let hasSelection: Bool
-    let selectedEventID: String?
+    let selectedRowID: String?
     let message: String?
     let onSelect: (String) -> Void
     let onJoin: (String) -> Void
@@ -152,17 +152,18 @@ private struct ScheduleContent: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
-                        LazyVStack(alignment: .leading, spacing: 16) {
+                        // Not lazy: scrollTo must reach rows inside days that have not been laid out yet.
+                        VStack(alignment: .leading, spacing: 16) {
                             ForEach(shownDays) { day in
-                                ScheduleDayView(day: day, now: now, selectedEventID: selectedEventID,
+                                ScheduleDayView(day: day, now: now, selectedRowID: selectedRowID,
                                                 onSelect: onSelect, onJoin: onJoin)
                             }
                         }
                         .padding(.vertical, 2)
                     }
                     .scrollIndicators(.automatic)
-                    .onChange(of: selectedEventID) {
-                        if let selectedEventID { proxy.scrollTo("event-\(selectedEventID)", anchor: .center) }
+                    .onChange(of: selectedRowID) {
+                        if let selectedRowID { proxy.scrollTo(selectedRowID, anchor: .center) }
                     }
                 }
                 .frame(minHeight: 260, maxHeight: .infinity)
@@ -218,35 +219,9 @@ private struct AvailabilityCard: View {
 private struct ScheduleDayView: View {
     let day: ScheduleDay
     let now: Date
-    let selectedEventID: String?
+    let selectedRowID: String?
     let onSelect: (String) -> Void
     let onJoin: (String) -> Void
-
-    private enum Row: Identifiable {
-        case event(ScheduleEvent)
-        case free(ScheduleFreeSlot)
-
-        var id: String {
-            switch self {
-            case .event(let event): "event-\(event.id)"
-            case .free(let slot): "free-\(slot.id)"
-            }
-        }
-
-        var date: Date {
-            switch self {
-            case .event(let event): event.isAllDay ? .distantPast : event.start
-            case .free(let slot): slot.start
-            }
-        }
-    }
-
-    private var rows: [Row] {
-        (day.events.map(Row.event) + day.freeSlots.map(Row.free)).sorted {
-            if $0.date != $1.date { return $0.date < $1.date }
-            return $0.id < $1.id
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -254,15 +229,17 @@ private struct ScheduleDayView: View {
                 Text(ScheduleFormat.day(day.date, now: now)).font(.system(size: 12, weight: .semibold))
                 Rectangle().fill(Color.tingStroke.opacity(0.45)).frame(height: 0.75)
             }
+            let rows = day.rows
             if rows.isEmpty {
                 Text("No events").font(.system(size: 11)).foregroundStyle(Color.tingMuted).padding(.leading, 94)
             } else {
                 ForEach(rows) { row in
                     switch row {
                     case .event(let event):
-                        ScheduleEventRow(event: event, now: now, selected: event.id == selectedEventID,
-                                         onSelect: onSelect, onJoin: onJoin)
-                            .id("event-\(event.id)")
+                        let rowID = day.rowID(for: event)
+                        ScheduleEventRow(event: event, now: now, selected: rowID == selectedRowID,
+                                         onSelect: { onSelect(rowID) }, onJoin: { onJoin(rowID) })
+                            .id(rowID)
                     case .free(let slot): ScheduleFreeRow(slot: slot)
                     }
                 }
@@ -275,11 +252,11 @@ private struct ScheduleEventRow: View {
     let event: ScheduleEvent
     let now: Date
     let selected: Bool
-    let onSelect: (String) -> Void
-    let onJoin: (String) -> Void
+    let onSelect: () -> Void
+    let onJoin: () -> Void
 
     var body: some View {
-        Button { onSelect(event.id) } label: {
+        Button(action: onSelect) {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
                 HStack(alignment: .top, spacing: 10) {
                     Text(event.isAllDay ? "all day" : ScheduleFormat.range(event.start, event.end))
@@ -318,7 +295,7 @@ private struct ScheduleEventRow: View {
             }
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count: 2).onEnded { onJoin(event.id) })
+        .simultaneousGesture(TapGesture(count: 2).onEnded(onJoin))
         .help(event.meeting.map { "Join \($0.platform.title)" } ?? "No meeting link")
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
