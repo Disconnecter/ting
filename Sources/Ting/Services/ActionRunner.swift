@@ -124,6 +124,14 @@ final class ActionRunner: LaunchaOpening {
         }
     }
 
+    /// Hides the app at `url` when it is frontmost, so its hotkey toggles it. False when it is not frontmost.
+    func hideIfFrontmost(_ url: URL) -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication, front.bundleURL == url else { return false }
+        // `hide()` can report false although the app hides; opening it then would show it again.
+        _ = front.hide()
+        return true
+    }
+
     func openApp(at url: URL, name: String) async -> LaunchOutcome {
         let running = NSWorkspace.shared.runningApplications.first { $0.bundleURL == url }
         if let running, tryActivation(bundleURL: url, activate: { running.activate(options: []) }) {

@@ -846,8 +846,10 @@ final class AppModel {
             clipbawdPanel.close()
             emojja.close()
             schedule.close()
+            let url = URL(fileURLWithPath: shortcut.path)
+            if config.appHotkeysToggle, runner.hideIfFrontmost(url) { return }
             Task { [runner, launchaModel] in
-                let outcome = await runner.openApp(at: URL(fileURLWithPath: shortcut.path), name: shortcut.name)
+                let outcome = await runner.openApp(at: url, name: shortcut.name)
                 await launchaModel.record(outcome, id: shortcut.id)
             }
         case .micro(let index):
@@ -858,7 +860,8 @@ final class AppModel {
             emojja.close()
             schedule.close()
             // The app in front keeps the keyboard, so `context` and `output.to: [app]` work as from the leader.
-            microFlow.start(id: activeMicroShortcuts[index].micro)
+            // A second press closes the flow it opened.
+            microFlow.toggle(id: activeMicroShortcuts[index].micro)
         case .window(let index):
             guard !isPaused, !isRecordingHotkey, activeWindowShortcuts.indices.contains(index) else { return }
             let command = activeWindowShortcuts[index].command

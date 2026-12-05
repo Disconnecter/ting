@@ -409,7 +409,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 /// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "playSound", "extendedKeys",
 /// "sound", "soundVolume", "wakeSoundOutput", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
 /// "microApps" (`MicroAppsSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
-/// "emojja" (`EmojjaSettings`), "windowManagement" (`WindowManagementSettings`), "appHotkeys", "microHotkeys", "microIcons", "items".
+/// "emojja" (`EmojjaSettings`), "windowManagement" (`WindowManagementSettings`), "appHotkeys", "appHotkeysToggle", "microHotkeys", "microIcons", "items".
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct Config: Equatable, Sendable, Codable {
     public static let currentVersion = 1
@@ -465,6 +465,9 @@ public struct Config: Equatable, Sendable, Codable {
     public var windowManagement: WindowManagementSettings = WindowManagementSettings()
     /// Direct global shortcuts assigned from launcha; older files default to none.
     public var appHotkeys: [AppShortcut] = []
+    /// An app shortcut pressed while its app is in front hides the app. Off by default: the
+    /// shortcut only opens the app or brings it forward.
+    public var appHotkeysToggle: Bool = false
     /// Direct global shortcuts that start micro-apps; written by hand, older files default to none.
     public var microHotkeys: [MicroShortcut] = []
     /// Micro-app id → icon (`MicroIcon` text), set in Settings; wins over the `icon` key of the file.
@@ -494,7 +497,7 @@ public struct Config: Equatable, Sendable, Codable {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
         case launchAtLogin, showMenuBarIcon, showPanelHeader, playSound, sound, soundVolume, wakeSoundOutput, extendedKeys
         case launcha, clipbawd, microApps, schedule, chatta, emojja, windowManagement
-        case appHotkeys, microHotkeys, microIcons, items
+        case appHotkeys, appHotkeysToggle, microHotkeys, microIcons, items
     }
 
     public init(from decoder: Decoder) throws {
@@ -526,6 +529,7 @@ public struct Config: Equatable, Sendable, Codable {
         windowManagement = try container.decodeIfPresent(WindowManagementSettings.self, forKey: .windowManagement)
             ?? defaults.windowManagement
         appHotkeys = try container.decodeIfPresent([AppShortcut].self, forKey: .appHotkeys) ?? defaults.appHotkeys
+        appHotkeysToggle = try container.decodeIfPresent(Bool.self, forKey: .appHotkeysToggle) ?? defaults.appHotkeysToggle
         microHotkeys = try container.decodeIfPresent([MicroShortcut].self, forKey: .microHotkeys) ?? defaults.microHotkeys
         microIcons = try container.decodeIfPresent([String: String].self, forKey: .microIcons) ?? defaults.microIcons
         items = try container.decodeIfPresent([Item].self, forKey: .items) ?? defaults.items
@@ -560,6 +564,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(emojja, forKey: .emojja)
         try container.encode(windowManagement, forKey: .windowManagement)
         try container.encode(appHotkeys, forKey: .appHotkeys)
+        try container.encode(appHotkeysToggle, forKey: .appHotkeysToggle)
         try container.encode(microHotkeys, forKey: .microHotkeys)
         if !microIcons.isEmpty { try container.encode(microIcons, forKey: .microIcons) }
         try container.encode(items, forKey: .items)
