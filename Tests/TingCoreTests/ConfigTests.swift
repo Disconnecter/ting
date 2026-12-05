@@ -31,6 +31,7 @@ import Testing
         #expect(!c.extendedKeys)
         #expect(c.sound == "Purr")
         #expect(c.soundVolume == 0.5)
+        #expect(!c.wakeSoundOutput)
         #expect(Config().sound == "Purr")
         #expect(Config().soundVolume == 0.5)
         #expect(c.items.isEmpty)
@@ -125,9 +126,11 @@ import Testing
         #expect(old.sound == "Purr")
         #expect(old.soundVolume == 0.5)
         #expect(!old.playSound)
-        let custom = try decode(#"{"sound":"Glass","soundVolume":0.8}"#)
+        #expect(!old.wakeSoundOutput)
+        let custom = try decode(#"{"sound":"Glass","soundVolume":0.8,"wakeSoundOutput":true}"#)
         #expect(custom.sound == "Glass")
         #expect(custom.soundVolume == 0.8)
+        #expect(custom.wakeSoundOutput)
         #expect(try ConfigCodec.decode(ConfigCodec.encode(custom)) == custom)
         // An unknown name is kept as written; the app falls back to the default sound when playing.
         #expect(try decode(#"{"sound":"Nope"}"#).sound == "Nope")
@@ -216,6 +219,7 @@ import Testing
         full.playSound = false
         full.sound = "Glass"
         full.soundVolume = 0.8
+        full.wakeSoundOutput = true
         full.launcha.hotkey = .combo(keyCode: 49, modifiers: [.option])
         full.launcha.doubleTap = false
         full.launcha.doubleTapWindow = 0.5
@@ -228,7 +232,7 @@ import Testing
             let text = String(decoding: data, as: UTF8.self)
             let rootKeys = [
                 "appearance", "items", "launchAtLogin", "launcha", "leader", "playSound", "schedule", "showDelay",
-                "showMenuBarIcon", "showPanelHeader", "sound", "soundVolume", "unknownKey", "version",
+                "showMenuBarIcon", "showPanelHeader", "sound", "soundVolume", "unknownKey", "version", "wakeSoundOutput",
             ]
             let positions = rootKeys.compactMap { text.range(of: "\"\($0)\"")?.lowerBound }
             #expect(positions == positions.sorted())

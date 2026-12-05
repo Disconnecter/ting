@@ -288,6 +288,10 @@ private struct GeneralSettings: View {
                 SettingsToggle("Play a “ting” when opening an app, link or file", detail: "Preview the sound by choosing one or changing its volume.",
                                isOn: model.binding(\.playSound))
                 SoundSettings()
+                SettingsToggle("Wake the audio output while selecta or launcha is open",
+                               detail: "The ting then plays on time on Bluetooth headphones, which take about 0.3 s to wake. They stay active while a panel is open.",
+                               isOn: model.binding(\.wakeSoundOutput))
+                    .disabled(!model.config.playSound)
             } header: { SettingsSectionTitle("Sound") }
             .id("sound")
             if updates.isAvailable {

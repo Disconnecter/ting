@@ -140,6 +140,8 @@ final class LaunchaController: NSObject {
     var onSaveShortcut: ((LaunchaRow, Hotkey?) throws -> Void)?
     /// ⌘, in the panel.
     var onOpenSettings: (() -> Void)?
+    /// The panel opened (true) or closed (false).
+    var onVisibilityChange: ((Bool) -> Void)?
 
     var isOpen: Bool { model.isOpen }
 
@@ -196,6 +198,7 @@ final class LaunchaController: NSObject {
 
     func open() {
         guard !isOpen else { return }
+        onVisibilityChange?(true)
         guard presentsWindow else {
             model.open()
             return
@@ -233,6 +236,7 @@ final class LaunchaController: NSObject {
     private func hidePanel() {
         if panel?.isVisible == true { TingLog.windows.notice("launcha hidden") }
         panel?.orderOut(nil)
+        onVisibilityChange?(false)
     }
 
     func editShortcut(for row: LaunchaRow? = nil) {
