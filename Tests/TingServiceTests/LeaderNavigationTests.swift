@@ -233,6 +233,39 @@ final class LeaderNavigationTests: XCTestCase {
         XCTAssertEqual(controller.session.selectedScheduleRow?.relativeStart, .started(minutes: 1))
     }
 
+    func testExpiredSelectionCannotRetargetOpenOrJoin() throws {
+        let start = Date()
+        let url = try XCTUnwrap(URL(string: "https://meet.google.com/current-room"))
+        let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
+                                    meeting: ScheduleMeetingLink(url: url, platform: .googleMeet),
+                                    start: start.addingTimeInterval(-60), end: start.addingTimeInterval(600))
+        let next = ScheduleEvent(id: "next", calendarID: "work", calendarTitle: "Work", title: "Next",
+                                 start: start, end: start.addingTimeInterval(1_200))
+        let controller = controller([action("return")])
+        var now = start.addingTimeInterval(-1)
+        controller.readScheduleGlance = { ScheduleGlance(events: [current, next], now: now) }
+        controller.updateScheduleGlance()
+        var joined: [String] = []
+        controller.onJoinMeeting = { joined.append($0.eventID); return true }
+        controller.onOpenScheduleEvent = { _ in XCTFail("Open retargeted to another event") }
+        controller.onRun = { _ in XCTFail("Return fell through to a binding") }
+        press(VirtualKey.down, in: controller, flags: .command)
+        press(VirtualKey.down, in: controller)
+        XCTAssertEqual(controller.session.selectedScheduleRow?.id, next.id)
+
+        now = start
+        controller.updateScheduleGlance()
+        XCTAssertNil(controller.session.selection)
+        press(VirtualKey.returnKey, in: controller, flags: .command)
+        press(VirtualKey.returnKey, in: controller)
+        XCTAssertTrue(joined.isEmpty)
+        XCTAssertTrue(controller.isOpen)
+
+        press(VirtualKey.down, in: controller, flags: .command)
+        press(VirtualKey.returnKey, in: controller)
+        XCTAssertEqual(joined, [current.id])
+    }
+
     func testCustomScheduleShortcutsOpenAndJoinSelectedRow() throws {
         let now = Date()
         let url = try XCTUnwrap(URL(string: "https://meet.google.com/custom-room"))

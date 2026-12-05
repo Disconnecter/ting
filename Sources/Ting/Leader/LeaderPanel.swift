@@ -81,7 +81,7 @@ final class LeaderSession {
     var showPanelHeader = true
     var path: [String] = []
     var items: [Item] = []
-    var selection = 0
+    var selection: Int? = 0
     var schedulePosition: SelectaSchedulePosition = .bottom
     var scheduleOpenTarget: ScheduleOpenTarget = .mySchedule
     var openScheduleShortcut = ScheduleShortcutRules.defaultShortcut(for: .openEvent)
@@ -102,11 +102,13 @@ final class LeaderSession {
     var rowCount: Int { items.count + scheduleRows.count }
 
     var selectedItem: Item? {
+        guard let selection else { return nil }
         let index = schedulePosition == .top ? selection - scheduleRows.count : selection
         return items.indices.contains(index) ? items[index] : nil
     }
 
     var selectedScheduleRow: LeaderScheduleRow? {
+        guard let selection else { return nil }
         let index = schedulePosition == .top ? selection : selection - items.count
         return scheduleRows.indices.contains(index) ? scheduleRows[index] : nil
     }
@@ -122,7 +124,13 @@ final class LeaderSession {
     }
 
     func clampSelection() {
-        selection = min(max(selection, 0), max(0, rowCount - 1))
+        if let selection { self.selection = min(max(selection, 0), max(0, rowCount - 1)) }
+    }
+
+    func moveSelection(by delta: Int) {
+        guard rowCount > 0 else { return }
+        selection = selection.map { $0 + delta } ?? (delta > 0 ? 0 : rowCount - 1)
+        clampSelection()
     }
     var shakeToken = 0
     /// True only while the panel is actually visible on screen, so idle animations stop when hidden.
@@ -209,8 +217,11 @@ final class LeaderController: NSObject {
             session.path = machine.path
             session.items = machine.currentItems
         }
-        session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
-            ?? session.selectionIndex(forItemKey: selectedKey) ?? 0
+        if let selectedScheduleEventID, machine.isOpen {
+            session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
+        } else if session.selection != nil || !machine.isOpen {
+            session.selection = session.selectionIndex(forItemKey: selectedKey) ?? 0
+        }
         session.clampSelection()
     }
 
@@ -221,7 +232,9 @@ final class LeaderController: NSObject {
         let previousPress = doubleTap.lastPressAt
         let press = doubleTap.press(at: time, machine: machine, source: source)
         guard press != .ignored else {
-            TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public) ignored: held \(self.doubleTap.isHeld, privacy: .public), previous press \(previousPress ?? -1, format: .fixed(precision: 3), privacy: .public)")
+            let held = doubleTap.isHeld
+            let sourceName = String(describing: source)
+            TingLog.hotkeys.notice("leader \(sourceName, privacy: .public) ignored: held \(held, privacy: .public), previous \(previousPress ?? -1, format: .fixed(precision: 3), privacy: .public)")
             return
         }
         accepted()
@@ -303,7 +316,7 @@ final class LeaderController: NSObject {
             if !event.isARepeat { jumpToSection(toward: direction) }
             return true
         }
-        guard session.selectedScheduleRow != nil else { return false }
+        guard session.selection == nil || session.selectedScheduleRow != nil else { return false }
         if session.openScheduleShortcut.matches(event) {
             if !event.isARepeat, let row = session.selectedScheduleRow { openScheduleEvent(row.event.id) }
             return true
@@ -319,7 +332,7 @@ final class LeaderController: NSObject {
         guard event.keyCode == VirtualKey.down || event.keyCode == VirtualKey.up else { return false }
         doubleTap.sequenceInput()
         let delta = event.keyCode == VirtualKey.down ? 1 : -1
-        session.selection = min(max(session.selection + delta, 0), max(0, session.rowCount - 1))
+        session.moveSelection(by: delta)
         reveal?.perform()
         return true
     }
@@ -333,7 +346,7 @@ final class LeaderController: NSObject {
             if let item = session.selectedItem, item.isGroup { select(item.key) }
             return true
         case VirtualKey.returnKey, VirtualKey.keypadEnter:
-            if session.selectedScheduleRow != nil { return true }
+            if session.selection == nil || session.selectedScheduleRow != nil { return true }
             guard !session.items.contains(where: { $0.key == "return" }) else { return false }
             if let item = session.selectedItem { select(item.key) }
             return true
@@ -363,13 +376,13 @@ final class LeaderController: NSObject {
     /// A key that only extended key capture reads (Stop, Again…), pressed while the menu is open.
     func handleExtendedKey(_ event: ExtendedKeyEvent) {
         guard machine.isOpen, !keysSuspended, event.pressed else { return }
-        if session.selectedScheduleRow != nil {
-            if ScheduleShortcutRules.canonical(event.hotkey) == session.openScheduleShortcut,
-               let row = session.selectedScheduleRow {
-                openScheduleEvent(row.event.id)
+        if session.selection == nil || session.selectedScheduleRow != nil {
+            let hotkey = ScheduleShortcutRules.canonical(event.hotkey)
+            if hotkey == session.openScheduleShortcut {
+                if let row = session.selectedScheduleRow { openScheduleEvent(row.event.id) }
                 return
             }
-            if ScheduleShortcutRules.canonical(event.hotkey) == session.joinScheduleShortcut {
+            if hotkey == session.joinScheduleShortcut {
                 joinMeeting()
                 return
             }
@@ -439,8 +452,11 @@ final class LeaderController: NSObject {
         session.shakeToken += 1
     }
 
-    // MARK: Panel
+}
 
+// MARK: Panel lifecycle and calendar refresh
+
+extension LeaderController {
     func updateScheduleGlance(resize: Bool = true) {
         guard machine.isOpen, session.path.isEmpty else { return }
         let selectedKey = session.selectedItem?.key
@@ -448,8 +464,12 @@ final class LeaderController: NSObject {
         let previous = session.scheduleGlance
         let glance = readScheduleGlance?()
         if previous != glance { session.scheduleGlance = glance }
-        session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
-            ?? session.selectionIndex(forItemKey: selectedKey) ?? session.selection
+        // Never retarget Enter to a different row when a selected event disappears.
+        if let selectedScheduleEventID {
+            session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
+        } else if let selection = session.selection {
+            session.selection = session.selectionIndex(forItemKey: selectedKey) ?? selection
+        }
         session.clampSelection()
         scheduleBoundary?.cancel()
         scheduleBoundary = nil
@@ -488,7 +508,8 @@ final class LeaderController: NSObject {
         session.isVisible = showNow
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
-        TingLog.windows.notice("leader menu shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
+        let screen = TingLog.describe(panel.screen)
+        TingLog.windows.notice("leader menu shown on \(screen, privacy: .public), key \(panel.isKeyWindow, privacy: .public), active space \(panel.isOnActiveSpace, privacy: .public)")
         reveal?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
