@@ -243,11 +243,10 @@ private struct ResultList: View {
 }
 
 extension LaunchaRow {
-    /// Character offsets of the first `text` in `name`, ignoring case and diacritics as the
-    /// file search does; nil when `name` does not contain it.
+    /// Character offsets of the first `text` in `name`, matched as the file search does; nil when
+    /// `name` does not contain it.
     static func literalPositions(of text: String, in name: String) -> [Int]? {
-        guard !text.isEmpty,
-              let range = name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) else { return nil }
+        guard let range = LaunchaSpotlight.nameRange(of: text, in: name) else { return nil }
         let start = name.distance(from: name.startIndex, to: range.lowerBound)
         return Array(start..<(start + name.distance(from: range.lowerBound, to: range.upperBound)))
     }

@@ -494,12 +494,47 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertEqual(texts.all, ["img"])
     }
 
+    @MainActor
+    func testSpotlightSpaceMatchesAnySeparator() async throws {
+        XCTAssertEqual(LaunchaSpotlight.spotlightText("my  scripts_ ."), "my scripts")
+        XCTAssertTrue(LaunchaSpotlight.nameContains("my-scripts", "my scripts"))
+        XCTAssertTrue(LaunchaSpotlight.nameContains("old_My_Scripts", "my scripts"))
+        XCTAssertTrue(LaunchaSpotlight.nameContains("MyScripts", "my scripts"))
+        XCTAssertTrue(LaunchaSpotlight.nameContains("my. -scripts", "my scripts"))
+        XCTAssertTrue(LaunchaSpotlight.nameContains("my my-scripts", "my scripts"), "a later start")
+        XCTAssertTrue(LaunchaSpotlight.nameContains("a--x", "a -x"), "a word that starts with a separator")
+        XCTAssertFalse(LaunchaSpotlight.nameContains("scripts-my", "my scripts"), "word order counts")
+        XCTAssertFalse(LaunchaSpotlight.nameContains("my-old-scripts", "my scripts"), "words are adjacent")
+        XCTAssertFalse(LaunchaSpotlight.nameContains("img-other", "img_"), "typed punctuation stays literal")
+        // NSMetadataQuery throws on an AND of one predicate: start real queries.
+        for text in ["scripts", "my scripts"] {
+            let query = NSMetadataQuery()
+            query.predicate = LaunchaSpotlight.predicate(text)
+            query.searchScopes = [try temporary()]
+            XCTAssertTrue(query.start(), text)
+            query.stop()
+        }
+        let home = try temporary()
+        let names = ["my-scripts", "scripts-my", "notes.txt"]
+        for name in names { try FileManager.default.createDirectory(at: home.appendingPathComponent(name), withIntermediateDirectories: false) }
+        let texts = SpotlightTexts()
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { text in
+            texts.add(text)
+            return names.map { home.appendingPathComponent($0) }
+        }
+        service.search("my scripts")
+        try await finished(service)
+        XCTAssertEqual(service.state.files.map(\.url.lastPathComponent), ["my-scripts"])
+        XCTAssertEqual(texts.all, ["my scripts"])
+    }
+
     func testFileRowsHighlightTheTypedTextWithPunctuation() {
         XCTAssertEqual(LaunchaRow.literalPositions(of: "img_", in: "k_IMG_0548.png"), [2, 3, 4, 5])
         XCTAssertEqual(LaunchaRow.literalPositions(of: "_0548.", in: "k_IMG_0548.png"), [5, 6, 7, 8, 9, 10])
         XCTAssertEqual(LaunchaRow.literalPositions(of: "cafe", in: "Café menu.pdf"), [0, 1, 2, 3])
         XCTAssertNil(LaunchaRow.literalPositions(of: "png", in: "k_IMG_0548"), "a hidden extension falls back to fuzzy")
         XCTAssertNil(LaunchaRow.literalPositions(of: "", in: "k_IMG_0548.png"))
+        XCTAssertEqual(LaunchaRow.literalPositions(of: "my scripts", in: "a my-scripts"), Array(2...11))
     }
 
     @MainActor
