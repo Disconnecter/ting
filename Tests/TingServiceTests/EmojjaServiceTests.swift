@@ -143,7 +143,7 @@ final class EmojjaServiceTests: XCTestCase {
             consent: LaunchaConsentStore(url: dir.appendingPathComponent("consent.json")),
             usageStore: LaunchaHistoryStore(url: dir.appendingPathComponent("usage.json")),
             lowkeySites: { [] },
-            runningAppIDs: { [] },
+            runningAppIDs: { LaunchaRunningApps() },
             makeServices: { _ in
                 LaunchaModel.Services(index: LaunchaAppIndex(roots: []), spotlight: LaunchaSpotlight())
             }
