@@ -1,4 +1,4 @@
-// State and logic of the launcha panel: name search over the app index, the value of a
+// State and logic of the launcha panel: name search over the app index and shortcuts, the value of a
 // calculation or a conversion, a Spotlight file search only when no app matches, protected-folder consent and
 // launch history.
 // No AppKit windows here, so it can be tested without a panel.
@@ -21,6 +21,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case lowkeySite(URL)
         /// A System Settings pane, by its `x-apple.systempreferences:` URL.
         case settingsPane(URL)
+        /// A shortcut of the Shortcuts app, by its identifier.
+        case shortcut(id: String)
         /// A micro-app or a broken micro-app file. A start goes to the micro-app flow.
         case micro(file: URL, start: LaunchaMicroStart, isWorking: Bool)
         /// The value of the query as a calculation or a conversion. Return copies it; the row
@@ -37,7 +39,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .clipbawd, .schedule, .chatta, .emojja, .calculation, .settingsPane: nil
+        case .clipbawd, .schedule, .chatta, .emojja, .calculation, .settingsPane, .shortcut: nil
         }
     }
     var isFile: Bool { if case .file = kind { true } else { false } }
@@ -67,6 +69,11 @@ struct LaunchaRow: Identifiable, Equatable {
         return false
     }
 
+    var isShortcut: Bool {
+        if case .shortcut = kind { return true }
+        return false
+    }
+
     var isCalculation: Bool {
         if case .calculation = kind { return true }
         return false
@@ -80,7 +87,7 @@ struct LaunchaRow: Identifiable, Equatable {
         case .clipbawd: .launcher(.clipbawd)
         case .chatta: .launcher(.chatta)
         case .emojja: .launcher(.emojja)
-        case .file, .schedule, .lowkeySite, .micro, .calculation, .settingsPane: nil
+        case .file, .schedule, .lowkeySite, .micro, .calculation, .settingsPane, .shortcut: nil
         }
     }
 
@@ -97,6 +104,7 @@ private enum LaunchaEntry {
     case micro(LaunchaMicroCandidate)
     case site(LowkeySite)
     case settingsPane(SystemSettingsPane)
+    case shortcut(AppleShortcut)
     case clipbawd
     case schedule
     case chatta
@@ -108,6 +116,7 @@ private enum LaunchaEntry {
         case .micro(let micro): micro.candidate
         case .site(let site): site.candidate
         case .settingsPane(let pane): pane.candidate
+        case .shortcut(let shortcut): shortcut.candidate
         case .clipbawd: LaunchaCandidate(id: "ting:clipbawd", name: "Clipbawd", target: .url("ting:clipbawd"))
         case .schedule: LaunchaCandidate(id: "ting:schedule", name: "My Schedule", target: .url("ting:schedule"),
                                          searchNames: ["calendar", "events", "agenda", "availability", "daily plan", "today"])
@@ -135,6 +144,9 @@ private enum LaunchaEntry {
             // Every pane URL in the list is valid; the fallback only keeps this total.
             kind = .settingsPane(URL(string: pane.url) ?? URL(fileURLWithPath: "/"))
             detail = "System Settings"
+        case .shortcut(let shortcut):
+            kind = .shortcut(id: shortcut.id)
+            detail = "Shortcut"
         case .clipbawd:
             kind = .clipbawd
             detail = "Clipboard history"
@@ -255,6 +267,20 @@ final class LaunchaModel {
     var systemSettings = false {
         didSet { if systemSettings != oldValue, isOpen { recompute(keepSelection: true) } }
     }
+    /// The shortcuts of the Shortcuts app are listed (`launcha.shortcuts`). Off, the list is
+    /// never read and a list already read is dropped.
+    var shortcutsEnabled = false {
+        didSet {
+            guard shortcutsEnabled != oldValue else { return }
+            if shortcutsEnabled {
+                if isOpen { refreshShortcuts() }
+            } else {
+                shortcutSerial += 1
+                shortcuts = []
+                if isOpen { recompute(keepSelection: true) }
+            }
+        }
+    }
 
     @ObservationIgnored private let makeServices: ServiceFactory
     @ObservationIgnored private var services: Services
@@ -281,6 +307,9 @@ final class LaunchaModel {
     @ObservationIgnored private var microFolder: URL?
     @ObservationIgnored private var lowkeySites: [LowkeySite] = []
     @ObservationIgnored private let loadLowkeySites: () -> [LowkeySite]
+    @ObservationIgnored private var shortcuts: [AppleShortcut] = []
+    @ObservationIgnored private let loadShortcuts: @Sendable () async -> [AppleShortcut]
+    @ObservationIgnored private var shortcutSerial = 0
     @ObservationIgnored private var history = LaunchHistory()
     @ObservationIgnored private var spotlightQuery: String?
     /// The user put the selection on a file (⌘↓, arrows): it stays on files while the query changes.
@@ -299,6 +328,7 @@ final class LaunchaModel {
          home: URL = FileManager.default.homeDirectoryForCurrentUser,
          refreshInterval: Duration = .seconds(15),
          lowkeySites: @escaping () -> [LowkeySite] = { [] },
+         shortcuts: @escaping @Sendable () async -> [AppleShortcut] = { [] },
          runningAppIDs: @escaping () -> LaunchaRunningApps = { LaunchaRunningApps() },
          makeServices: ServiceFactory? = nil,
          requestFolderAccess: @escaping FolderAccess = LaunchaModel.readFolders) {
@@ -312,6 +342,7 @@ final class LaunchaModel {
         self.home = home
         self.refreshInterval = refreshInterval
         self.loadLowkeySites = lowkeySites
+        self.loadShortcuts = shortcuts
         let factory = makeServices ?? { policy in
             Services(index: LaunchaAppIndex(home: home, protectedFolders: policy),
                      spotlight: LaunchaSpotlight(home: home, protectedFolders: policy))
@@ -344,6 +375,7 @@ final class LaunchaModel {
         query = ""
         selection = 0
         lowkeySites = loadLowkeySites()
+        refreshShortcuts()
         refreshRunning()
         recompute(keepSelection: false)
         loadHistory()
@@ -452,6 +484,9 @@ final class LaunchaModel {
         case .settingsPane(let url):
             guard !reveal else { return nil }
             outcome = await opener.openSettingsPane(url, name: row.name)
+        case .shortcut(let id):
+            guard !reveal else { return nil }
+            outcome = await opener.runShortcut(id: id, name: row.name)
         case .app(let url):
             if reveal { return opener.reveal(url) }
             outcome = await opener.openApp(at: url, name: row.name)
@@ -619,6 +654,7 @@ final class LaunchaModel {
         entries.append(contentsOf: microApps.map(LaunchaEntry.micro))
         entries.append(contentsOf: lowkeySites.map(LaunchaEntry.site))
         if systemSettings { entries.append(contentsOf: SystemSettingsPane.all.map(LaunchaEntry.settingsPane)) }
+        entries.append(contentsOf: shortcuts.map(LaunchaEntry.shortcut))
         entries.append(contentsOf: apps.map(LaunchaEntry.app))
         let ranking = LaunchaRanking(history: history, usage: appSwitching ? usage : LaunchHistory(),
                                      running: ranksRunning ? rankedRunning : [], runningOrder: ranksRunning ? runningApps : .any)
@@ -732,6 +768,21 @@ final class LaunchaModel {
         if indexIssues != snapshot.issues { indexIssues = snapshot.issues }
         if !hasIndex { hasIndex = true }
         if changed { recompute(keepSelection: true) }
+    }
+
+    /// Lists the shortcuts in the background, once per open; the last list stays until the new one comes,
+    /// and an older answer never replaces a newer one.
+    private func refreshShortcuts() {
+        guard shortcutsEnabled else { return }
+        shortcutSerial += 1
+        let serial = shortcutSerial
+        let load = loadShortcuts
+        Task { [weak self] in
+            let next = await load()
+            guard let self, self.shortcutsEnabled, serial == self.shortcutSerial, next != self.shortcuts else { return }
+            self.shortcuts = next
+            if self.isOpen { self.recompute(keepSelection: true) }
+        }
     }
 
     private func loadHistory() {

@@ -152,11 +152,14 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     public var respectGitignore: Bool = false
     /// Lists the basic System Settings panes, such as Wi-Fi or Sound. Off by default.
     public var systemSettings: Bool = false
+    /// Lists the shortcuts of the Shortcuts app and runs them. Off by default: listing starts
+    /// `shortcuts list` on every launcha open.
+    public var shortcuts: Bool = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, systemSettings
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, systemSettings, shortcuts
     }
 
     public init(from decoder: Decoder) throws {
@@ -175,6 +178,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         ignore = try container.decodeIfPresent([String].self, forKey: .ignore) ?? defaults.ignore
         respectGitignore = try container.decodeIfPresent(Bool.self, forKey: .respectGitignore) ?? defaults.respectGitignore
         systemSettings = try container.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? defaults.systemSettings
+        shortcuts = try container.decodeIfPresent(Bool.self, forKey: .shortcuts) ?? defaults.shortcuts
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -193,6 +197,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(ignore, forKey: .ignore)
         try container.encode(respectGitignore, forKey: .respectGitignore)
         try container.encode(systemSettings, forKey: .systemSettings)
+        try container.encode(shortcuts, forKey: .shortcuts)
     }
 }
 

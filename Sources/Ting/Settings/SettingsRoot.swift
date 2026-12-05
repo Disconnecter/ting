@@ -427,6 +427,8 @@ private struct LaunchaSettingsSection: View {
                            isOn: model.binding(\.launcha.converter))
             SettingsToggle("System Settings panes", detail: "Find Wi-Fi, Sound, Keyboard and other panes and open them in System Settings.",
                            isOn: model.binding(\.launcha.systemSettings))
+            SettingsToggle("Shortcuts", detail: "Find shortcuts of the Shortcuts app by name and run them. Ting lists them with the shortcuts tool each time launcha opens.",
+                           isOn: model.binding(\.launcha.shortcuts))
             SettingsToggle("App shortcut hides the app when it is in front",
                            detail: "Press an app's shortcut again to hide it. Off: the shortcut only opens the app or brings it forward.",
                            isOn: model.binding(\.appHotkeysToggle))

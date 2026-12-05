@@ -14,6 +14,8 @@ protocol LaunchaOpening: AnyObject {
     func openLowkeySite(_ url: URL, name: String) async -> LaunchOutcome
     /// Opens a System Settings pane by its `x-apple.systempreferences:` URL.
     func openSettingsPane(_ url: URL, name: String) async -> LaunchOutcome
+    /// Starts a shortcut of the Shortcuts app by its identifier, without waiting for it to finish.
+    func runShortcut(id: String, name: String) async -> LaunchOutcome
     /// Shows the item in Finder. Never counts as a launch.
     func reveal(_ url: URL) -> LaunchOutcome
 }
@@ -21,6 +23,7 @@ protocol LaunchaOpening: AnyObject {
 extension LaunchaOpening {
     func openLowkeySite(_ url: URL, name: String) async -> LaunchOutcome { .failed }
     func openSettingsPane(_ url: URL, name: String) async -> LaunchOutcome { .failed }
+    func runShortcut(id: String, name: String) async -> LaunchOutcome { .failed }
 }
 
 @MainActor
@@ -202,6 +205,28 @@ final class ActionRunner: LaunchaOpening {
             onError?("\(name): \(error.localizedDescription)")
             return .failed
         }
+    }
+
+    func runShortcut(id: String, name: String) async -> LaunchOutcome {
+        onPlaySound?()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: AppleShortcuts.tool)
+        process.arguments = ["run", id]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        // A shortcut may run for long or wait for its own dialogs, so only a failure is reported.
+        process.terminationHandler = { [weak self] child in
+            guard child.terminationReason != .exit || child.terminationStatus != 0 else { return }
+            Task { @MainActor in self?.onError?("Shortcut “\(name)” did not finish.") }
+        }
+        do {
+            try process.run()
+        } catch {
+            onError?("Cannot run the shortcut “\(name)”.")
+            return .failed
+        }
+        return .opened
     }
 
     func reveal(_ url: URL) -> LaunchOutcome {

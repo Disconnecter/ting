@@ -166,6 +166,7 @@ final class LaunchaController: NSObject {
         model.calculator = config.launcha.calculator
         model.converter = config.launcha.converter
         model.systemSettings = config.launcha.systemSettings
+        model.shortcutsEnabled = config.launcha.shortcuts
         model.runningApps = config.launcha.runningApps
         model.appSwitching = config.launcha.appSwitching
         model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
