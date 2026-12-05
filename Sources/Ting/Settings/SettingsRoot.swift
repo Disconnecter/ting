@@ -269,6 +269,7 @@ private struct GeneralSettings: View {
             .id("activation")
             ExtendedKeysSection().id("extended-keys")
             LaunchaSettingsSection().id("launcha")
+            LaunchaIgnoreSection().id("launcha-ignore")
             }
             if !activation {
             Section {
@@ -418,6 +419,8 @@ private struct LaunchaSettingsSection: View {
                            isOn: model.binding(\.launcha.calculator))
             SettingsToggle("Convert in launcha", detail: "Units, number bases and dates. Try 5 yd to m or now + 2 days.",
                            isOn: model.binding(\.launcha.converter))
+            SettingsToggle("System Settings panes", detail: "Find Wi-Fi, Sound, Keyboard and other panes and open them in System Settings.",
+                           isOn: model.binding(\.launcha.systemSettings))
             SettingsToggle("Rank by apps you use",
                            detail: "Also count the apps you switch to outside launcha, at most once per app every 30 minutes. Off by default; the record stays on this Mac, and turning this off deletes it.",
                            isOn: model.binding(\.launcha.appSwitching))
@@ -456,6 +459,82 @@ private struct LaunchaSettingsSection: View {
         } message: {
             Text("launcha will also find files in iCloud Drive. macOS may ask you to allow Ting to access it. Files in other apps' iCloud folders are not searched.")
         }
+    }
+}
+
+// MARK: - Ignored files
+
+private struct LaunchaIgnoreSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var text = ""
+    @State private var loaded = false
+    @State private var pendingSave: Task<Void, Never>?
+    /// What this box saved last, so its own save never resets what is being typed.
+    @State private var lastSaved: [String]?
+
+    /// Non-empty lines as typed, comments included: config.json shows what the box shows.
+    private static func patterns(_ text: String) -> [String] {
+        text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    var body: some View {
+        let launcha = model.config.launcha
+        let problems = LaunchaIgnorePatterns(launcha.ignore, home: NSHomeDirectory()).problems
+        Section {
+            SettingsToggle("Respect .gitignore",
+                           detail: "Leave out what Git ignores in repositories, such as build output and dependencies: their .gitignore files, .git/info/exclude and your global gitignore (core.excludesFile).",
+                           isOn: model.binding(\.launcha.respectGitignore))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Ignore these files and folders").font(.system(size: 13))
+                TextEditor(text: $text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .frame(minHeight: 96)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)))
+                    .accessibilityLabel("Ignored files, one pattern per line")
+                ForEach(problems, id: \.pattern) { problem in
+                    Text(problem.description).font(.caption).foregroundStyle(Color.tingAmber)
+                }
+                Text("One pattern per line, as in a .gitignore file in your home folder; # starts a comment. A name without a slash, such as node_modules or *.tmp, matches anywhere. Projects/old is ~/Projects/old, **/old is any old folder, build/ matches folders only and ! brings a file back. Upper and lower case do not differ.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
+        } header: { SettingsSectionTitle("Ignored files") }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            text = launcha.ignore.joined(separator: "\n")
+        }
+        .onChange(of: text) { scheduleSave() }
+        .onChange(of: launcha.ignore) { _, saved in
+            // config.json changed elsewhere: show it, unless it is what the box already says.
+            guard saved != lastSaved, Self.patterns(text) != saved else { return }
+            text = saved.joined(separator: "\n")
+        }
+        .onDisappear { save() }
+    }
+
+    /// Saves after a pause in typing, not on every key.
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            save()
+        }
+    }
+
+    private func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        let patterns = Self.patterns(text)
+        guard loaded, patterns != model.config.launcha.ignore else { return }
+        lastSaved = patterns
+        model.update { $0.launcha.ignore = patterns }
     }
 }
 
@@ -606,6 +685,13 @@ private struct MicroAppsSection: View {
                     Text("\(settings.resultTextSize) pt").monospacedDigit()
                 }
             }
+            LabeledContent("Running panel delay") {
+                Stepper(value: model.binding(\.microApps.runningPanelDelay), in: MicroAppsSettings.runningPanelDelayRange, step: 50) {
+                    Text("\(settings.runningPanelDelay) ms").monospacedDigit()
+                }
+            }
+            Text("The Running panel shows only when a run takes longer. A quicker run goes straight to its question or result.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Maximum run timeout") {
                 TextField("", value: Binding(get: { settings.maxTimeout }, set: { value in
                     let range = MicroAppsSettings.maxTimeoutRange
@@ -629,12 +715,17 @@ private struct MicroAppList: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
             GridRow {
-                ForEach(["Name", "Id", "File", "State", "Hotkey"], id: \.self) { title in
+                ForEach(["Icon", "Name", "Id", "File", "State", "Hotkey"], id: \.self) { title in
                     MonoLabel(title, size: 9, weight: .regular, tracking: 1).foregroundStyle(.secondary)
                 }
             }
             ForEach(entries, id: \.file) { entry in
                 GridRow {
+                    if let id = entry.app?.id {
+                        MicroIconCell(micro: id, fileIcon: entry.app?.icon)
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
                     Text(entry.app?.shownName ?? "—").lineLimit(1)
                     Text(entry.app?.id ?? entry.fileID).font(.system(size: 11, design: .monospaced)).lineLimit(1)
                     Text(entry.file).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)

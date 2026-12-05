@@ -170,8 +170,11 @@ final class LaunchaController: NSObject {
         chrome.tokenDescription = Self.tokenDescription(config)
         model.calculator = config.launcha.calculator
         model.converter = config.launcha.converter
+        model.systemSettings = config.launcha.systemSettings
         model.runningApps = config.launcha.runningApps
         model.appSwitching = config.launcha.appSwitching
+        model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
+                                             respectGitignore: config.launcha.respectGitignore)
     }
 
     /// The real keys that open launcha, e.g. "Open launcha: ⌥Space pressed twice, or ⌘K".
@@ -212,6 +215,7 @@ final class LaunchaController: NSObject {
         panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+        TingLog.windows.notice("launcha shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
     }
 
     func close() {
@@ -220,7 +224,14 @@ final class LaunchaController: NSObject {
         model.close()
     }
 
+    /// After sleep, an unlock or a change of screens. The panel is kept: making it again would
+    /// add its observers twice; `open()` places it on the screen under the pointer anyway.
+    func recover() {
+        if isOpen { close() }
+    }
+
     private func hidePanel() {
+        if panel?.isVisible == true { TingLog.windows.notice("launcha hidden") }
         panel?.orderOut(nil)
     }
 

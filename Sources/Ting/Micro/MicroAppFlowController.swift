@@ -150,6 +150,13 @@ final class MicroAppFlowController: NSObject {
     private var generation = 0
     /// The hash waiting for ⌘↩ in the approval panel.
     private var pendingHash = ""
+    /// How long a run works with no panel before its Running panel shows (`microApps.runningPanelDelay`).
+    /// A run that asks or finishes sooner goes straight to its question or result, without a flash of the card.
+    var runningPanelDelay: Duration = .milliseconds(MicroAppsSettings.defaultRunningPanelDelay)
+    /// Shows the working card once the grace time is over; cancelled by every other panel change.
+    private var workingReveal: Task<Void, Never>?
+    /// Whether the working card is on screen (or would be, without a window).
+    private(set) var workingCardShown = false
 
     init(approvals: MicroAppApprovalStore? = nil, values: MicroAppValueStore? = nil, runner: MicroAppRunner = MicroAppRunner(),
          pasteboard: NSPasteboard = .general, presentsWindow: Bool = true, contextReader: MicroAppContextReading? = nil,
@@ -181,6 +188,7 @@ final class MicroAppFlowController: NSObject {
         session.showHeader = config.showPanelHeader
         session.resultCardWidth = CGFloat(config.microApps.resultWidth)
         session.resultTextSize = CGFloat(config.microApps.resultTextSize)
+        runningPanelDelay = .milliseconds(config.microApps.runningPanelDelay)
         if let panel, isOpen {
             applyPanelWidth(for: session.state, panel: panel)
         } else {
@@ -223,6 +231,7 @@ final class MicroAppFlowController: NSObject {
     /// Closes any panel and stops a running command, silently. The clipboard stays as it was.
     func close() {
         generation += 1
+        cancelWorkingReveal()
         task?.cancel()
         answerContinuation?.resume(throwing: CancellationError())
         answerContinuation = nil
@@ -306,7 +315,7 @@ final class MicroAppFlowController: NSObject {
         generation += 1
         let current = generation
         pendingHash = ""
-        show(.working(app))
+        showWorking(app)
         let stdin = app.input == .clipboard ? (pasteboard.string(forType: .string) ?? "") : nil
         var runner = self.runner
         if app.readsClipboardHistory {
@@ -373,13 +382,15 @@ final class MicroAppFlowController: NSObject {
         answerContinuation = nil
         questionID = nil
         session.interaction = nil
-        show(.working(app))
+        showWorking(app)
         continuation.resume(returning: answer)
     }
 
     /// A `keys` or `paste` step: the panel goes away until the result, so the keys reach the app.
     private func deliver(_ action: MicroAppKeyboardAction, to target: MicroAppTarget?, generation current: Int) async throws {
         guard generation == current else { throw CancellationError() }
+        // The keys go to the app: the working card must not come back and take the focus.
+        cancelWorkingReveal()
         panel?.orderOut(nil)
         do {
             try await keyboard.send(action, to: target)
@@ -533,7 +544,10 @@ final class MicroAppFlowController: NSObject {
     }
 
     private func desiredCardWidth(for state: MicroAppFlowSession.State) -> Double {
-        usesResultWidth(for: state) ? Double(session.resultCardWidth) : MicroAppPanelLayout.defaultCardWidth
+        if case .interaction = state, session.interaction?.showsDetails == true {
+            return max(MicroAppPanelLayout.choiceDetailsCardWidth, Double(session.resultCardWidth))
+        }
+        return usesResultWidth(for: state) ? Double(session.resultCardWidth) : MicroAppPanelLayout.defaultCardWidth
     }
 
     private func applyPanelWidth(for state: MicroAppFlowSession.State, panel: MicroAppFlowPanel) {
@@ -549,7 +563,33 @@ final class MicroAppFlowController: NSObject {
         panel.setFrame(frame, display: panel.isVisible)
     }
 
+    /// The working state at once, its Running panel only after `runningPanelDelay`: until then the panel is hidden.
+    /// A zero delay shows the panel at once.
+    private func showWorking(_ app: MicroApp) {
+        guard runningPanelDelay > .zero else { return show(.working(app)) }
+        cancelWorkingReveal()
+        // The state first: hiding the panel resigns its key status.
+        session.state = .working(app)
+        panel?.orderOut(nil)
+        let current = generation
+        let delay = runningPanelDelay
+        workingReveal = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled, self.generation == current, case .working = self.session.state else { return }
+            self.workingReveal = nil
+            self.show(.working(app))
+        }
+    }
+
+    private func cancelWorkingReveal() {
+        workingReveal?.cancel()
+        workingReveal = nil
+        workingCardShown = false
+    }
+
     private func show(_ state: MicroAppFlowSession.State) {
+        cancelWorkingReveal()
+        if case .working = state { workingCardShown = true }
         let panel = self.panel ?? makePanel()
         panel.multilineInput = false
         panel.choosing = false

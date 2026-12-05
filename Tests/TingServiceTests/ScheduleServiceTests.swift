@@ -151,6 +151,28 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertFalse(controller.isOpen)
     }
 
+    func testNavigationStopsAtEachDayCopyOfMultiDayEvent() async {
+        let now = Date()
+        let calendar = Calendar.autoupdatingCurrent
+        let today = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+        let events = [
+            ScheduleEvent(id: "trip", calendarID: "work", calendarTitle: "Work", title: "Trip",
+                          start: today, end: calendar.date(byAdding: .day, value: 2, to: today)!, isAllDay: true),
+            ScheduleEvent(id: "flight", calendarID: "work", calendarTitle: "Work", title: "Flight",
+                          start: tomorrow.addingTimeInterval(3_600), end: tomorrow.addingTimeInterval(7_200)),
+        ]
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [self.calendar], events: events))
+        let model = ScheduleModel(service: service)
+        await model.refresh(at: now)
+        XCTAssertEqual(model.navigableRows.map(\.event.id), ["trip", "trip", "flight"])
+        XCTAssertEqual(model.selectedEventID, "trip")
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selectedEventID, "trip")
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selectedEventID, "flight")
+    }
+
     func testJoinOpensKnownMeetingAndClosesPanel() async throws {
         let url = try XCTUnwrap(URL(string: "https://meet.google.com/abc-defg-hij"))
         let meeting = ScheduleMeetingLink(url: url, platform: .googleMeet)

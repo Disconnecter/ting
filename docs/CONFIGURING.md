@@ -77,15 +77,20 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   `sound` (a system sound name from `/System/Library/Sounds` without extension,
   default `Purr`; an unknown name plays `Purr`), `soundVolume` (0–1, default 0.5),
   `launcha` (`{"hotkey": null, "doubleTap": true, "doubleTapWindow": 0.3, "calculator": true,
-  "converter": true, "appSwitching": false, "runningApps": "any"}`; `calculator` shows the value of a query such as `2*(3+4)` first in
+  "converter": true, "appSwitching": false, "runningApps": "any", "ignore": [],
+  "respectGitignore": false, "systemSettings": false}`; `calculator` shows the value of a query such as `2*(3+4)` first in
   launcha, `converter` that of `5 yd to m`, `255 to hex` or `now + 2 days`; `appSwitching` also ranks
   apps by how often you bring them to the front outside launcha, counted at most once per app every
   30 minutes; `runningApps` (`higher`, `lower` or `any`, used only with `appSwitching`) lists running
-  apps first or last among equally good matches),
+  apps first or last among equally good matches; `ignore` and `respectGitignore` (repository
+  `.gitignore` files and your global gitignore) leave files out of file search, see
+  [Ignored files](#ignored-files); `systemSettings` lists the basic System Settings panes,
+  such as Wi-Fi, Sound or Keyboard, and opens them in System Settings),
   `clipbawd` (`{"hotkey": null, "enabled": true, "fetchLinks": false, "maxItems": 100,
   "persistent": false, "maxMegabytes": 50, "maxDays": 30,
-  "excludedApps": [], "ignoredPrefixes": []}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,
-  the hotkey is free and the window does not open;
+  "excludedApps": [], "ignoredPrefixes": [], "pastePlainText": false}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,
+  the hotkey is free and the window does not open; `pastePlainText: true` makes ↩ and ⌘↩ paste and copy
+  only the text (no fonts, colors or links) and ⇧↩ paste the item whole;
   `fetchLinks` loads the title, icon or image of a copied link, `maxItems` is
   20–1000, `persistent` saves history between launches (off by default; turning it off deletes the archive),
   `maxMegabytes` is 1–4096 MiB (including all representations and disk archive metadata),
@@ -93,10 +98,12 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   age cleanup is hourly and on restore/config changes. Limits apply in memory too; reuse does not reset age.
   `excludedApps` lists bundle identifiers whose copies are never kept,
   `ignoredPrefixes` lists case-sensitive starts of text that is never kept),
-  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13}`; `maxTimeout` is
+  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13, "runningPanelDelay": 0}`; `maxTimeout` is
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
-  for the result panel card; `resultTextSize` is 11–24 points for result panel body text),
+  for the result panel card; `resultTextSize` is 11–24 points for result panel body text;
+  `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
+  run goes straight to its question or result; `0` shows the panel at once),
   `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "selectaCurrentPercent": 50, "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
   `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
   **Settings › My Schedule**. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
@@ -120,6 +127,44 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   [Window management](#window-management)). The Clipbawd and Chatta hotkeys cannot match either
   leader or another launcher hotkey. Clipbawd (while enabled), My Schedule and Chatta are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored.
 - Approved micro-app templates can read `${clipboard[-1]}` (newest history entry), `${clipboard[-2]}`, etc. The snapshot is fixed at run start. Pass history to shell through `env:`; never interpolate it into code. Disabled/unavailable history, images, videos and missing entries fail explicitly. Files yield newline-separated paths. The headless runner has no session history.
+
+### Ignored files
+
+launcha's file search already skips hidden folders, app bundles and `~/Library`. Settings › Keys &
+Launch › Ignored files leaves out more, saved as `launcha.ignore` (one line each, kept as written)
+and `launcha.respectGitignore`:
+
+```json
+"launcha": {
+  "ignore": ["# dependencies", "node_modules", "__pycache__", "*.tmp", "**/[Cc]ache/**", "Projects/old/"],
+  "respectGitignore": true
+}
+```
+
+`ignore` uses the [gitignore syntax](https://git-scm.com/docs/gitignore#_pattern_format), read as a
+`.gitignore` file in your home folder:
+
+- A name without a slash (`node_modules`, `*.tmp`) matches a file or folder at any depth.
+- A pattern with a slash matches from home: `Projects/old` (or `/Projects/old`) is `~/Projects/old`;
+  `**/old` is any `old`; `tmp/**` is what is inside `tmp`.
+- A trailing `/` matches folders only; `!` brings back a file that an earlier line left out, but not
+  one inside an ignored folder; the last matching line wins.
+- `*` is any text in a name, `?` one character, `[Cc]` one of the characters and `\` makes the next
+  one literal. Upper and lower case do not differ, as with Git on a Mac.
+- Empty lines and lines starting with `#` are skipped; a pattern with an unclosed `[` is shown in
+  amber in Settings and skipped. A list from Raycast's file search settings can be pasted as is.
+
+`respectGitignore` (off by default) also leaves out what Git ignores in a repository: its
+`.gitignore` files, `.git/info/exclude` and your global gitignore: `core.excludesFile` from
+`~/.gitconfig` or `~/.config/git/config`, or `~/.config/git/ignore` when it is not set (`include`
+lines are not followed). The global gitignore applies inside repositories only, as in Git. Ting reads these files itself, without
+running `git`, once each time launcha opens; on test paths it answered exactly as `git check-ignore`.
+
+Both apply only to file search, not to apps. Measured on 9,000 Spotlight results, 19 patterns took
+about 50 ms and `.gitignore` about 140 ms on the first search (75 ms after it); launcha stops at
+50 shown files, so a search usually spends a few ms. launcha reads the newest 2,000 Spotlight results
+a search; "Search incomplete" means there were more and the ones read did not fill the list, for
+example because most were ignored. A longer query finds the rest.
 
 ### Settings and clipboard storage
 
@@ -265,6 +310,25 @@ launcha's editor refuses such a key. Invalid, reserved or duplicate entries prod
 recording a shortcut suspends micro-app hotkeys too. Holding one starts the
 micro-app only once until release.
 
+### Micro-app icons
+
+A micro-app shows a terminal symbol in the leader menu and launcha unless it has
+an icon: one character (an emoji or a letter) or an SF Symbol name in lower case,
+such as `globe`. The author sets it with the `icon` key of the micro-app file
+(see FORMAT.md). To change the icon without touching the file, which would ask
+for approval again, click the Icon cell in Settings › Micro-apps and pick a symbol
+(or type an emoji, a letter or another symbol name), or add it to `microIcons` at the top level
+of `config.json`, by micro-app id:
+
+```json
+"microIcons": { "sort-selection": "🔤", "dns-lookup": "globe" }
+```
+
+`microIcons` wins over the `icon` key; “Use the icon of the file” in the Icon
+cell removes the entry.
+`ting-micro check-config` reports a value that is not an icon and an id that the
+micro-apps folder does not have.
+
 ### Window management
 
 A binding can use one of these `window` values:
@@ -312,8 +376,10 @@ a window hotkey with the same key, which is then disabled; both editors refuse s
 
    It prints `<file>: ok`, or one line per problem: JSON and format errors,
    duplicate keys, empty targets, bad URLs and `micro` ids that do not load.
-   Fix every problem. With a broken file Ting keeps its last good settings and
-   shows the error in its menu.
+   Fix every problem. With a broken file Ting keeps its last good settings,
+   shows the error in its menu and in Settings, and saves nothing over the file
+   until it loads again, so a change in Settings never replaces your bindings
+   with the defaults.
 5. Tell the person what changed and the backup path.
 
 ## Adding a micro-app with a key

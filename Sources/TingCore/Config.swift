@@ -122,7 +122,8 @@ public enum RunningAppsOrder: String, Codable, Sendable, CaseIterable {
 
 /// Launcha settings: the name search panel.
 /// JSON: {"hotkey": Hotkey string or null, "doubleTap": Bool, "doubleTapWindow": seconds, "calculator": Bool,
-///       "converter": Bool, "appSwitching": Bool, "runningApps": "higher" | "lower" | "any"}.
+///       "converter": Bool, "appSwitching": Bool, "runningApps": "higher" | "lower" | "any",
+///       "ignore": [gitignore line], "respectGitignore": Bool}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// Allowed range of `doubleTapWindow`. Decoding clamps to it.
@@ -143,11 +144,19 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     public var appSwitching: Bool = false
     /// Where running apps go in the results. Used only with `appSwitching`. An unknown value reads as `.any`.
     public var runningApps: RunningAppsOrder = .any
+    /// Files and folders that file search leaves out: the lines of a .gitignore in the home folder
+    /// (see `LaunchaIgnorePatterns`), kept as written, comments included. Empty by default.
+    public var ignore: [String] = []
+    /// File search also leaves out what Git ignores in repositories: their .gitignore files,
+    /// .git/info/exclude and the global gitignore (`core.excludesFile`). Off by default.
+    public var respectGitignore: Bool = false
+    /// Lists the basic System Settings panes, such as Wi-Fi or Sound. Off by default.
+    public var systemSettings: Bool = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, systemSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -163,6 +172,9 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         appSwitching = try container.decodeIfPresent(Bool.self, forKey: .appSwitching) ?? defaults.appSwitching
         runningApps = (try? container.decodeIfPresent(String.self, forKey: .runningApps))
             .flatMap { $0.flatMap(RunningAppsOrder.init(rawValue:)) } ?? defaults.runningApps
+        ignore = try container.decodeIfPresent([String].self, forKey: .ignore) ?? defaults.ignore
+        respectGitignore = try container.decodeIfPresent(Bool.self, forKey: .respectGitignore) ?? defaults.respectGitignore
+        systemSettings = try container.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? defaults.systemSettings
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -178,11 +190,14 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(converter, forKey: .converter)
         try container.encode(appSwitching, forKey: .appSwitching)
         try container.encode(runningApps, forKey: .runningApps)
+        try container.encode(ignore, forKey: .ignore)
+        try container.encode(respectGitignore, forKey: .respectGitignore)
+        try container.encode(systemSettings, forKey: .systemSettings)
     }
 }
 
 /// Micro-apps settings: maximum allowed run timeout and result panel layout.
-/// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points}.
+/// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points, "runningPanelDelay": milliseconds}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Default maximum `timeout` a micro-app file may ask for, in seconds.
@@ -200,6 +215,11 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Allowed range of `resultTextSize`. Decoding clamps to it.
     public static let resultTextSizeRange: ClosedRange<Int> = 11...24
 
+    /// Default time a run works with no panel before its working card shows, in milliseconds.
+    public static let defaultRunningPanelDelay = 0
+    /// Allowed range of `runningPanelDelay`. Decoding clamps to it.
+    public static let runningPanelDelayRange: ClosedRange<Int> = 0...2000
+
     /// Longest `timeout` a micro-app file may ask for, in seconds. A micro-app still defaults to
     /// 60s and may set any whole number of seconds from 1 up to this limit.
     public var maxTimeout: Int = defaultMaxTimeout
@@ -207,11 +227,14 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     public var resultWidth: Int = defaultResultWidth
     /// Body text size in the micro-app result panel, in points.
     public var resultTextSize: Int = defaultResultTextSize
+    /// How long a run works with no panel before its working card shows, in milliseconds. A run
+    /// that asks or finishes sooner goes straight to its question or result.
+    public var runningPanelDelay: Int = defaultRunningPanelDelay
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case maxTimeout, resultWidth, resultTextSize
+        case maxTimeout, resultWidth, resultTextSize, runningPanelDelay
     }
 
     public init(from decoder: Decoder) throws {
@@ -223,6 +246,8 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         resultWidth = min(max(width, Self.resultWidthRange.lowerBound), Self.resultWidthRange.upperBound)
         let textSize = try container.decodeIfPresent(Int.self, forKey: .resultTextSize) ?? defaults.resultTextSize
         resultTextSize = min(max(textSize, Self.resultTextSizeRange.lowerBound), Self.resultTextSizeRange.upperBound)
+        let delay = try container.decodeIfPresent(Int.self, forKey: .runningPanelDelay) ?? defaults.runningPanelDelay
+        runningPanelDelay = min(max(delay, Self.runningPanelDelayRange.lowerBound), Self.runningPanelDelayRange.upperBound)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -230,6 +255,7 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         try container.encode(maxTimeout, forKey: .maxTimeout)
         try container.encode(resultWidth, forKey: .resultWidth)
         try container.encode(resultTextSize, forKey: .resultTextSize)
+        try container.encode(runningPanelDelay, forKey: .runningPanelDelay)
     }
 }
 
@@ -494,7 +520,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 /// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "playSound", "extendedKeys",
 /// "sound", "soundVolume", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
 /// "microApps" (`MicroAppsSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
-/// "windowManagement" (`WindowManagementSettings`), "appHotkeys", "microHotkeys", "items".
+/// "windowManagement" (`WindowManagementSettings`), "appHotkeys", "microHotkeys", "microIcons", "items".
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct Config: Equatable, Sendable, Codable {
     public static let currentVersion = 1
@@ -547,6 +573,8 @@ public struct Config: Equatable, Sendable, Codable {
     public var appHotkeys: [AppShortcut] = []
     /// Direct global shortcuts that start micro-apps; written by hand, older files default to none.
     public var microHotkeys: [MicroShortcut] = []
+    /// Micro-app id → icon (`MicroIcon` text), set in Settings; wins over the `icon` key of the file.
+    public var microIcons: [String: String] = [:]
     public var items: [Item] = []
 
     public init() {}
@@ -572,7 +600,7 @@ public struct Config: Equatable, Sendable, Codable {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
         case launchAtLogin, showMenuBarIcon, showPanelHeader, playSound, sound, soundVolume, extendedKeys
         case launcha, clipbawd, microApps, schedule, chatta, windowManagement
-        case appHotkeys, microHotkeys, items
+        case appHotkeys, microHotkeys, microIcons, items
     }
 
     public init(from decoder: Decoder) throws {
@@ -603,6 +631,7 @@ public struct Config: Equatable, Sendable, Codable {
             ?? defaults.windowManagement
         appHotkeys = try container.decodeIfPresent([AppShortcut].self, forKey: .appHotkeys) ?? defaults.appHotkeys
         microHotkeys = try container.decodeIfPresent([MicroShortcut].self, forKey: .microHotkeys) ?? defaults.microHotkeys
+        microIcons = try container.decodeIfPresent([String: String].self, forKey: .microIcons) ?? defaults.microIcons
         items = try container.decodeIfPresent([Item].self, forKey: .items) ?? defaults.items
     }
 
@@ -634,6 +663,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(windowManagement, forKey: .windowManagement)
         try container.encode(appHotkeys, forKey: .appHotkeys)
         try container.encode(microHotkeys, forKey: .microHotkeys)
+        if !microIcons.isEmpty { try container.encode(microIcons, forKey: .microIcons) }
         try container.encode(items, forKey: .items)
     }
 }

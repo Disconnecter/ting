@@ -92,6 +92,10 @@ final class AppModel {
     @ObservationIgnored private var launchaKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var clipbawdKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var chattaKey = LeaderDoubleTap(isEnabled: false)
+    /// Wake, unlock and screen changes: a repair of hotkeys and launcher panels.
+    @ObservationIgnored private let wakeRepair = WakeRepairMonitor()
+    /// Sleep, wake, locks and screen changes, for the log.
+    @ObservationIgnored private let systemEvents = SystemEventMonitor()
     @ObservationIgnored private lazy var recordingGate = HotkeyRecordingGate { [weak self] in self?.setRecordingHotkey($0) }
     /// Loaded "ting" sounds by name; nil marks a name that cannot be loaded.
     @ObservationIgnored private var sounds: [String: NSSound?] = [:]
@@ -320,6 +324,36 @@ final class AppModel {
             if let message = current.toastMessage(since: previous) { self?.toast.show(message) }
         }
         launchaModel.prewarm()
+        // Tests (no windows) never watch the Mac's sleep, locks or screens.
+        if presentsWindows {
+            wakeRepair.onRepair = { [weak self] _ in self?.repairAfterWake() }
+            wakeRepair.start()
+            systemEvents.start()
+        }
+    }
+
+    /// After a wake, an unlock or a change of screens. A defensive repair: the leader once stopped
+    /// opening after a wake with a reconnected display and a full-screen app, cause unproven.
+    /// Forgets held keys and stuck states, registers every hotkey again and drops the launcher
+    /// panels made for the old screens.
+    func repairAfterWake() {
+        // A menu really tracking runs the main run loop in event tracking mode.
+        if isMenuTracking, RunLoop.main.currentMode != .eventTracking { endMenuTracking() }
+        leader.recover()
+        launcha.recover()
+        clipbawdPanel.recover()
+        launchaKey.forgetKeys()
+        clipbawdKey.forgetKeys()
+        chattaKey.forgetKeys()
+        hotkeys.reregisterAll()
+        refreshAppShortcutProblems()
+        refreshMicroShortcutProblems()
+        refreshWindowShortcutProblems()
+        hotkeyStatus = hotkeys.status(.leader)
+        alternateLeaderStatus = hotkeys.status(.alternateLeader)
+        launchaHotkeyStatus = hotkeys.status(.launcha)
+        clipbawdHotkeyStatus = hotkeys.status(.clipbawd)
+        chattaHotkeyStatus = hotkeys.status(.chatta)
     }
 
     /// Loads the config file and the micro-apps folder again.
@@ -329,12 +363,20 @@ final class AppModel {
             configError = nil
             apply(loaded, reloadMicroApps: false)
         case .failure(let error):
-            configError = error.message
+            // A file that exists but does not load is never saved over (`ConfigStore.write`).
+            configError = store.brokenFile.map { ConfigStore.WriteRefused(reason: $0.message).localizedDescription }
+                ?? error.message
         }
         applyMicroApps(microStore.load())
     }
 
-    private func applyMicroApps(_ catalog: MicroAppCatalog) {
+    /// No leader yet, and the config file is not just broken: Welcome asks for one. A file that does
+    /// not load shows its error in Settings instead, since a leader picked there could not be saved.
+    var needsLeader: Bool { config.leaders.isEmpty && store.brokenFile == nil }
+
+    private func applyMicroApps(_ loaded: MicroAppCatalog) {
+        var catalog = loaded
+        catalog.iconOverrides = config.microIcons
         leader.setMicroApps(catalog)
         microFlow.setCatalog(catalog)
         launchaModel.setMicroApps(catalog.launchaCandidates(bindings: config.items), folder: microStore.folderURL)
@@ -343,7 +385,11 @@ final class AppModel {
     }
 
     /// The loaded micro-apps, for the bindings editor and the Settings list.
-    var microCatalog: MicroAppCatalog { MicroAppCatalog(entries: microApps) }
+    var microCatalog: MicroAppCatalog {
+        var catalog = MicroAppCatalog(entries: microApps)
+        catalog.iconOverrides = config.microIcons
+        return catalog
+    }
 
     /// Opens the micro-apps folder in Finder and creates it first when it is missing. The folder
     /// watch sees the new folder and loads it. Returns an error message when the folder cannot
@@ -415,6 +461,14 @@ final class AppModel {
     /// The one hotkey of a micro-app, set in Settings; nil removes it.
     func setMicroHotkey(_ hotkey: Hotkey?, for micro: String) {
         update { MicroShortcutRules.assign(hotkey, to: micro, in: &$0) }
+    }
+
+    /// The icon of a micro-app, set in Settings; nil or an empty text removes it, so the `icon` key of the file shows again.
+    /// A text that is not an icon changes nothing.
+    func setMicroIcon(_ icon: String?, for micro: String) {
+        let text = icon?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard text.isEmpty || MicroIcon(text) != nil else { return }
+        update { $0.microIcons[micro] = text.isEmpty ? nil : text }
     }
 
     /// The direct hotkey of a window command; nil removes it. A refused key keeps the old one.
@@ -705,8 +759,11 @@ final class AppModel {
         if reloadMicroApps && next.microApps.maxTimeout != previous.microApps.maxTimeout {
             applyMicroApps(microStore.load())
         } else {
-            // Binding labels name the micro-apps in launcha.
-            launchaModel.setMicroApps(microCatalog.launchaCandidates(bindings: next.items), folder: microStore.folderURL)
+            // Binding labels name the micro-apps in launcha; `microIcons` gives their icons there and in the leader menu.
+            var catalog = microStore.catalog
+            catalog.iconOverrides = next.microIcons
+            leader.setMicroApps(catalog)
+            launchaModel.setMicroApps(catalog.launchaCandidates(bindings: next.items), folder: microStore.folderURL)
         }
         syncingTheme = true
         theme.appearance = next.appearance.choice
@@ -743,6 +800,7 @@ final class AppModel {
     }
 
     func hotkeyReleased(_ slot: HotkeyService.Slot) {
+        TingLog.hotkeys.notice("release \(String(describing: slot), privacy: .public) at \(ProcessInfo.processInfo.systemUptime, format: .fixed(precision: 3), privacy: .public)")
         switch slot {
         case .leader: leader.leaderReleased()
         case .alternateLeader: leader.leaderReleased(.alternateLeader)
@@ -754,7 +812,12 @@ final class AppModel {
     }
 
     func hotkeyPressed(_ slot: HotkeyService.Slot, at time: TimeInterval) {
-        guard !isMenuTracking else { return }
+        TingLog.hotkeys.notice("press \(String(describing: slot), privacy: .public) at \(time, format: .fixed(precision: 3), privacy: .public)")
+        guard !isMenuTracking else { return skipPress(slot, "menu tracking") }
+        if isPaused || isRecordingHotkey {
+            // Every hotkey is unregistered then, so this press came from a stale registration.
+            TingLog.hotkeys.notice("press \(String(describing: slot), privacy: .public) while \(self.isPaused ? "paused" : "recording a hotkey", privacy: .public)")
+        }
         switch slot {
         case .leader, .alternateLeader:
             // The leader switches from launcha back to selecta. A repeat of a held leader
@@ -792,27 +855,39 @@ final class AppModel {
             schedule.close()
             DispatchQueue.main.async { [weak self] in self?.runWindowCommand(command) }
         case .launcha:
-            guard launchaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            guard launchaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else {
+                return skipPress(slot, "held, previous press \(launchaKey.lastPressAt ?? -1)")
+            }
             if leader.isOpen { leader.close() }
             clipbawdPanel.close()
             schedule.close()
             launcha.toggle()
         case .clipbawd:
-            guard !isPaused, !isRecordingHotkey, config.clipbawd.enabled,
-                  clipbawdKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            guard config.clipbawd.enabled else { return skipPress(slot, "clipbawd off") }
+            guard !isPaused, !isRecordingHotkey else { return }
+            guard clipbawdKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else {
+                return skipPress(slot, "held, previous press \(clipbawdKey.lastPressAt ?? -1)")
+            }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close() }
             schedule.close()
             clipbawdPanel.toggle()
         case .chatta:
-            guard !isPaused, !isRecordingHotkey,
-                  chattaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            guard !isPaused, !isRecordingHotkey else { return }
+            guard chattaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else {
+                return skipPress(slot, "held, previous press \(chattaKey.lastPressAt ?? -1)")
+            }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close() }
             clipbawdPanel.close()
             schedule.close()
             chatta.toggle()
         }
+    }
+
+    /// A hotkey press that did nothing, and why.
+    private func skipPress(_ slot: HotkeyService.Slot, _ reason: String) {
+        TingLog.hotkeys.notice("press \(String(describing: slot), privacy: .public) skipped: \(reason, privacy: .public)")
     }
 
     func beginMenuTracking() {

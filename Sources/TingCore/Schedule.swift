@@ -124,6 +124,39 @@ public struct ScheduleDay: Identifiable, Equatable, Sendable {
         self.events = events
         self.freeSlots = freeSlots
     }
+
+    public enum Row: Identifiable, Equatable, Sendable {
+        case event(ScheduleEvent)
+        case free(ScheduleFreeSlot)
+
+        public var id: String {
+            switch self {
+            case .event(let event): "event-\(event.id)"
+            case .free(let slot): "free-\(slot.id)"
+            }
+        }
+    }
+
+    /// Display order, which keyboard navigation follows: `events` in planner order with free slots merged
+    /// in by start (all-day events sort first).
+    public var rows: [Row] {
+        var rows: [Row] = []
+        var slots = freeSlots.sorted { $0.start < $1.start }[...]
+        for event in events {
+            let start = event.isAllDay ? Date.distantPast : event.start
+            while let slot = slots.first, slot.start < start {
+                rows.append(.free(slot))
+                slots.removeFirst()
+            }
+            rows.append(.event(event))
+        }
+        return rows + slots.map(Row.free)
+    }
+
+    /// Identifies one shown copy of an event: an event that spans midnight shows on each of its days.
+    public func rowID(for event: ScheduleEvent) -> String {
+        "\(event.id)@\(Int(date.timeIntervalSinceReferenceDate))"
+    }
 }
 
 public enum ScheduleAvailability: Equatable, Sendable {

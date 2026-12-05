@@ -117,7 +117,8 @@ final class ScheduleModel {
     private(set) var error: String?
     private(set) var now = Date()
     private(set) var isOpen = false
-    private(set) var selectedEventID: String?
+    /// A row ID (`ScheduleDay.rowID(for:)`), so each day's copy of a multi-day event is its own stop.
+    private(set) var selectedRowID: String?
     private(set) var message: String?
     var showHeader = true
     var selectedCalendarIDs: [String]?
@@ -133,15 +134,22 @@ final class ScheduleModel {
 
     var plan: SchedulePlan { SchedulePlanner.plan(events: events, now: now) }
 
-    var navigableEvents: [ScheduleEvent] {
-        var seen: Set<String> = []
-        return plan.days.flatMap(\.events).filter { seen.insert($0.id).inserted }
+    /// Event rows in the order the panel shows them.
+    var navigableRows: [(id: String, event: ScheduleEvent)] {
+        plan.days.flatMap { day in
+            day.rows.compactMap { row in
+                guard case .event(let event) = row else { return nil }
+                return (day.rowID(for: event), event)
+            }
+        }
     }
 
     var selectedEvent: ScheduleEvent? {
-        guard let selectedEventID else { return nil }
-        return navigableEvents.first { $0.id == selectedEventID }
+        guard let selectedRowID else { return nil }
+        return navigableRows.first { $0.id == selectedRowID }?.event
     }
+
+    var selectedEventID: String? { selectedEvent?.id }
 
     func configure(_ config: Config) {
         showHeader = config.showPanelHeader
@@ -179,17 +187,22 @@ final class ScheduleModel {
         }
     }
 
-    func select(_ id: String) {
-        guard navigableEvents.contains(where: { $0.id == id }) else { return }
-        selectedEventID = id
+    func select(_ rowID: String) {
+        guard navigableRows.contains(where: { $0.id == rowID }) else { return }
+        selectedRowID = rowID
         message = nil
     }
 
+    func selectEvent(_ eventID: String) {
+        guard let row = navigableRows.first(where: { $0.event.id == eventID }) else { return }
+        select(row.id)
+    }
+
     func moveSelection(by delta: Int) {
-        let events = navigableEvents
-        guard !events.isEmpty else { return }
-        let current = events.firstIndex { $0.id == selectedEventID } ?? 0
-        selectedEventID = events[min(max(current + delta, 0), events.count - 1)].id
+        let rows = navigableRows
+        guard !rows.isEmpty else { return }
+        let current = rows.firstIndex { $0.id == selectedRowID } ?? 0
+        selectedRowID = rows[min(max(current + delta, 0), rows.count - 1)].id
         message = nil
     }
 
@@ -239,12 +252,12 @@ final class ScheduleModel {
     }
 
     private func reconcileSelection() {
-        let events = navigableEvents
-        guard !events.isEmpty else {
-            selectedEventID = nil
+        let rows = navigableRows
+        guard !rows.isEmpty else {
+            selectedRowID = nil
             return
         }
-        if let selectedEventID, events.contains(where: { $0.id == selectedEventID }) { return }
-        selectedEventID = events.first(where: { $0.end > now })?.id ?? events.first?.id
+        if let selectedRowID, rows.contains(where: { $0.id == selectedRowID }) { return }
+        selectedRowID = rows.first(where: { $0.event.end > now })?.id ?? rows.first?.id
     }
 }

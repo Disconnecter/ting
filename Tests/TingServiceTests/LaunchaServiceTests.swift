@@ -71,6 +71,15 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertEqual(refreshed.apps.count, 2)
     }
 
+    func testDefaultIndexFindsCoreServicesApplications() async throws {
+        let keychain = "/System/Library/CoreServices/Applications/Keychain Access.app"
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: keychain), "Keychain Access is elsewhere on this macOS")
+        let index = LaunchaAppIndex(home: try temporary())
+        _ = await index.refreshOnOpen()
+        let found = await index.search("Keychain Access", history: LaunchHistory())
+        XCTAssertEqual(found.first?.candidate.id, "app:com.apple.keychainaccess")
+    }
+
     func testDefaultIndexFindsFinderAndInstalledSafari() async throws {
         let index = LaunchaAppIndex(home: try temporary())
         _ = await index.refreshOnOpen()
@@ -104,6 +113,18 @@ final class LaunchaServiceTests: XCTestCase {
         let index = LaunchaAppIndex(home: home, roots: [apps])
         let result = await index.refreshOnOpen()
         XCTAssertEqual(result.apps.map(\.url.path), [target.path])
+        XCTAssertTrue(result.issues.isEmpty)
+    }
+
+    /// `~/Applications` can carry the hidden flag; its apps must still be indexed.
+    func testIndexScansHiddenRoot() async throws {
+        let home = try temporary()
+        let apps = home.appendingPathComponent("Applications")
+        try app(apps.appendingPathComponent("Web.app"), id: "io.bobuk.web")
+        XCTAssertEqual(chflags(apps.path, UInt32(UF_HIDDEN)), 0)
+        let index = LaunchaAppIndex(home: home, roots: [apps])
+        let result = await index.refreshOnOpen()
+        XCTAssertEqual(result.apps.map(\.candidate.id), ["app:io.bobuk.web"])
         XCTAssertTrue(result.issues.isEmpty)
     }
 
@@ -292,6 +313,88 @@ final class LaunchaServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testSpotlightLeavesOutIgnoredPatternsAndGitIgnoredFiles() async throws {
+        let home = try temporary()
+        let repo = home.appendingPathComponent("Projects/app")
+        let names = ["Projects/app/node_modules/x/note.txt", "Projects/app/src/note.txt", "Projects/app/build/note.txt",
+                     "Projects/app/note.log", "Projects/other/build/note.txt", "Projects/app/Cache/note.txt"]
+        for name in names {
+            let url = home.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try Data("build/\n*.log\n".utf8).write(to: repo.appendingPathComponent(".gitignore"))
+        let urls = names.map { home.appendingPathComponent($0) }
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { _ in urls }
+        func found(_ text: String) async throws -> [String] {
+            service.search(text)
+            try await finished(service)
+            return service.state.files.map { String($0.url.path.dropFirst(home.path.count + 1)) }.sorted()
+        }
+
+        var files = try await found("note")
+        XCTAssertEqual(files.count, 6, "nothing is left out by default")
+        service.ignore = LaunchaFileIgnore(patterns: ["# deps", "node_modules", "**/[Cc]ache/**"])
+        files = try await found("note")
+        XCTAssertEqual(files, ["Projects/app/build/note.txt", "Projects/app/note.log",
+                                                 "Projects/app/src/note.txt", "Projects/other/build/note.txt"],
+                       "changing the patterns forgets the remembered search")
+        service.ignore.respectGitignore = true
+        files = try await found("note")
+        XCTAssertEqual(files, ["Projects/app/src/note.txt", "Projects/other/build/note.txt"],
+                       "only the repository's own .gitignore counts")
+
+        // A .gitignore edited while launcha is open counts from the next session.
+        try Data("".utf8).write(to: repo.appendingPathComponent(".gitignore"))
+        service.forget()
+        files = try await found("note")
+        XCTAssertEqual(files.count, 4)
+    }
+
+    @MainActor
+    func testSearchIsIncompleteOnlyWhenTheListIsNotFull() async throws {
+        let home = try temporary()
+        let deps = home.appendingPathComponent("app/node_modules")
+        try FileManager.default.createDirectory(at: deps, withIntermediateDirectories: true)
+        var urls: [URL] = []
+        for index in 0..<1990 {
+            let url = deps.appendingPathComponent("eve\(index).js")
+            try Data().write(to: url)
+            urls.append(url)
+        }
+        for name in ["eve-a.txt", "eve-b.txt", "eve-c.txt"] {
+            let url = home.appendingPathComponent(name)
+            try Data().write(to: url)
+            urls.append(url)
+        }
+        let all = urls
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { _ in all }
+        service.ignore = LaunchaFileIgnore(patterns: ["node_modules"])
+        service.search("eve")
+        try await finished(service)
+        XCTAssertEqual(service.state.files.map(\.name).sorted(), ["eve-a.txt", "eve-b.txt", "eve-c.txt"])
+        XCTAssertFalse(service.state.issues.contains { $0.kind == .limit }, "all results were read")
+
+        // The newest 2000 results are all ignored: older ones were never read.
+        let buried = Array(repeating: urls[0], count: 2000) + urls.suffix(3)
+        let deep = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { _ in buried }
+        deep.ignore = LaunchaFileIgnore(patterns: ["node_modules"])
+        deep.search("eve")
+        try await finished(deep)
+        XCTAssertTrue(deep.state.files.isEmpty)
+        XCTAssertTrue(deep.state.issues.contains { $0.kind == .limit })
+
+        // More than the limit, but the list fills with the newest: nothing is missing.
+        service.ignore = LaunchaFileIgnore()
+        service.forget()
+        service.search("eve")
+        try await finished(service)
+        XCTAssertEqual(service.state.files.count, 50)
+        XCTAssertFalse(service.state.issues.contains { $0.kind == .limit })
+    }
+
+    @MainActor
     func testSpotlightAnswersFromRememberedSearches() async throws {
         let home = try temporary()
         let names = ["k_IMG_0549.png", "0548-other.jpg", "notes.txt"]
@@ -359,6 +462,44 @@ final class LaunchaServiceTests: XCTestCase {
         service.search("q0x")
         XCTAssertEqual(service.state.status, .searching, "oldest: forgotten")
         service.cancel()
+    }
+
+    @MainActor
+    func testSpotlightDropsTrailingPunctuationAndMatchesTheFullText() async throws {
+        XCTAssertEqual(LaunchaSpotlight.spotlightText("img_"), "img")
+        XCTAssertEqual(LaunchaSpotlight.spotlightText("0548."), "0548")
+        XCTAssertEqual(LaunchaSpotlight.spotlightText("IMG_0"), "IMG_0")
+        XCTAssertEqual(LaunchaSpotlight.spotlightText("_0548"), "_0548")
+        XCTAssertEqual(LaunchaSpotlight.spotlightText("_."), "")
+        let home = try temporary()
+        let wanted = home.appendingPathComponent("k_IMG_0548.png")
+        let other = home.appendingPathComponent("img-other.png")
+        try Data().write(to: wanted)
+        try Data().write(to: other)
+        let texts = SpotlightTexts()
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero) { text in
+            texts.add(text)
+            return [wanted, other]
+        }
+        // Spotlight gets `img`; only names that contain `img_` are kept.
+        service.search("img_")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(service.state.status, .results)
+        XCTAssertEqual(service.state.files.map(\.url.lastPathComponent), ["k_IMG_0548.png"])
+        XCTAssertEqual(texts.all, ["img"])
+        // Only punctuation: no Spotlight query, an empty result.
+        service.search("_")
+        XCTAssertEqual(service.state.status, .empty)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(texts.all, ["img"])
+    }
+
+    func testFileRowsHighlightTheTypedTextWithPunctuation() {
+        XCTAssertEqual(LaunchaRow.literalPositions(of: "img_", in: "k_IMG_0548.png"), [2, 3, 4, 5])
+        XCTAssertEqual(LaunchaRow.literalPositions(of: "_0548.", in: "k_IMG_0548.png"), [5, 6, 7, 8, 9, 10])
+        XCTAssertEqual(LaunchaRow.literalPositions(of: "cafe", in: "Café menu.pdf"), [0, 1, 2, 3])
+        XCTAssertNil(LaunchaRow.literalPositions(of: "png", in: "k_IMG_0548"), "a hidden extension falls back to fuzzy")
+        XCTAssertNil(LaunchaRow.literalPositions(of: "", in: "k_IMG_0548.png"))
     }
 
     @MainActor

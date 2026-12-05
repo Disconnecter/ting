@@ -44,6 +44,25 @@ import Testing
         #expect(plan.availability == .free(until: date(9)))
     }
 
+    @Test func rowsFollowPlannerOrderWithFreeSlotsMergedIn() {
+        let now = date(8)
+        // Same start times and several all-day events: rows must match `events` order, not row IDs.
+        let events = [
+            event("z-holiday", date(0), date(0, day: 2), allDay: true, busy: false),
+            event("a-birthday", date(0), date(0, day: 2), allDay: true, busy: false),
+            event("b-long", date(10), date(12)),
+            event("c-short", date(10), date(11)),
+        ]
+        let day = SchedulePlanner.plan(events: events, now: now, calendar: calendar, dayCount: 1).days[0]
+        let order = day.rows.map { row -> String in
+            switch row {
+            case .event(let event): event.id
+            case .free(let slot): "free \(calendar.component(.hour, from: slot.start))"
+            }
+        }
+        #expect(order == ["a-birthday", "z-holiday", "free 8", "c-short", "b-long"])
+    }
+
     @Test func currentTimedEventWinsOverBusyAllDayEvent() {
         let allDay = event("Conference", date(0), date(0, day: 2), allDay: true)
         let meeting = event("Meeting", date(10), date(11))

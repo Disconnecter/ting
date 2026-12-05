@@ -206,12 +206,13 @@ private struct ResultList: View {
         let rows = model.rows
         let selection = model.selection
         let preparedQuery = model.query.isEmpty ? nil : FuzzyQuery(model.query)
+        let literalQuery = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortcuts = chrome.appHotkeysByID
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        ResultRow(row: row, preparedQuery: preparedQuery, selected: index == selection, icons: chrome.icons,
+                        ResultRow(row: row, preparedQuery: preparedQuery, literalQuery: literalQuery, selected: index == selection, icons: chrome.icons,
                                   shortcut: shortcuts[row.id]) {
                             model.select(row.id)
                             onActivate(false)
@@ -239,38 +240,60 @@ private struct ResultList: View {
     }
 }
 
+extension LaunchaRow {
+    /// Character offsets of the first `text` in `name`, ignoring case and diacritics as the
+    /// file search does; nil when `name` does not contain it.
+    static func literalPositions(of text: String, in name: String) -> [Int]? {
+        guard !text.isEmpty,
+              let range = name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) else { return nil }
+        let start = name.distance(from: name.startIndex, to: range.lowerBound)
+        return Array(start..<(start + name.distance(from: range.lowerBound, to: range.upperBound)))
+    }
+}
+
 private struct ResultRow: View {
     let row: LaunchaRow
     /// Prepared once per list so rows do not re-parse the query or keyboard layout variants.
     let preparedQuery: FuzzyQuery?
+    /// The query as typed: files are found by name containing it, so they highlight it as is.
+    let literalQuery: String
     let selected: Bool
     let icons: LaunchaIconCache
     let shortcut: Hotkey?
     let action: () -> Void
+
+    /// Files highlight the typed text, punctuation included; other rows the fuzzy match.
+    private var title: AttributedString {
+        if row.isCalculation { return AttributedString(row.name) }
+        if case .file = row.kind, let positions = LaunchaRow.literalPositions(of: literalQuery, in: row.name) {
+            return .highlighting(row.name, positions: positions, color: .tingAmber)
+        }
+        return preparedQuery.map { .highlighting(row.name, query: $0, color: .tingAmber) } ?? AttributedString(row.name)
+    }
 
     var body: some View {
         Button(action: action) {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
             HStack(spacing: PickerMetrics.columnSpacing) {
                 if case .clipbawd = row.kind {
-                    Image(systemName: "list.clipboard").font(.system(size: 22)).frame(width: 32, height: 32)
+                    Image(systemName: "list.clipboard").font(.system(size: 16)).frame(width: 24, height: 24)
                 } else if case .schedule = row.kind {
-                    Image(systemName: "calendar").font(.system(size: 20)).foregroundStyle(Color.tingAmber).frame(width: 32, height: 32)
+                    Image(systemName: "calendar").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .chatta = row.kind {
-                    Image(systemName: "sparkles").font(.system(size: 20)).foregroundStyle(Color.tingAmber).frame(width: 32, height: 32)
+                    Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if row.isLowkeySite {
-                    Image(systemName: "globe").font(.system(size: 22)).frame(width: 32, height: 32)
+                    Image(systemName: "globe").font(.system(size: 16)).frame(width: 24, height: 24)
+                } else if case .settingsPane = row.kind, let app = ResultRow.systemSettingsApp {
+                    RowIcon(url: app, icons: icons)
                 } else if row.isMicro {
-                    MicroRowIcon(isWorking: row.isWorking)
+                    MicroRowIcon(isWorking: row.isWorking, icon: row.microIcon)
                 } else if row.isCalculation {
                     CalculationRowIcon()
                 } else if let url = row.url {
                     RowIcon(url: url, icons: icons)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(row.isCalculation ? AttributedString(row.name)
-                                           : preparedQuery.map { .highlighting(row.name, query: $0, color: .tingAmber) }
-                                               ?? AttributedString(row.name))
+                    Text(title)
                         .font(row.isCalculation ? .system(size: 15, weight: .semibold, design: .monospaced)
                                                 : .system(size: 13, weight: .medium))
                         .lineLimit(1).truncationMode(.middle)
@@ -288,7 +311,7 @@ private struct ResultRow: View {
                         .accessibilityLabel("Global shortcut \(shortcut.display)")
                 }
                 if selected {
-                    Image(systemName: row.isCalculation ? "doc.on.doc" : row.isApp || row.isMicro || row.isLowkeySite ? "arrow.right" : "arrow.up.right")
+                    Image(systemName: row.isCalculation ? "doc.on.doc" : row.isApp || row.isMicro || row.isLowkeySite || row.isSettingsPane ? "arrow.right" : "arrow.up.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color.tingAmber)
                         .accessibilityHidden(true)
@@ -298,6 +321,9 @@ private struct ResultRow: View {
 
         }
         .buttonStyle(.plain)
+        // Focus stays in the search field: with macOS keyboard navigation on, a focused row would
+        // draw a ring that looks like a second selection (#46).
+        .focusable(false)
         .help(help)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -317,6 +343,9 @@ private struct ResultRow: View {
         }
     }
 
+    /// System Settings: its icon stands for every pane.
+    private static let systemSettingsApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences")
+
     private var help: String {
         if row.isMicro { return row.detail.isEmpty ? row.name : "\(row.name): \(row.detail)" }
         if row.isCalculation { return row.name }
@@ -324,6 +353,7 @@ private struct ResultRow: View {
         if case .clipbawd = row.kind { return "Open Clipbawd clipboard history" }
         if case .schedule = row.kind { return "Open My Schedule calendar" }
         if case .chatta = row.kind { return "Open Chatta agent chat" }
+        if row.isSettingsPane { return "Open \(row.name) in System Settings" }
         return row.isApp ? row.name : row.url?.path ?? row.name
     }
 
@@ -338,6 +368,7 @@ private struct ResultRow: View {
         case .schedule: "My Schedule, calendar events and availability"
         case .chatta: "Chatta, AI agent chat"
         case .lowkeySite: "\(row.name), lowkey site. \(row.detail)"
+        case .settingsPane: "\(row.name), System Settings pane"
         }
     }
 
@@ -351,6 +382,7 @@ private struct ResultRow: View {
         case .schedule: "Opens upcoming calendar events and availability"
         case .chatta: "Opens Chatta agent chat"
         case .lowkeySite: "Opens the site in its lowkey profile"
+        case .settingsPane: "Opens the pane in System Settings"
         }
     }
 }
@@ -367,13 +399,20 @@ private struct CalculationRowIcon: View {
     }
 }
 
-/// A micro-app has no app icon: a terminal symbol, or a warning for a broken file.
+/// A micro-app has no app icon: its own `icon`, else a terminal symbol, or a warning for a broken file.
 private struct MicroRowIcon: View {
     let isWorking: Bool
+    let icon: MicroIcon?
 
     var body: some View {
-        Image(systemName: isWorking ? "terminal" : "exclamationmark.triangle")
-            .font(.system(size: 13, weight: .medium))
+        Group {
+            if isWorking, icon != nil {
+                MicroIconView(icon: icon, size: 16)
+            } else {
+                Image(systemName: isWorking ? MicroIcon.defaultSymbol : "exclamationmark.triangle")
+                    .font(.system(size: 13, weight: .medium))
+            }
+        }
             .foregroundStyle(isWorking ? Color.tingInk.opacity(0.75) : Color.tingAmber)
             .frame(width: 24, height: 24)
             .background(RoundedRectangle(cornerRadius: 5).fill(Color.tingInk.opacity(0.06)))

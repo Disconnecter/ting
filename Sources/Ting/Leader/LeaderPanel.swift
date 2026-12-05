@@ -155,12 +155,23 @@ final class LeaderController: NSObject {
     private var panel: LeaderPanel?
     private var reveal: DispatchWorkItem?
     private var scheduleBoundary: Task<Void, Never>?
+    private var spaceObserver: NSObjectProtocol?
     private let presentsWindow: Bool
 
     /// Tests exercise the controller without showing a window or taking keyboard focus.
     init(presentsWindow: Bool = true) {
         self.presentsWindow = presentsWindow
         super.init()
+        // A Space change can leave the panel behind without a key-resign callback.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+    }
+
+    deinit {
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 
     var isOpen: Bool { machine.isOpen }
@@ -207,18 +218,27 @@ final class LeaderController: NSObject {
     /// The first press acts at once; only the second press of a root double tap opens launcha.
     /// `accepted` runs before the press acts, and not at all for an ignored repeat.
     func leaderPressed(at time: TimeInterval = ProcessInfo.processInfo.systemUptime, source: LauncherHotkey = .leader, accepted: () -> Void = {}) {
+        let previousPress = doubleTap.lastPressAt
         let press = doubleTap.press(at: time, machine: machine, source: source)
-        guard press != .ignored else { return }
+        guard press != .ignored else {
+            TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public) ignored: held \(self.doubleTap.isHeld, privacy: .public), previous press \(previousPress ?? -1, format: .fixed(precision: 3), privacy: .public)")
+            return
+        }
         accepted()
         switch press {
         case .ignored:
             return
         case .double:
+            TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public): double tap, opening launcha")
             machine.reset()
             hide()
             onDoubleTap?()
         case .single:
-            apply(machine.handle(.leader))
+            let effect = machine.handle(.leader)
+            if effect != .open {
+                TingLog.hotkeys.notice("leader \(String(describing: source), privacy: .public): menu \(String(describing: effect), privacy: .public)")
+            }
+            apply(effect)
         }
     }
 
@@ -231,6 +251,21 @@ final class LeaderController: NSObject {
         machine.reset()
         doubleTap.reset()
         hide()
+    }
+
+    /// After sleep, an unlock or a change of screens: close the menu, forget held keys whose
+    /// releases may be lost, take keys again and drop the panel. The next press makes a new one,
+    /// placed for the screens and Spaces as they are now.
+    func recover() {
+        machine.reset()
+        doubleTap.forgetKeys()
+        keysSuspended = false
+        hide()
+        guard let panel else { return }
+        // Ordered out and released, not `close()`d: a closed NSPanel may be released twice.
+        panel.onDismiss = nil
+        panel.orderOut(nil)
+        self.panel = nil
     }
 
     // MARK: Events
@@ -445,7 +480,7 @@ final class LeaderController: NSObject {
         updateScheduleGlance(resize: false)
         refreshScheduleGlance?()
         guard presentsWindow else { return }
-        let panel = self.panel ?? makePanel()
+        let panel = panelForPresentation()
         resizePanel()
         // Key at once, visible only after the delay: fast typing never shows the menu.
         let showNow = showDelay <= 0
@@ -453,6 +488,7 @@ final class LeaderController: NSObject {
         session.isVisible = showNow
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+        TingLog.windows.notice("leader menu shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
         reveal?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -462,6 +498,17 @@ final class LeaderController: NSObject {
         }
         reveal = work
         if !showNow { DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: work) }
+    }
+
+    private func panelForPresentation() -> LeaderPanel {
+        guard let panel else { return makePanel() }
+        // For an ordered-out window this tells us whether ordering it front would put it
+        // on the active Space. A cached panel can still belong to a previous full-screen Space.
+        guard !panel.isOnActiveSpace else { return panel }
+        // Closing the old panel must not dismiss the new leader session on a key-resign callback.
+        panel.dismissesOnResignKey = false
+        panel.close()
+        return makePanel()
     }
 
     private func resizePanel() {
@@ -482,6 +529,7 @@ final class LeaderController: NSObject {
         scheduleBoundary = nil
         session.isVisible = false
         session.scheduleGlance = nil
+        if panel?.isVisible == true { TingLog.windows.notice("leader menu hidden") }
         panel?.orderOut(nil)
     }
 

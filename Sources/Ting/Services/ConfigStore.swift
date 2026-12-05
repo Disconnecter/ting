@@ -20,8 +20,20 @@ final class ConfigStore {
         }
     }
 
+    /// `write` refuses while the file on disk does not load: saving would replace every binding
+    /// in it with the defaults or the last good settings.
+    struct WriteRefused: LocalizedError {
+        let reason: String
+        var errorDescription: String? {
+            (reason.hasSuffix(".") ? reason : reason + ".") + " Ting saves nothing over the file until it is fixed."
+        }
+    }
+
     let url: URL
     private var watcher: FileWatcher?
+    /// Why the last load failed when the file exists but does not load; `write` refuses until a
+    /// load succeeds or the file is gone.
+    private(set) var brokenFile: LoadError?
 
     init(url: URL = ConfigStore.defaultURL()) {
         self.url = url
@@ -44,6 +56,15 @@ final class ConfigStore {
     var fileExists: Bool { FileManager.default.fileExists(atPath: url.path) }
 
     func load() -> Result<Config, LoadError> {
+        let result = read()
+        switch result {
+        case .success, .failure(.missing): brokenFile = nil
+        case .failure(let error): brokenFile = error
+        }
+        return result
+    }
+
+    private func read() -> Result<Config, LoadError> {
         guard fileExists else { return .failure(.missing) }
         let data: Data
         do {
@@ -60,8 +81,9 @@ final class ConfigStore {
         }
     }
 
-    /// Atomic write; creates the directory when needed.
+    /// Atomic write; creates the directory when needed. Refused while the file does not load.
     func write(_ config: Config) throws {
+        if let brokenFile { throw WriteRefused(reason: brokenFile.message) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try ConfigCodec.encode(config).write(to: url, options: .atomic)
         watchFile()

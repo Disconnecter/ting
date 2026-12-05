@@ -21,12 +21,16 @@ public enum Contributors {
     public static let all: [Contributor] = [
         Contributor(name: "Grigory Bakunov", login: "bobuk", contributions: "Author and maintainer"),
         Contributor(name: "Pavel Alay", login: "pavel-alay",
-                    contributions: "launcha files beside apps, folder access, iCloud Drive, micro-app hotkeys, AI effort"),
+                    contributions: "launcha files, folder access, iCloud Drive, ignored files, System Settings panes, micro-app hotkeys, AI effort"),
         Contributor(name: "Андрей", login: "lost-illusion",
                     contributions: "Clipboard history (Clipbawd), the launcha converter, links in micro-app results"),
         Contributor(name: "Serhiy Zabolotnyy", login: "Disconnecter", contributions: "Window management, My Schedule"),
         Contributor(name: "Aleksei Gurianov", login: "Guria", contributions: "Reopening windows of running apps"),
-        Contributor(name: "Igor Kozlov", login: "i-kozlov", contributions: "Clipbawd image file previews"),
+        Contributor(name: "Igor Kozlov", login: "i-kozlov", contributions: "Clipbawd image file previews, agterm window sizes"),
         Contributor(name: "Taras Martyniuk", login: "taras-mrtn", contributions: "⌘, opens Settings from the launchers"),
+        Contributor(name: "avonar", login: "avonar", contributions: "Repair after wake, diagnostic logs, ⇧↩ in Chatta"),
+        Contributor(name: "Andrey Oskin", login: "mjh-sakh", contributions: "The leader menu across Spaces"),
+        Contributor(name: "daoktar", login: "daoktar", contributions: "Micro-app icons"),
+        Contributor(name: "Dmitrii Kurunov", login: "kdimtriCP", contributions: "Images pasted into Chatta"),
     ]
 }

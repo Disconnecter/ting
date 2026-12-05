@@ -64,8 +64,10 @@ actor LaunchaAppIndex {
         self.roots = roots ?? [
             URL(fileURLWithPath: "/Applications"),
             URL(fileURLWithPath: "/System/Applications"),
-            // Include Finder without indexing the other CoreServices bundles.
+            // From CoreServices only Finder and the apps in its Applications folder (Keychain Access,
+            // Archive Utility, ...), not Dock, loginwindow and the other system bundles.
             URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"),
+            URL(fileURLWithPath: "/System/Library/CoreServices/Applications"),
             home.appendingPathComponent("Applications"),
             home.appendingPathComponent("Desktop")
         ]
@@ -170,7 +172,8 @@ actor LaunchaAppIndex {
                 } else {
                     targetValues = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey])
                 }
-                guard targetValues.isDirectory == true, targetValues.isHidden != true else { continue }
+                // A root is scanned even when hidden: `~/Applications` can carry the hidden flag.
+                guard targetValues.isDirectory == true, isRoot || targetValues.isHidden != true else { continue }
                 if isApp {
                     let indexed = loadApp(at: url, nextCache: &nextBundleCache)
                     if isRoot { watchedDirs[url.path] = FileStamp.read(path: url.path) }

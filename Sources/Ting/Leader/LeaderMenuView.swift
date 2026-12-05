@@ -20,6 +20,9 @@ struct LeaderMenuView: View {
                 .onTapGesture(perform: onDismiss)
             SoundList(session: session, onSelect: onSelect, onSelectSchedule: onSelectSchedule,
                       onOpenSettings: onOpenSettings)
+                // With macOS keyboard navigation on, AppKit focuses a row or the gear when the panel
+                // becomes key and draws its ring beside Ting's own selection, which ↑↓ move (#46).
+                .focusEffectDisabled()
                 .modifier(Shake(token: session.shakeToken))
         }
     }
@@ -132,7 +135,7 @@ private struct Row: View {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
             HStack(spacing: PickerMetrics.columnSpacing) {
                 KeyCap(key: item.key, style: .sound)
-                ItemIcon(item: item, size: 16)
+                ItemIcon(item: item, size: 16, microIcon: microIcon)
                 Text(title)
                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
                     .foregroundStyle(isBrokenMicro ? Color.tingMuted : Color.tingInk)
@@ -170,6 +173,11 @@ private struct Row: View {
         case .open(let panel): return panel.rawValue
         case .window(let command): return command.title
         }
+    }
+
+    private var microIcon: MicroIcon? {
+        if case .micro(let id) = item.action { return microApps.icon(id) }
+        return nil
     }
 
     /// A micro-app binding whose micro-app is missing or broken.
