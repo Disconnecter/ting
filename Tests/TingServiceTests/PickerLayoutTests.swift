@@ -62,6 +62,9 @@ import BobukUI
             controller.readScheduleGlance = { ScheduleGlance(events: events, now: now) }
             controller.leaderPressed(at: 1)
             controller.leaderReleased()
+            XCTAssertNotNil(controller.session.selectedItem)
+            controller.session.selection = try XCTUnwrap(controller.session.selectionIndex(forScheduleEventID: "team-sync"))
+            XCTAssertEqual(controller.session.selectedScheduleRow?.kind, .next)
             try render(LeaderMenuView(session: controller.session, onSelect: { _ in XCTFail("Unexpected action") },
                                       onDismiss: {}, onOpenSettings: {}),
                        name: "selecta-schedule-\(position.rawValue)", width: 340)
