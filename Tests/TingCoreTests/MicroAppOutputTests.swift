@@ -56,8 +56,30 @@ import Testing
     @Test func unknownEscapeCodesAreDropped() {
         let text = "\u{1B}[2J\u{1B}[H\u{1B}]0;title\u{07}\u{1B}]8;;https://x\u{1B}\\link\u{1B}]8;;\u{1B}\\ "
             + "\u{1B}(B\u{1B}7\u{1B}[?25lprogress\r50%\u{08}\n\tend\u{1B}[K\u{1B}"
-        #expect(ConsoleText.plain(text) == "link progress50%\n\tend")
+        #expect(ConsoleText.plain(text) == "50%\n\tend")
         #expect(ConsoleText.parse(text).allSatisfy { $0.style == .plain })
+    }
+
+    @Test(arguments: [
+        ("10%\r55%\r100%\n", "100%\n"),
+        ("head\nlong old line\rnew\ntail", "head\nnew\ntail"),
+        ("a\r\nb\r\n", "a\nb\n"),
+        ("old\rnew\r\n", "new\n"),
+        // Still running: the line stays until text follows.
+        ("first\n50%\r", "first\n50%"),
+        ("progress\r\tdone", "\tdone"),
+    ])
+    func carriageReturnStartsTheLineOver(text: String, plain: String) {
+        #expect(ConsoleText.plain(text) == plain)
+    }
+
+    @Test func carriageReturnClearsStyledRunsOfTheLineAndKeepsTheStyle() {
+        let runs = ConsoleText.parse("top\n\u{1B}[2mDownload\u{1B}[0m 10 \u{1B}[31mMbps\r\u{1B}[1mResult\u{1B}[0m\n")
+        #expect(runs == [
+            ConsoleRun("top\n"),
+            ConsoleRun("Result", ConsoleStyle(foreground: .basic(1), bold: true)),
+            ConsoleRun("\n"),
+        ])
     }
 
     @Test func plainTextKeepsEverythingElse() {
