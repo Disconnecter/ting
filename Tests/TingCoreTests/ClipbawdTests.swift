@@ -266,7 +266,9 @@ import Testing
         #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
         #expect(ConfigValidator.validate(config).map(\.kind) == [.missingLeader])
         #expect(LaunchaCandidate.from(config.items).isEmpty)
-        #expect(throws: ConfigError.self) { try ConfigCodec.decode(Data(#"{"items":[{"key":"v","open":"finder"}]}"#.utf8)) }
+        // A panel from a newer Ting is kept and does not run (#68).
+        #expect(try ConfigCodec.decode(Data(#"{"items":[{"key":"v","open":"finder"}]}"#.utf8)).items
+                == [Item(key: "v", label: "", action: .unsupported(field: "open", value: "finder"))])
         #expect(throws: ConfigError.self) {
             try ConfigCodec.decode(Data(#"{"items":[{"key":"v","open":"launcha","url":"https://a.b"}]}"#.utf8))
         }
