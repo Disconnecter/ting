@@ -137,9 +137,19 @@ final class ScheduleController: NSObject {
         await refreshSchedule()
     }
 
-    private func refreshSchedule() async {
-        await model.refresh()
+    private func refreshSchedule(at date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
+        await model.refresh(at: date, calendar: calendar)
         onGlanceChanged?()
+    }
+
+    func advanceClock(to date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
+        guard isOpen else { return }
+        if eventRefresh == nil, model.needsNewScheduleWindow(at: date, calendar: calendar) {
+            // A new local day or time zone moves the seven-day EventKit query window.
+            await refreshSchedule(at: date, calendar: calendar)
+        } else {
+            model.updateNow(date)
+        }
     }
 
     private func calendarStoreDidChange() {
@@ -186,7 +196,7 @@ final class ScheduleController: NSObject {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 guard let self, self.isOpen else { return }
-                self.model.updateNow()
+                await self.advanceClock()
             }
         }
         guard presentsWindow else { return }

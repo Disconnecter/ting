@@ -10,6 +10,7 @@ private actor FakeScheduleService: ScheduleServing {
     var data: ScheduleData
     var requestedAccess: ScheduleAccess
     var loads: [[String]?] = []
+    private(set) var ranges: [Range<Date>] = []
     var requests = 0
 
     init(data: ScheduleData, requestedAccess: ScheduleAccess = .fullAccess) {
@@ -19,6 +20,7 @@ private actor FakeScheduleService: ScheduleServing {
 
     func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData {
         loads.append(calendarIDs)
+        ranges.append(start..<end)
         return data
     }
 
@@ -83,6 +85,38 @@ final class ScheduleServiceTests: XCTestCase {
         await Task.yield()
         controller.close()
         XCTAssertFalse(controller.isOpen)
+    }
+
+    func testOpenScheduleRefreshesWindowOnlyAtDayOrTimeZoneChange() async throws {
+        let midnight = Date(timeIntervalSince1970: 86_400)
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar]))
+        let model = ScheduleModel(service: service)
+        let controller = ScheduleController(model: model, presentsWindow: false)
+        model.setOpen(true)
+        await model.refresh(at: midnight.addingTimeInterval(-120), calendar: gregorian)
+        XCTAssertNil(controller.glance(at: midnight)) // Selecta disabled
+
+        let beforeMidnight = midnight.addingTimeInterval(-60)
+        await controller.advanceClock(to: beforeMidnight, calendar: gregorian)
+        XCTAssertEqual(model.now, beforeMidnight)
+        let beforeRanges = await service.ranges
+        XCTAssertEqual(beforeRanges.count, 1)
+
+        let afterMidnight = midnight.addingTimeInterval(30)
+        await controller.advanceClock(to: afterMidnight, calendar: gregorian)
+        let afterRanges = await service.ranges
+        XCTAssertEqual(afterRanges.count, 2)
+        XCTAssertEqual(afterRanges.last, midnight..<midnight.addingTimeInterval(7 * 86_400))
+
+        gregorian.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 3_600))
+        await controller.advanceClock(to: afterMidnight, calendar: gregorian)
+        await controller.advanceClock(to: afterMidnight.addingTimeInterval(60), calendar: gregorian)
+        let finalRanges = await service.ranges
+        XCTAssertEqual(finalRanges.count, 3)
+        XCTAssertEqual(finalRanges.last?.lowerBound, midnight.addingTimeInterval(-3_600))
+        controller.close()
     }
 
     func testNavigationStartsAtNextEventAndMovesWithinBounds() async {

@@ -126,6 +126,7 @@ final class ScheduleModel {
     @ObservationIgnored private var selectaCurrentPercent = SelectaCurrentEventPercent.half
     @ObservationIgnored private let service: any ScheduleServing
     @ObservationIgnored private var refreshSerial = 0
+    @ObservationIgnored private var requestedRange: Range<Date>?
     @ObservationIgnored private var snapshotRange: Range<Date>?
     @ObservationIgnored private var storeRevision = 0
     @ObservationIgnored private(set) var isSnapshotStale = false
@@ -216,24 +217,33 @@ final class ScheduleModel {
 
     func showMessage(_ text: String) { message = text }
 
-    func refresh(at date: Date = Date()) async {
+    func needsNewScheduleWindow(at date: Date, calendar: Calendar) -> Bool {
+        requestedRange != Self.scheduleWindow(at: date, calendar: calendar)
+    }
+
+    private static func scheduleWindow(at date: Date, calendar: Calendar) -> Range<Date> {
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: SchedulePlanner.defaultDayCount, to: start)
+            ?? start.addingTimeInterval(Double(SchedulePlanner.defaultDayCount) * 86_400)
+        return start..<end
+    }
+
+    func refresh(at date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
         refreshSerial += 1
         let serial = refreshSerial
         let revision = storeRevision
         updateNow(date)
         isLoading = true
         defer { if serial == refreshSerial { isLoading = false } }
-        let calendar = Calendar.autoupdatingCurrent
-        let start = calendar.startOfDay(for: date)
-        let end = calendar.date(byAdding: .day, value: SchedulePlanner.defaultDayCount, to: start)
-            ?? start.addingTimeInterval(Double(SchedulePlanner.defaultDayCount) * 86_400)
+        let range = Self.scheduleWindow(at: date, calendar: calendar)
+        requestedRange = range
         do {
-            let data = try await service.load(from: start, to: end, calendarIDs: selectedCalendarIDs)
+            let data = try await service.load(from: range.lowerBound, to: range.upperBound, calendarIDs: selectedCalendarIDs)
             guard serial == refreshSerial, revision == storeRevision else { return }
             if access != data.access { access = data.access }
             if calendars != data.calendars { calendars = data.calendars }
             if events != data.events { events = data.events }
-            snapshotRange = data.access.canRead ? start..<end : nil
+            snapshotRange = data.access.canRead ? range : nil
             isSnapshotStale = false
             reconcileSelection()
             if message != nil { message = nil }
