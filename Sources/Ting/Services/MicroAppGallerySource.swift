@@ -3,8 +3,30 @@ import TingCore
 
 /// Only the official GitHub gallery is fetched; browsing does not download any micro-app files.
 enum MicroAppGallerySource {
-    static let webURL = URL(string: "https://github.com/bobuk-io/ting/tree/main/docs/micro-apps/gallery")!
-    private static let rawURL = URL(string: "https://raw.githubusercontent.com/bobuk-io/ting/main/docs/micro-apps/gallery/")!
+    struct Review: Sendable {
+        let listing: MicroAppGallery.Listing
+        let data: Data
+        let yaml: String
+
+        init(listing: MicroAppGallery.Listing, data: Data, maxTimeLimit: Int) throws {
+            self.listing = listing
+            self.data = data
+            yaml = try listing.validate(data, maxTimeLimit: maxTimeLimit)
+        }
+    }
+
+    static func webURL(tingVersion: String) -> URL? {
+        galleryURL(under: "https://github.com/bobuk-io/ting/tree", tingVersion: tingVersion)
+    }
+
+    static func rawURL(tingVersion: String) -> URL? {
+        galleryURL(under: "https://raw.githubusercontent.com/bobuk-io/ting", tingVersion: tingVersion)
+    }
+
+    private static func galleryURL(under root: String, tingVersion: String) -> URL? {
+        guard tingVersion.wholeMatch(of: #/[0-9]+\.[0-9]+\.[0-9]+/#) != nil else { return nil }
+        return URL(string: "\(root)/v\(tingVersion)/docs/micro-apps/gallery/")
+    }
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -26,16 +48,18 @@ enum MicroAppGallerySource {
         return nil
     }()
 
-    static func index() async throws -> MicroAppGallery {
-        let data = try await fetch("catalog.json", limit: MicroAppGallery.maxIndexSize)
+    static func index(tingVersion: String) async throws -> MicroAppGallery {
+        let data = try await fetch("catalog.json", tingVersion: tingVersion, limit: MicroAppGallery.maxIndexSize)
         return try MicroAppGallery.decode(data)
     }
 
-    static func download(_ listing: MicroAppGallery.Listing) async throws -> Data {
-        try await fetch(listing.fileName, limit: MicroAppChecker.maxFileSize)
+    static func review(_ listing: MicroAppGallery.Listing, tingVersion: String, maxTimeLimit: Int) async throws -> Review {
+        let data = try await fetch(listing.fileName, tingVersion: tingVersion, limit: MicroAppChecker.maxFileSize)
+        try Task.checkCancellation()
+        return try Review(listing: listing, data: data, maxTimeLimit: maxTimeLimit)
     }
 
-    private static func fetch(_ fileName: String, limit: Int) async throws -> Data {
+    private static func fetch(_ fileName: String, tingVersion: String, limit: Int) async throws -> Data {
         if let previewFolder {
             let file = try FileHandle(forReadingFrom: previewFolder.appendingPathComponent(fileName))
             defer { try? file.close() }
@@ -43,7 +67,8 @@ enum MicroAppGallerySource {
             guard data.count <= limit else { throw MicroAppGallery.Problem.tooLarge }
             return data
         }
-        let (bytes, response) = try await session.bytes(from: rawURL.appendingPathComponent(fileName))
+        guard let directory = rawURL(tingVersion: tingVersion) else { throw URLError(.badURL) }
+        let (bytes, response) = try await session.bytes(from: directory.appendingPathComponent(fileName))
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)

@@ -1,9 +1,13 @@
 # Ting Micro-app Gallery
 
 Open **Settings → Micro-apps → Browse Gallery** to browse or search these starter
-apps. Install one, then record an optional hotkey or find it in launcha. Ting does
-not run it or grant approval on install. On first run of new code, review the file
-before approving it.
+apps. Choose **Review YAML** to see the verified source before clicking **Install**.
+Then record an optional hotkey or find the app in launcha. Ting does not run it or
+grant approval on install. On first run of new code, review the file before
+approving it.
+
+The in-app catalog and YAML come from the release tag of the running Ting version,
+not `main`. Gallery changes reach the app with the next Ting release.
 
 | Micro-app | What it does |
 | --- | --- |
@@ -31,8 +35,9 @@ listing, not automatically approved to run. Local files are never overwritten.
    `shasum -a 256 docs/micro-apps/gallery/<id>.yaml`, and update it when bytes change.
    Run `swift test --filter MicroAppGallery` to check the published catalog.
 4. Review the whole YAML, including scripts, data access, and external commands,
-   against the listing before merging. Merge publishes it to the gallery. Ting
-   never updates an already installed file automatically.
+   against the listing before merging. The listing appears on GitHub after merge
+   and in Ting once included in a release. Ting never updates an already installed
+   file automatically.
 
 ## Preview a local catalog
 

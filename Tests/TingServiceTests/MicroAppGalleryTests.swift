@@ -100,10 +100,26 @@ final class MicroAppGalleryTests: XCTestCase {
         }
     }
 
-    func testInstallKeepsExactBytesAndDoesNotGrantApproval() throws {
+    func testGalleryURLsPinToTheRunningReleaseTag() throws {
+        let rawURL = try XCTUnwrap(MicroAppGallerySource.rawURL(tingVersion: "0.7.29"))
+        XCTAssertEqual(rawURL.appendingPathComponent("catalog.json").absoluteString,
+                       "https://raw.githubusercontent.com/bobuk-io/ting/v0.7.29/docs/micro-apps/gallery/catalog.json")
+        XCTAssertEqual(rawURL.appendingPathComponent(try fixture().0.fileName).absoluteString,
+                       "https://raw.githubusercontent.com/bobuk-io/ting/v0.7.29/docs/micro-apps/gallery/count-text.yaml")
+        XCTAssertEqual(MicroAppGallerySource.webURL(tingVersion: "0.7.29")?.absoluteString,
+                       "https://github.com/bobuk-io/ting/tree/v0.7.29/docs/micro-apps/gallery/")
+        for invalid in ["main", "", "0.7.29/../../main"] {
+            XCTAssertNil(MicroAppGallerySource.rawURL(tingVersion: invalid))
+        }
+    }
+
+    func testReviewKeepsExactBytesWithoutInstallingOrGrantingApproval() throws {
         let (listing, data) = try fixture()
         let (store, environment) = try store()
-        try store.installFromGallery(data, listing: listing)
+        let review = try MicroAppGallerySource.Review(listing: listing, data: data, maxTimeLimit: store.maxTimeLimit)
+        XCTAssertEqual(review.yaml, try XCTUnwrap(String(data: data, encoding: .utf8)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.folderURL.path))
+        try store.installFromGallery(review.data, listing: review.listing)
         let destination = store.folderURL.appendingPathComponent(listing.fileName)
         XCTAssertEqual(try Data(contentsOf: destination), data)
         let catalog = store.load()
@@ -122,6 +138,10 @@ final class MicroAppGalleryTests: XCTestCase {
         let (store, _) = try store()
         var extra = data
         extra.append(0x0A)
+        XCTAssertThrowsError(try MicroAppGallerySource.Review(listing: listing, data: extra,
+                                                              maxTimeLimit: store.maxTimeLimit)) {
+            XCTAssertEqual($0 as? MicroAppGallery.Problem, .hashMismatch)
+        }
         XCTAssertThrowsError(try store.installFromGallery(extra, listing: listing)) {
             XCTAssertEqual($0 as? MicroAppGallery.Problem, .hashMismatch)
         }

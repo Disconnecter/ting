@@ -9,7 +9,8 @@ struct MicroAppGalleryView: View {
     @State private var query = ""
     @State private var catalogError: String?
     @State private var refresh = 0
-    @State private var installing: MicroAppGallery.Listing?
+    @State private var loadingReview: MicroAppGallery.Listing?
+    @State private var review: MicroAppGallerySource.Review?
     @State private var installed: MicroAppGallery.Listing?
     @State private var installError: String?
 
@@ -32,26 +33,55 @@ struct MicroAppGalleryView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 MicroHotkeyCell(micro: installed.id)
                     .id(installed.id)
+            } else if let review {
+                reviewContent(review)
             } else {
                 catalogContent
             }
+            if let installError {
+                Label(installError, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Color.tingAmber).textSelection(.enabled)
+            }
             HStack {
-                Link("View on GitHub", destination: MicroAppGallerySource.webURL)
-                if installed == nil, gallery != nil || catalogError != nil {
-                    Button("Refresh") { refresh += 1 }.disabled(installing != nil)
+                if let url = MicroAppGallerySource.webURL(tingVersion: tingVersion) {
+                    Link("View on GitHub", destination: url)
+                }
+                if installed == nil, review == nil, gallery != nil || catalogError != nil {
+                    Button("Refresh") { refresh += 1 }.disabled(loadingReview != nil)
                 }
                 Spacer()
-                if installed != nil {
-                    Button("Back to Gallery") { installed = nil }
+                if let review {
+                    Button("Back to Gallery") {
+                        self.review = nil
+                        installError = nil
+                    }
+                    Button("Install") { install(review) }
+                        .accessibilityLabel("Install \(review.listing.title)")
+                } else {
+                    if installed != nil { Button("Back to Gallery") { installed = nil } }
+                    Button("Done") { dismiss() }
                 }
-                Button("Done") { dismiss() }
             }
         }
         .padding(20)
         .frame(width: 560)
         .task(id: refresh) { await load() }
-        .task(id: installing?.id) {
-            if let listing = installing { await install(listing) }
+        .task(id: loadingReview?.id) {
+            if let listing = loadingReview { await loadReview(listing) }
+        }
+    }
+
+    private func reviewContent(_ review: MicroAppGallerySource.Review) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Review YAML for \(review.listing.title)")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView([.vertical, .horizontal]) {
+                Text(verbatim: review.yaml)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(8)
+            }
+            .frame(height: 320)
         }
     }
 
@@ -63,10 +93,6 @@ struct MicroAppGalleryView: View {
                 PickerSearchField(text: $query, placeholder: "Search micro-apps",
                                   accessibilityLabel: "Search the Micro-app Gallery", palette: TingPickerStyle.palette)
                 galleryResults(gallery.matching(query))
-            }
-            if let installError {
-                Label(installError, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Color.tingAmber).textSelection(.enabled)
             }
         } else if let catalogError {
             Label(catalogError, systemImage: "exclamationmark.triangle").foregroundStyle(Color.tingAmber)
@@ -113,12 +139,12 @@ struct MicroAppGalleryView: View {
                 Text("Already local").foregroundStyle(.secondary)
             } else if !listing.supports(tingVersion: tingVersion) {
                 Text("Needs Ting \(listing.minimumTingVersion) or newer").foregroundStyle(.secondary)
-            } else if installing?.id == listing.id {
-                ProgressView().controlSize(.small).accessibilityLabel("Installing \(listing.title)")
+            } else if loadingReview?.id == listing.id {
+                ProgressView().controlSize(.small).accessibilityLabel("Loading YAML for \(listing.title)")
             } else {
-                Button("Install") { installing = listing }
-                    .accessibilityLabel("Install \(listing.title)")
-                    .disabled(installing != nil)
+                Button("Review YAML") { loadingReview = listing }
+                    .accessibilityLabel("Review YAML for \(listing.title)")
+                    .disabled(loadingReview != nil)
             }
         }
     }
@@ -128,7 +154,7 @@ struct MicroAppGalleryView: View {
         catalogError = nil
         installError = nil
         do {
-            let index = try await MicroAppGallerySource.index()
+            let index = try await MicroAppGallerySource.index(tingVersion: tingVersion)
             try Task.checkCancellation()
             gallery = index
         } catch {
@@ -137,17 +163,29 @@ struct MicroAppGalleryView: View {
         }
     }
 
-    private func install(_ listing: MicroAppGallery.Listing) async {
+    private func loadReview(_ listing: MicroAppGallery.Listing) async {
         installError = nil
         do {
-            let data = try await MicroAppGallerySource.download(listing)
+            let candidate = try await MicroAppGallerySource.review(
+                listing, tingVersion: tingVersion, maxTimeLimit: model.config.microApps.maxTimeout
+            )
             try Task.checkCancellation()
-            try model.installGalleryMicroApp(data, listing: listing)
-            installed = listing
+            review = candidate
         } catch {
             guard !Task.isCancelled else { return }
-            installError = "Could not install \(listing.title): \(error.localizedDescription)"
+            installError = "Could not load YAML for \(listing.title): \(error.localizedDescription)"
         }
-        installing = nil
+        loadingReview = nil
+    }
+
+    private func install(_ review: MicroAppGallerySource.Review) {
+        installError = nil
+        do {
+            try model.installGalleryMicroApp(review.data, listing: review.listing)
+            installed = review.listing
+            self.review = nil
+        } catch {
+            installError = "Could not install \(review.listing.title): \(error.localizedDescription)"
+        }
     }
 }

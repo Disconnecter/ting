@@ -20,9 +20,10 @@ public struct MicroAppGallery: Decodable, Sendable {
             return !current.lexicographicallyPrecedes(minimum)
         }
 
-        /// Validate exact bytes before installing. No local libraries are supplied: gallery apps
-        /// must work as standalone files. Validation parses the file but never runs it.
-        public func validate(_ data: Data, maxTimeLimit: Int = MicroAppChecker.maxTimeLimit) throws {
+        /// Validates exact bytes and returns their YAML for review. No local libraries are supplied:
+        /// gallery apps must work as standalone files. Validation parses the file but never runs it.
+        @discardableResult
+        public func validate(_ data: Data, maxTimeLimit: Int = MicroAppChecker.maxTimeLimit) throws -> String {
             guard data.count <= MicroAppChecker.maxFileSize else { throw Problem.tooLarge }
             guard MicroAppApprovals.hash(data) == sha256 else { throw Problem.hashMismatch }
             guard let text = String(data: data, encoding: .utf8) else {
@@ -34,6 +35,7 @@ public struct MicroAppGallery: Decodable, Sendable {
                 guard app.id == id else { throw Problem.wrongID }
                 guard !app.hidden else { throw Problem.invalidApp("Gallery micro-apps must be visible.") }
             }
+            return text
         }
     }
 
