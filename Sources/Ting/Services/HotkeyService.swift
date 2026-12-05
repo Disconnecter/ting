@@ -15,6 +15,7 @@ final class HotkeyService {
         case launcha
         case clipbawd
         case chatta
+        case emojja
         case application(Int)
         case micro(Int)
         case window(Int)
@@ -33,6 +34,7 @@ final class HotkeyService {
             case .launcha: self = .launcha
             case .clipbawd: self = .clipbawd
             case .chatta: self = .chatta
+            case .emojja: self = .emojja
             }
         }
 
@@ -40,6 +42,7 @@ final class HotkeyService {
             switch self {
             case .alternateLeader: Self.clipbawdID + 1
             case .chatta: Self.clipbawdID + 2
+            case .emojja: Self.clipbawdID + 3
             case .leader: 1
             case .launcha: 2
             case .clipbawd: Self.clipbawdID
@@ -57,6 +60,7 @@ final class HotkeyService {
             case Self.clipbawdID: self = .clipbawd
             case Self.clipbawdID + 1: self = .alternateLeader
             case Self.clipbawdID + 2: self = .chatta
+            case Self.clipbawdID + 3: self = .emojja
             case Self.microBase..<Self.clipbawdID: self = .micro(Int(rawValue - Self.microBase))
             case Self.windowBase..<Self.microBase: self = .window(Int(rawValue - Self.windowBase))
             default: self = .application(Int(rawValue - 3))
@@ -69,6 +73,7 @@ final class HotkeyService {
             case .launcha: "open launcha"
             case .clipbawd: "open clipbawd"
             case .chatta: "open chatta"
+            case .emojja: "open emojja"
             case .application: "open an application"
             case .micro: "start a micro-app"
             case .window: "move a window"
@@ -146,6 +151,7 @@ final class HotkeyService {
             case .launcha: role = "launcha"
             case .clipbawd: role = "clipbawd"
             case .chatta: role = "chatta"
+            case .emojja: role = "emojja"
             case .application: role = "another application"
             case .micro: role = "another micro-app"
             case .window: role = "another window command"
@@ -156,7 +162,7 @@ final class HotkeyService {
         let repeats: Bool
         switch slot {
         case .application, .micro, .window: repeats = false
-        case .leader, .alternateLeader, .launcha, .clipbawd, .chatta: repeats = true
+        case .leader, .alternateLeader, .launcha, .clipbawd, .chatta, .emojja: repeats = true
         }
         center.register(hotkey, id: slot.rawValue, repeats: repeats,
                         onPress: { [weak self] time in self?.onPress?(slot, time) },

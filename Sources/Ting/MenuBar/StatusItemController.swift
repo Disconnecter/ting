@@ -84,7 +84,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         let launchaIssues: Set<ConfigIssue.Kind> = [.missingLeader, .invalidLeader, .invalidAlternateLeader, .invalidLaunchaHotkey, .launchaHotkeyConflict,
                                                     .invalidClipbawdHotkey, .clipbawdHotkeyConflict,
-                                                    .invalidChattaHotkey, .chattaHotkeyConflict]
+                                                    .invalidChattaHotkey, .chattaHotkeyConflict,
+                                                    .invalidEmojjaHotkey, .emojjaHotkeyConflict]
         if let error = model.configError ?? model.issues.first(where: { !launchaIssues.contains($0.kind) })?.message {
             problems.addItem(note(error, symbol: "exclamationmark.triangle"))
         }
@@ -131,6 +132,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if model.isPaused { chatta.action = nil }
         menu.addItem(chatta)
         if let problem = model.chattaHotkeyProblem {
+            problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
+        }
+        let emojja = item("Open Emojja", #selector(openEmojja))
+        if let hotkey = model.config.emojja.hotkey, model.emojjaHotkeyProblem == nil {
+            emojja.title = "Open Emojja (\(hotkey.display))"
+        }
+        if model.isPaused { emojja.action = nil }
+        menu.addItem(emojja)
+        if let problem = model.emojjaHotkeyProblem {
             problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
         }
 
@@ -201,6 +211,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         DispatchQueue.main.async { MainActor.assumeIsolated { self.model.openSchedule() } }
     }
     @objc private func openChatta() { model.openChatta() }
+    @objc private func openEmojja() {
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.model.openEmojja() } }
+    }
     @objc private func configureWithChatta() { model.openChatta(mode: .configure) }
     @objc private func togglePause() { model.isPaused.toggle() }
     @objc private func showSettings() { openSettings() }

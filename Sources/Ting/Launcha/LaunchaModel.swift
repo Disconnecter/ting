@@ -17,6 +17,7 @@ struct LaunchaRow: Identifiable, Equatable {
         case clipbawd
         case schedule
         case chatta
+        case emojja
         case lowkeySite(URL)
         /// A System Settings pane, by its `x-apple.systempreferences:` URL.
         case settingsPane(URL)
@@ -36,7 +37,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .clipbawd, .schedule, .chatta, .calculation, .settingsPane: nil
+        case .clipbawd, .schedule, .chatta, .emojja, .calculation, .settingsPane: nil
         }
     }
     var isFile: Bool { if case .file = kind { true } else { false } }
@@ -87,6 +88,7 @@ private enum LaunchaEntry {
     case clipbawd
     case schedule
     case chatta
+    case emojja
 
     var candidate: LaunchaCandidate {
         switch self {
@@ -99,6 +101,8 @@ private enum LaunchaEntry {
                                          searchNames: ["calendar", "events", "agenda", "availability", "daily plan", "today"])
         case .chatta: LaunchaCandidate(id: "ting:chatta", name: "Chatta", target: .url("ting:chatta"),
                                        searchNames: ["chat", "agent", "ai"])
+        case .emojja: LaunchaCandidate(id: "ting:emojja", name: "Emojja", target: .url("ting:emojja"),
+                                       searchNames: ["emoji", "symbols", "smiley", "characters"])
         }
     }
 
@@ -128,6 +132,9 @@ private enum LaunchaEntry {
         case .chatta:
             kind = .chatta
             detail = "AI agent chat"
+        case .emojja:
+            kind = .emojja
+            detail = "Emoji and symbols"
         }
         let match = candidate
         var row = LaunchaRow(id: match.id, kind: kind, name: match.name, detail: detail)
@@ -189,6 +196,7 @@ final class LaunchaModel {
     @ObservationIgnored var onOpenClipbawd: (() -> Void)?
     @ObservationIgnored var onOpenSchedule: (() -> Void)?
     @ObservationIgnored var onOpenChatta: (() -> Void)?
+    @ObservationIgnored var onOpenEmojja: (() -> Void)?
     var clipbawdEnabled = false {
         didSet { if clipbawdEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
     }
@@ -197,6 +205,9 @@ final class LaunchaModel {
     }
     var chattaEnabled = false {
         didSet { if chattaEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
+    }
+    var emojjaEnabled = false {
+        didSet { if emojjaEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
     }
     /// A query of digits and an operator shows its value first (`launcha.calculator`).
     var calculator = true {
@@ -417,6 +428,9 @@ final class LaunchaModel {
         case .chatta:
             if !reveal { onOpenChatta?() }
             return nil
+        case .emojja:
+            if !reveal { onOpenEmojja?() }
+            return nil
         case .lowkeySite(let url):
             guard !reveal else { return nil }
             outcome = await opener.openLowkeySite(url, name: row.name)
@@ -586,6 +600,7 @@ final class LaunchaModel {
         if clipbawdEnabled { entries.append(.clipbawd) }
         if scheduleEnabled { entries.append(.schedule) }
         if chattaEnabled { entries.append(.chatta) }
+        if emojjaEnabled { entries.append(.emojja) }
         entries.append(contentsOf: microApps.map(LaunchaEntry.micro))
         entries.append(contentsOf: lowkeySites.map(LaunchaEntry.site))
         if systemSettings { entries.append(contentsOf: SystemSettingsPane.all.map(LaunchaEntry.settingsPane)) }

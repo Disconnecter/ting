@@ -281,6 +281,8 @@ private struct ResultRow: View {
                     Image(systemName: "calendar").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .chatta = row.kind {
                     Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                } else if case .emojja = row.kind {
+                    Image(systemName: "face.smiling").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if row.isLowkeySite {
                     Image(systemName: "globe").font(.system(size: 16)).frame(width: 24, height: 24)
                 } else if case .settingsPane = row.kind, let app = ResultRow.systemSettingsApp {
@@ -354,6 +356,7 @@ private struct ResultRow: View {
         if case .schedule = row.kind { return "Open My Schedule calendar" }
         if case .chatta = row.kind { return "Open Chatta agent chat" }
         if row.isSettingsPane { return "Open \(row.name) in System Settings" }
+        if case .emojja = row.kind { return "Open Emojja emoji and symbols" }
         return row.isApp ? row.name : row.url?.path ?? row.name
     }
 
@@ -367,6 +370,7 @@ private struct ResultRow: View {
         case .clipbawd: "Clipbawd, clipboard history"
         case .schedule: "My Schedule, calendar events and availability"
         case .chatta: "Chatta, AI agent chat"
+        case .emojja: "Emojja, emoji and symbols"
         case .lowkeySite: "\(row.name), lowkey site. \(row.detail)"
         case .settingsPane: "\(row.name), System Settings pane"
         }
@@ -381,6 +385,7 @@ private struct ResultRow: View {
         case .clipbawd: "Opens clipboard history"
         case .schedule: "Opens upcoming calendar events and availability"
         case .chatta: "Opens Chatta agent chat"
+        case .emojja: "Opens the emoji and symbols picker"
         case .lowkeySite: "Opens the site in its lowkey profile"
         case .settingsPane: "Opens the pane in System Settings"
         }

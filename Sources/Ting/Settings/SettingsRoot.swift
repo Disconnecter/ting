@@ -120,6 +120,7 @@ struct SettingsRoot: View {
                         case .schedule: ScheduleSettingsView()
                         case .clipbawd: ClipbawdSettingsView(searchTarget: target)
                         case .chatta: ChattaSettingsView()
+                        case .emojja: EmojjaSettingsView()
                         case .microApps:
                             Form { MicroAppsSection().id("micro-apps") }.tingSettingsForm()
                         case .advanced: AdvancedSettings()
@@ -209,6 +210,7 @@ private extension SettingsPage {
         case .schedule: "Upcoming events, availability and calendar selection."
         case .clipbawd: "Choose what to keep and when to forget it."
         case .chatta: "Talk to a local ACP agent or let it configure Ting."
+        case .emojja: "Pick emoji and symbols and paste them where you type."
         case .microApps: "Your tools, diagnostics and permissions."
         case .advanced: "Configuration files and backups."
         }
@@ -234,7 +236,7 @@ private struct GeneralSettings: View {
             if !activation {
             Section {
                 ThemeSettingsFormRows(theme: model.theme)
-                SettingsToggle("Show panel title", detail: "Keep the title row above selecta, launcha and Clipbawd. The leader symbol and input always stay visible.",
+                SettingsToggle("Show panel title", detail: "Keep the title row above selecta, launcha, Clipbawd and Emojja. The leader symbol and input always stay visible.",
                                isOn: model.binding(\.showPanelHeader))
             } header: { SettingsSectionTitle("Appearance") }
             .id("appearance")

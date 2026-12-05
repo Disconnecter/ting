@@ -10,6 +10,14 @@ import BobukSystem
 protocol MicroAppKeyboardSending: AnyObject {
     /// Sends `action` to `target`, which must still be the app in front.
     func send(_ action: MicroAppKeyboardAction, to target: MicroAppTarget?) async throws
+    /// Pastes `text` into `target` while a Ting panel keeps the keyboard, and puts the clipboard back.
+    func pasteKeepingPanel(_ text: String, in target: MicroAppTarget?) async throws
+}
+
+extension MicroAppKeyboardSending {
+    func pasteKeepingPanel(_ text: String, in target: MicroAppTarget?) async throws {
+        try await send(.paste(text, keepOnClipboard: false), to: target)
+    }
 }
 
 @MainActor
@@ -40,20 +48,42 @@ final class MicroAppKeyboard: MicroAppKeyboardSending {
             }
             try await Task.sleep(nanoseconds: UInt64(Self.keySettle * 1_000_000_000))
         case .paste(let text, let keep):
-            let saved = keep ? nil : MicroAppPasteboardSnapshot(pasteboard)
-            pasteboard.clearContents()
-            let item = NSPasteboardItem()
-            item.setString(text, forType: .string)
-            // Clipboard managers leave out text that Ting puts back right away.
-            if !keep { item.setData(Data(), forType: MicroAppPasteboardSnapshot.transient) }
-            pasteboard.writeObjects([item])
-            let ours = pasteboard.changeCount
-            post(.combo(keyCode: KeyCodes.ansi["v"]!, modifiers: .command))
-            guard let saved else { return }
-            try? await Task.sleep(nanoseconds: UInt64(Self.pasteSettle * 1_000_000_000))
-            // Something else copied in the meantime: that stays.
-            if pasteboard.changeCount == ours { saved.restore(to: pasteboard) }
+            try await paste(text, keep: keep)
         }
+    }
+
+    /// ⌘V goes straight to `target`'s process instead of the keyboard focus, so a Ting panel can stay
+    /// open with the keyboard: Ting's panels never activate Ting, and the app hands ⌘V to its own
+    /// focused window.
+    func pasteKeepingPanel(_ text: String, in target: MicroAppTarget?) async throws {
+        guard let target, target.pid != ProcessInfo.processInfo.processIdentifier else {
+            throw MicroAppInputError(message: "Ting was in front when Emojja opened, so there is no app to paste into.")
+        }
+        try MicroAppAccessibility.require()
+        if IsSecureEventInputEnabled() {
+            throw MicroAppInputError(message: "A password field holds the keyboard (secure input), so Ting sent nothing.")
+        }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else {
+            throw MicroAppInputError(message: "\(target.name) is no longer in front, so Ting sent nothing to it.")
+        }
+        try await paste(text, keep: false, pid: target.pid)
+    }
+
+    /// `pid` sends ⌘V to that process; nil to the keyboard focus.
+    private func paste(_ text: String, keep: Bool, pid: pid_t? = nil) async throws {
+        let saved = keep ? nil : MicroAppPasteboardSnapshot(pasteboard)
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        // Clipboard managers leave out text that Ting puts back right away.
+        if !keep { item.setData(Data(), forType: MicroAppPasteboardSnapshot.transient) }
+        pasteboard.writeObjects([item])
+        let ours = pasteboard.changeCount
+        post(.combo(keyCode: KeyCodes.ansi["v"]!, modifiers: .command), to: pid)
+        guard let saved else { return }
+        try? await Task.sleep(nanoseconds: UInt64(Self.pasteSettle * 1_000_000_000))
+        // Something else copied in the meantime: that stays.
+        if pasteboard.changeCount == ours { saved.restore(to: pasteboard) }
     }
 
     /// Presses ⌘V in `target` to paste what is on the clipboard now (a clipbawd item).
@@ -89,7 +119,7 @@ final class MicroAppKeyboard: MicroAppKeyboardSending {
     /// is not, when Ting may not send keys or when a password field holds the keyboard.
     private func ready(_ target: MicroAppTarget?) async throws {
         guard let target, target.pid != ProcessInfo.processInfo.processIdentifier else {
-            throw MicroAppInputError(message: "Ting was in front when the micro-app started, so there is no app to send to.")
+            throw MicroAppInputError(message: "Ting was in front, so there is no app to send to.")
         }
         try MicroAppAccessibility.require()
         if IsSecureEventInputEnabled() {
@@ -107,8 +137,9 @@ final class MicroAppKeyboard: MicroAppKeyboardSending {
     }
 
     /// Presses and releases one key with its modifiers. A letter, digit or sign is the key that
-    /// types it in the ASCII-capable layout, so `cmd+s` is Save in Dvorak too.
-    private func post(_ key: Hotkey) {
+    /// types it in the ASCII-capable layout, so `cmd+s` is Save in Dvorak too. `pid` sends it to that
+    /// process instead of the keyboard focus.
+    private func post(_ key: Hotkey, to pid: pid_t? = nil) {
         guard case .combo(var keyCode, let modifiers) = key else { return }
         if let name = KeyCodes.name(for: keyCode), name.count == 1, let local = KeyTranslator.keyCode(forLatin: name) { keyCode = local }
         var flags = CGEventFlags()
@@ -120,7 +151,7 @@ final class MicroAppKeyboard: MicroAppKeyboardSending {
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down) else { continue }
             event.flags = flags
-            event.post(tap: .cghidEventTap)
+            if let pid { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) }
         }
     }
 }

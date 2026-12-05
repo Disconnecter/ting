@@ -57,7 +57,7 @@ nothing needs a restart. **Never** write the approvals and remembered values in
 - Each item has `key`, an optional `label` (shown in the menu) and exactly one
   action: `items` (a group), `app` (a bundle identifier), `url` (any URL,
   including schemes such as `raycast://`), `micro` (a micro-app id), `open`
-  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"` or `"chatta"`) or `window`
+  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"` or `"emojja"`) or `window`
   (a focused-window command such as `"left-half"`, see [Window management](#window-management)).
 - `key`: any key except Esc, Delete, Forward Delete and the arrows, which move
   through the menu: a lower-case Latin letter or digit, a sign of the Latin layout
@@ -119,10 +119,13 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   `textScale` (0.8–2.0) sizes the chat text, headings, code and message field, and ⌘+, ⌘− and ⌘0 in
   the Chatta window change and save it; `sendKey` is `commandReturn` (⌘↩ sends, ↩ adds a line) or
   `return` (↩ sends, ⇧↩ or ⌥↩ adds a line, an input method's ↩ still confirms its text)),
+  `emojja` (`{"hotkey": null, "skinTone": "none"}`; `hotkey` opens Emojja, the emoji and symbols
+  picker (both are in **Settings › Emojja**); `skinTone` is `none`, `light`, `medium-light`, `medium`, `medium-dark` or `dark` and applies
+  to emoji that have skin tones),
   `windowManagement` (`{"gap": 0, "shortcuts": []}`; `gap` is 0–64 points at display edges and
   between adjacent tiles; each shortcut has a `command` and a `hotkey`, see
-  [Window management](#window-management)). The Clipbawd and Chatta hotkeys cannot match either
-  leader or another launcher hotkey. Clipbawd (while enabled), My Schedule and Chatta are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored.
+  [Window management](#window-management)). The Clipbawd, Chatta and Emojja hotkeys cannot match either
+  leader or another launcher hotkey. Clipbawd (while enabled), My Schedule, Chatta and Emojja are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored.
 - Approved micro-app templates can read `${clipboard[-1]}` (newest history entry), `${clipboard[-2]}`, etc. The snapshot is fixed at run start. Pass history to shell through `env:`; never interpolate it into code. Disabled/unavailable history, images, videos and missing entries fail explicitly. Files yield newline-separated paths. The headless runner has no session history.
 
 ### Ignored files
@@ -162,6 +165,16 @@ about 50 ms and `.gitignore` about 140 ms on the first search (75 ms after it); 
 50 shown files, so a search usually spends a few ms. launcha reads the newest 2,000 Spotlight results
 a search; "Search incomplete" means there were more and the ones read did not fill the list, for
 example because most were ignored. A longer query finds the rest.
+
+### Emojja
+
+Emojja is a grid of emoji and symbols (arrows, math, currency, Mac keys such as ⌘ ⌥ ⇧). Type to
+search names and keywords, or a group such as `food`; a query typed on the wrong keyboard layout
+works too. ←→↑↓ move, ⌘← and ⌘→ (or ⌘↑ and ⌘↓) jump between groups, ↩ or a click pastes into the app that was in
+front and puts the clipboard back, ⌥↩ pastes and keeps Emojja open, ⌘↩ copies, ⇧⌘⌫ forgets a recently used one. The last 20 used are
+listed first and kept in `~/Library/Application Support/Ting/emojja-recent.json`. The list ships with
+Ting (`Scripts/build_emojja_data.py` regenerates it); emoji that this Mac's fonts cannot draw are
+hidden, so an older macOS shows fewer.
 
 ### Settings and clipboard storage
 
@@ -272,8 +285,8 @@ id, as in a `micro` binding; `hotkey` uses the same syntax as `appHotkeys`.
 A start from the hotkey is the same as a start from the leader: the same
 approval panel on first use, and the app in front is the app of `context` and
 `output.to: [app]`. A micro-app may have several hotkeys; each hotkey starts one
-micro-app. Both leaders, `launcha.hotkey`, the enabled clipbawd hotkey and the
-chatta hotkey are reserved, and a micro-app hotkey wins over an `appHotkeys`
+micro-app. Both leaders, `launcha.hotkey`, the enabled clipbawd hotkey, the
+chatta and the emojja hotkeys are reserved, and a micro-app hotkey wins over an `appHotkeys`
 entry with the same key in a hand-written file, which is then disabled;
 launcha's editor refuses such a key. Invalid, reserved or duplicate entries produce validation issues, and
 `ting-micro check-config` also reports ids that do not load. Pausing Ting or

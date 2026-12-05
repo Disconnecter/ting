@@ -62,6 +62,7 @@ struct BindingsSettings: View {
                     Button("Clipbawd") { add(.open("", "Clipboard history", .clipbawd)) }
                     Button("My Schedule") { add(.open("", "My Schedule", .schedule)) }
                     Button("Chatta") { add(.open("", "Chatta", .chatta)) }
+                    Button("Emojja") { add(.open("", "Emoji", .emojja)) }
                     Button("launcha") { add(.open("", "Search", .launcha)) }
                     Menu("Window") {
                         ForEach(WindowCommand.allCases) { command in
