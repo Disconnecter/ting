@@ -19,7 +19,7 @@ final class ConfigStoreGuardTests: XCTestCase {
         var good = Config()
         good.leader = Hotkey(string: "ctrl+p")
         let broken = String(decoding: ConfigCodec.encode(good), as: UTF8.self)
-            .replacingOccurrences(of: "\"leader\"", with: "\"windowManagement\": {\"shortcuts\": [{\"command\": \"no-such-command\", \"hotkey\": \"ctrl+option+f\"}]}, \"leader\"")
+            .replacingOccurrences(of: "\"items\" : [", with: "\"items\" : [{\"key\": \"a\", \"app\": \"com.x\", \"url\": \"https://x\"}")
         try Data(broken.utf8).write(to: url)
 
         let store = ConfigStore(url: url)

@@ -84,6 +84,18 @@ public struct WindowShortcut: Equatable, Codable, Identifiable, Sendable {
     public var id: WindowCommand { command }
 }
 
+/// A window shortcut whose command this Ting does not know, from a newer Ting: saved back
+/// unchanged, never registered (#68).
+public struct UnsupportedWindowShortcut: Equatable, Codable, Sendable {
+    public var command: String
+    public var hotkey: Hotkey
+
+    public init(command: String, hotkey: Hotkey) {
+        self.command = command
+        self.hotkey = hotkey
+    }
+}
+
 /// Window movement preferences. Missing values in older configs get these defaults.
 public struct WindowManagementSettings: Equatable, Codable, Sendable {
     public static let gapRange: ClosedRange<Double> = 0...64
@@ -91,6 +103,8 @@ public struct WindowManagementSettings: Equatable, Codable, Sendable {
     /// Space in points at screen edges and between adjacent tiles.
     public var gap: Double = 0
     public var shortcuts: [WindowShortcut] = []
+    /// Entries of "shortcuts" with a command from a newer Ting; written after `shortcuts`.
+    public var unsupportedShortcuts: [UnsupportedWindowShortcut] = []
 
     public init() {}
 
@@ -101,13 +115,21 @@ public struct WindowManagementSettings: Equatable, Codable, Sendable {
         let defaults = WindowManagementSettings()
         let gap = try container.decodeIfPresent(Double.self, forKey: .gap) ?? defaults.gap
         self.gap = min(max(gap, Self.gapRange.lowerBound), Self.gapRange.upperBound)
-        shortcuts = try container.decodeIfPresent([WindowShortcut].self, forKey: .shortcuts) ?? defaults.shortcuts
+        shortcuts = defaults.shortcuts
+        for entry in try container.decodeIfPresent([UnsupportedWindowShortcut].self, forKey: .shortcuts) ?? [] {
+            if let command = WindowCommand(rawValue: entry.command) {
+                shortcuts.append(WindowShortcut(command: command, hotkey: entry.hotkey))
+            } else {
+                unsupportedShortcuts.append(entry)
+            }
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(gap, forKey: .gap)
-        try container.encode(shortcuts, forKey: .shortcuts)
+        let kept = shortcuts.map { UnsupportedWindowShortcut(command: $0.command.rawValue, hotkey: $0.hotkey) }
+        try container.encode(kept + unsupportedShortcuts, forKey: .shortcuts)
     }
 }
 

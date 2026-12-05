@@ -20,6 +20,9 @@ public struct Item: Equatable, Sendable, Codable {
         case open(TingPanel)
         /// Move or resize the focused macOS window.
         case window(WindowCommand)
+        /// An action this Ting does not know, such as a window command or a panel from a newer
+        /// Ting: `field` is its JSON key, `value` its text. It does not run, and is saved unchanged.
+        case unsupported(field: String, value: String)
     }
 
     /// A `SequenceKey` name.
@@ -65,7 +68,10 @@ public struct Item: Equatable, Sendable, Codable {
     // Decoding: exactly one of "items"/"app"/"url"/"micro"/"open" must be present; "key" is normalized with
     // SequenceKey.normalize ("A" → "a"); an invalid key or a wrong number of action fields throws
     // DecodingError.dataCorrupted. "label" is optional and defaults to "".
-    // Unknown fields are ignored. Encoding writes "key", "label" and exactly one action field.
+    // Unknown fields are ignored, except that an item without a known action field keeps its one
+    // other text field as an `unsupported` action, as does an unknown "open" or "window" value: a
+    // config from a newer Ting still loads, and saving keeps those bindings (#68).
+    // Encoding writes "key", "label" and exactly one action field.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: ItemCodingKeys.self)
         let rawKey = try container.decode(String.self, forKey: .key)
@@ -77,11 +83,16 @@ public struct Item: Equatable, Sendable, Codable {
         let app = try container.decodeIfPresent(String.self, forKey: .app)
         let url = try container.decodeIfPresent(String.self, forKey: .url)
         let micro = try container.decodeIfPresent(String.self, forKey: .micro)
-        let open = try container.decodeIfPresent(TingPanel.self, forKey: .open)
-        let window = try container.decodeIfPresent(WindowCommand.self, forKey: .window)
-        let actions: [Action] = [items.map(Action.group), app.map(Action.app), url.map(Action.url), micro.map(Action.micro),
-                                 open.map(Action.open), window.map(Action.window)]
+        let open = try container.decodeIfPresent(String.self, forKey: .open).map { value in
+            TingPanel(rawValue: value).map(Action.open) ?? .unsupported(field: "open", value: value)
+        }
+        let window = try container.decodeIfPresent(String.self, forKey: .window).map { value in
+            WindowCommand(rawValue: value).map(Action.window) ?? .unsupported(field: "window", value: value)
+        }
+        var actions: [Action] = [items.map(Action.group), app.map(Action.app), url.map(Action.url), micro.map(Action.micro),
+                                 open, window]
             .compactMap { $0 }
+        if actions.isEmpty, let other = try Self.unknownAction(in: decoder) { actions = [other] }
         guard actions.count == 1, let action = actions.first else {
             throw DecodingError.dataCorrupted(DecodingError.Context(
                 codingPath: container.codingPath,
@@ -103,11 +114,33 @@ public struct Item: Equatable, Sendable, Codable {
         case .micro(let id): try container.encode(id, forKey: .micro)
         case .open(let panel): try container.encode(panel, forKey: .open)
         case .window(let command): try container.encode(command, forKey: .window)
+        case .unsupported(let field, let value):
+            var other = encoder.container(keyedBy: AnyItemKey.self)
+            try other.encode(value, forKey: AnyItemKey(field))
         }
+    }
+
+    /// The one text field of an item that has no known action field: an action of a newer Ting.
+    /// Nil when there is none or more than one.
+    private static func unknownAction(in decoder: Decoder) throws -> Action? {
+        let container = try decoder.container(keyedBy: AnyItemKey.self)
+        let known = Set(["key", "label"])
+        let fields = container.allKeys.filter { !known.contains($0.stringValue) }
+        guard fields.count == 1, let field = fields.first,
+              let value = try? container.decode(String.self, forKey: field) else { return nil }
+        return .unsupported(field: field.stringValue, value: value)
     }
 
     private enum ItemCodingKeys: String, CodingKey {
         case key, label, items, app, url, micro, open, window
+    }
+
+    private struct AnyItemKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(_ string: String) { stringValue = string }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
     }
 }
 
@@ -809,6 +842,8 @@ public struct ConfigIssue: Equatable, Sendable {
         case emptyTarget
         /// A url that does not parse as a URL with a scheme.
         case invalidURL
+        /// A binding or window shortcut from a newer Ting: kept in the file, but it does not run.
+        case needsNewerTing
         /// The config has no leader yet.
         case missingLeader
         /// The leader is not `isValid`.
@@ -860,6 +895,10 @@ public enum ConfigValidator {
     public static func bindingIssues(in config: Config) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []
         validate(config.items, prefix: [], into: &issues)
+        for shortcut in config.windowManagement.unsupportedShortcuts {
+            issues.append(ConfigIssue(kind: .needsNewerTing, sequence: [],
+                                      message: "The window shortcut \(shortcut.hotkey.display) (\"\(shortcut.command)\") needs a newer Ting. It is kept but does not run."))
+        }
         return issues
     }
 
@@ -887,6 +926,9 @@ public enum ConfigValidator {
                 }
             case .open, .window:
                 break
+            case .unsupported(let field, let value):
+                issues.append(ConfigIssue(kind: .needsNewerTing, sequence: sequence,
+                                          message: "\(name) (\(field) \"\(value)\") needs a newer Ting. It is kept but does not run."))
             case .micro(let id):
                 // An id that is not loaded is fine: the binding shows as not working until the file appears.
                 if id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

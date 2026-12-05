@@ -1038,11 +1038,15 @@ final class AppModel {
             runWindowCommand(command)
             return
         }
+        if case .unsupported(let field, let value) = item.action {
+            toast.show("\(item.label.isEmpty ? value : item.label) (\(field) \"\(value)\") needs a newer Ting.")
+            return
+        }
         let id: String? = switch item.action {
         // A path is how launcha's index names an app without a bundle ID too.
         case .app(let target): Item.appPath(target).map { "app-path:" + $0 } ?? LaunchaCandidate.app(bundleID: target, name: "").id
         case .url(let url): LaunchaCandidate.url(url, name: "").id
-        case .group, .micro, .open, .window: nil
+        case .group, .micro, .open, .window, .unsupported: nil
         }
         let activated = runner.activateRunning(item)
         Task {

@@ -54,6 +54,41 @@ import Testing
         #expect(c.schedule.openShortcut == Hotkey(string: "cmd+return"))
         #expect(c.schedule.joinShortcut == Hotkey(string: "return"))
     }
+    /// Bindings and window shortcuts from a newer Ting load, do not run, and are saved unchanged (#68).
+    @Test func newerTingActionsAreKept() throws {
+        let config = try decode(#"""
+        {"items": [
+          {"key": "a", "label": "Wide", "window": "cycle-everything"},
+          {"key": "b", "open": "future-panel"},
+          {"key": "c", "label": "Later", "teleport": "home"},
+          {"key": "d", "window": "left-half"}
+        ],
+        "windowManagement": {"shortcuts": [
+          {"command": "left-half", "hotkey": "ctrl+option+left"},
+          {"command": "cycle-everything", "hotkey": "ctrl+option+c"}
+        ]}}
+        """#)
+        #expect(config.items.map(\.action) == [.unsupported(field: "window", value: "cycle-everything"),
+                                               .unsupported(field: "open", value: "future-panel"),
+                                               .unsupported(field: "teleport", value: "home"),
+                                               .window(.leftHalf)])
+        #expect(config.windowManagement.shortcuts.map(\.command) == [.leftHalf])
+        #expect(config.windowManagement.unsupportedShortcuts.map(\.command) == ["cycle-everything"])
+        let issues = ConfigValidator.bindingIssues(in: config).filter { $0.kind == .needsNewerTing }
+        #expect(issues.count == 4)
+        #expect(issues.first?.sequence == ["a"])
+        let text = String(decoding: ConfigCodec.encode(config), as: UTF8.self)
+        for written in [#""window" : "cycle-everything""#, #""open" : "future-panel""#, #""teleport" : "home""#,
+                        #""command" : "cycle-everything""#] {
+            #expect(text.contains(written), "\(written)")
+        }
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
+        // Still an error: no action at all, or two.
+        #expect(throws: ConfigError.self) { try decode(#"{"items": [{"key": "a"}]}"#) }
+        #expect(throws: ConfigError.self) { try decode(#"{"items": [{"key": "a", "app": "com.x", "url": "https://x"}]}"#) }
+        #expect(throws: ConfigError.self) { try decode(#"{"items": [{"key": "a", "foo": "x", "bar": "y"}]}"#) }
+    }
+
     /// An app without a bundle identifier is bound by its path (#77).
     @Test func appBindingByPath() throws {
         #expect(Item.appPath("com.apple.Safari") == nil)

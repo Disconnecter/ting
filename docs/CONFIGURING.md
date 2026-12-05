@@ -411,7 +411,9 @@ a window hotkey with the same key, which is then disabled; both editors refuse s
    Fix every problem. With a broken file Ting keeps its last good settings,
    shows the error in its menu and in Settings, and saves nothing over the file
    until it loads again, so a change in Settings never replaces your bindings
-   with the defaults.
+   with the defaults. A binding or window shortcut from a newer Ting (a window
+   command, a Ting window or an action this Ting does not know) is not an
+   error: it loads with a warning, does not run, and is saved back unchanged.
 5. Tell the person what changed and the backup path.
 
 ## Adding a micro-app with a key

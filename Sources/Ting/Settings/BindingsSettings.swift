@@ -199,6 +199,10 @@ struct BindingsSettings: View {
             .labelsHidden()
             .controlSize(.small)
             .accessibilityLabel("Window command for \(row.item.label)")
+        case .unsupported(let field, let value):
+            Label("\(field) \"\(value)\" needs a newer Ting", systemImage: "exclamationmark.triangle")
+                .font(.system(size: 12)).foregroundStyle(Color.tingAmber)
+                .help("Ting keeps this binding in the file but cannot run it. A newer Ting can.")
         }
     }
 
@@ -242,6 +246,7 @@ struct BindingsSettings: View {
         case .micro(let id): id
         case .open(let panel): panel.rawValue
         case .window(let command): command.title
+        case .unsupported(_, let value): value
         }
     }
 
@@ -255,7 +260,7 @@ struct BindingsSettings: View {
                 set: { text in
                     model.updateBinding(at: row.sequence) { item in
                         switch item.action {
-                        case .group, .open, .window: break
+                        case .group, .open, .window, .unsupported: break
                         case .app: item.action = .app(text)
                         case .url: item.action = .url(text)
                         case .micro: item.action = .micro(text)

@@ -54,9 +54,16 @@ public struct LaunchaCandidate: Hashable, Sendable, Identifiable {
         for binding in BindingTree.flatten(items) {
             let candidate: LaunchaCandidate
             switch binding.item.action {
-            case .group, .micro, .open, .window: continue
+            case .group, .micro, .open, .window, .unsupported: continue
             case .app(let bundleID):
-                candidate = .app(bundleID: bundleID, name: binding.item.label.isEmpty ? bundleID : binding.item.label)
+                if let path = Item.appPath(bundleID) {
+                    // As launcha's index names an app without a bundle ID.
+                    let url = URL(fileURLWithPath: path)
+                    let name = binding.item.label.isEmpty ? url.deletingPathExtension().lastPathComponent : binding.item.label
+                    candidate = LaunchaCandidate(id: "app-path:" + path, name: name, target: .url(url.absoluteString))
+                } else {
+                    candidate = .app(bundleID: bundleID, name: binding.item.label.isEmpty ? bundleID : binding.item.label)
+                }
             case .url(let url):
                 candidate = .url(url, name: binding.item.label.isEmpty ? url : binding.item.label)
             }

@@ -175,14 +175,14 @@ import Testing
         #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
     }
 
-    @Test func gapClampsAndUnknownCommandIsInvalid() throws {
+    @Test func gapClampsAndUnknownCommandIsKept() throws {
         let low = try ConfigCodec.decode(Data(#"{"windowManagement":{"gap":-4}}"#.utf8))
         let high = try ConfigCodec.decode(Data(#"{"windowManagement":{"gap":1000}}"#.utf8))
         #expect(low.windowManagement.gap == WindowManagementSettings.gapRange.lowerBound)
         #expect(high.windowManagement.gap == WindowManagementSettings.gapRange.upperBound)
-        #expect(throws: (any Error).self) {
-            try ConfigCodec.decode(Data(#"{"items":[{"key":"w","window":"sideways"}]}"#.utf8))
-        }
+        // A command from a newer Ting loads as unsupported (#68).
+        let newer = try ConfigCodec.decode(Data(#"{"items":[{"key":"w","window":"sideways"}]}"#.utf8))
+        #expect(newer.items == [Item(key: "w", label: "", action: .unsupported(field: "window", value: "sideways"))])
     }
 
     @Test func shortcutAssignmentProtectsEveryExistingOwner() throws {
