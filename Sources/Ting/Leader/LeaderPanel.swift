@@ -154,7 +154,7 @@ final class LeaderController: NSObject {
     var readScheduleGlance: (() -> ScheduleGlance?)?
     var refreshScheduleGlance: (() -> Void)?
     var onJoinMeeting: ((ScheduleGlance.Join) -> Bool)?
-    var onOpenScheduleEvent: ((String) -> Void)?
+    var onOpenScheduleEvent: ((String) -> Bool)?
 
     private var machine = LeaderMachine(items: [])
     private var doubleTap = LeaderDoubleTap()
@@ -402,8 +402,7 @@ final class LeaderController: NSObject {
     func openScheduleEvent(_ eventID: String) {
         guard machine.isOpen, session.path.isEmpty else { return }
         doubleTap.sequenceInput()
-        onOpenScheduleEvent?(eventID)
-        close()
+        if onOpenScheduleEvent?(eventID) == true { close() } else { updateScheduleGlance() }
     }
 
     private func jumpToSection(toward direction: SelectaSchedulePosition) {

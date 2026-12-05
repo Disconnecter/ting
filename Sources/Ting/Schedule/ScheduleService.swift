@@ -127,6 +127,8 @@ final class ScheduleModel {
     @ObservationIgnored private let service: any ScheduleServing
     @ObservationIgnored private var refreshSerial = 0
     @ObservationIgnored private var snapshotRange: Range<Date>?
+    @ObservationIgnored private var storeRevision = 0
+    @ObservationIgnored private(set) var isSnapshotStale = false
 
     init(service: any ScheduleServing) {
         self.service = service
@@ -160,10 +162,16 @@ final class ScheduleModel {
         }
     }
 
-    func invalidateGlance() {
+    private func invalidateGlance() {
         snapshotRange = nil
         refreshSerial += 1
         isLoading = false
+    }
+
+    func calendarStoreDidChange() {
+        // Keep the last rows for display, but do not use them for actions.
+        storeRevision += 1
+        isSnapshotStale = true
     }
 
     func glance(at date: Date) -> ScheduleGlance? {
@@ -211,28 +219,30 @@ final class ScheduleModel {
     func refresh(at date: Date = Date()) async {
         refreshSerial += 1
         let serial = refreshSerial
+        let revision = storeRevision
         updateNow(date)
         isLoading = true
+        defer { if serial == refreshSerial { isLoading = false } }
         let calendar = Calendar.autoupdatingCurrent
         let start = calendar.startOfDay(for: date)
         let end = calendar.date(byAdding: .day, value: SchedulePlanner.defaultDayCount, to: start)
             ?? start.addingTimeInterval(Double(SchedulePlanner.defaultDayCount) * 86_400)
         do {
             let data = try await service.load(from: start, to: end, calendarIDs: selectedCalendarIDs)
-            guard serial == refreshSerial else { return }
+            guard serial == refreshSerial, revision == storeRevision else { return }
             if access != data.access { access = data.access }
             if calendars != data.calendars { calendars = data.calendars }
             if events != data.events { events = data.events }
             snapshotRange = data.access.canRead ? start..<end : nil
+            isSnapshotStale = false
             reconcileSelection()
             if message != nil { message = nil }
             if error != nil { error = nil }
         } catch {
-            guard serial == refreshSerial else { return }
+            guard serial == refreshSerial, revision == storeRevision else { return }
             let description = error.localizedDescription
             if self.error != description { self.error = description }
         }
-        if serial == refreshSerial { isLoading = false }
     }
 
     func requestAccess() async {

@@ -273,8 +273,10 @@ final class AppModel {
             return false
         }
         leader.onOpenScheduleEvent = { [weak self] eventID in
-            guard let self, !self.schedule.openFromSelecta(eventID: eventID) else { return }
-            self.toast.show("Could not open the event in Calendar.")
+            guard let self else { return false }
+            if self.schedule.openFromSelecta(eventID: eventID) { return true }
+            self.toast.show("Could not open the event. Check My Schedule.")
+            return false
         }
         schedule.onGlanceChanged = { [weak leader] in leader?.updateScheduleGlance() }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }

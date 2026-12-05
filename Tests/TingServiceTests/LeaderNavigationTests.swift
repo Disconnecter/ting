@@ -127,7 +127,7 @@ final class LeaderNavigationTests: XCTestCase {
             var ran: [Item] = []
             var opened: [String] = []
             controller.onRun = { ran.append($0) }
-            controller.onOpenScheduleEvent = { opened.append($0) }
+            controller.onOpenScheduleEvent = { opened.append($0); return true }
             controller.leaderPressed(at: 1)
             controller.leaderReleased()
 
@@ -247,7 +247,7 @@ final class LeaderNavigationTests: XCTestCase {
         controller.updateScheduleGlance()
         var joined: [String] = []
         controller.onJoinMeeting = { joined.append($0.eventID); return true }
-        controller.onOpenScheduleEvent = { _ in XCTFail("Open retargeted to another event") }
+        controller.onOpenScheduleEvent = { _ in XCTFail("Open retargeted to another event"); return false }
         controller.onRun = { _ in XCTFail("Return fell through to a binding") }
         press(VirtualKey.down, in: controller, flags: .command)
         press(VirtualKey.down, in: controller)
@@ -289,7 +289,13 @@ final class LeaderNavigationTests: XCTestCase {
         }
 
         let opening = makeController()
-        press(try XCTUnwrap(KeyCodes.code(for: "o")), in: opening, flags: .option)
+        let openKey = try XCTUnwrap(KeyCodes.code(for: "o"))
+        opening.onOpenScheduleEvent = { _ in false }
+        press(openKey, in: opening, flags: .option)
+        XCTAssertTrue(opening.isOpen)
+        XCTAssertEqual(opening.session.selectedScheduleRow?.id, event.id)
+        opening.onOpenScheduleEvent = { $0 == event.id }
+        press(openKey, in: opening, flags: .option)
         XCTAssertFalse(opening.isOpen)
 
         let joining = makeController()

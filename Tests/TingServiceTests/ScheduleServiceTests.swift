@@ -30,6 +30,7 @@ private actor FakeScheduleService: ScheduleServing {
 
     func recordedLoads() -> [[String]?] { loads }
     func clearLoads() { loads.removeAll() }
+    func replaceEvents(_ events: [ScheduleEvent]) { data.events = events }
     func requestCount() -> Int { requests }
 }
 
@@ -106,28 +107,38 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(model.selectedEventID, "past")
     }
 
-    func testOpenFromSelectaInMyScheduleSelectsEventWithoutOpeningCalendar() async {
-        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event()]))
+    func testOpenFromSelectaInMyScheduleSelectsVisibleEventRow() async {
+        let now = Date()
+        let upcoming = ScheduleEvent(id: "next", calendarID: "work", calendarTitle: "Work", title: "Next",
+                                     start: now.addingTimeInterval(60), end: now.addingTimeInterval(1_200))
+        let current = ScheduleEvent(id: "current", calendarID: "work", calendarTitle: "Work", title: "Current",
+                                    start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [current, upcoming]))
         let model = ScheduleModel(service: service)
-        await model.refresh()
+        await model.refresh(at: now)
         let controller = ScheduleController(model: model, presentsWindow: false) { _ in
             XCTFail("should not open Calendar"); return false
         }
+        var config = Config()
+        config.schedule.showInSelecta = true
+        controller.configure(config)
 
-        XCTAssertTrue(controller.openFromSelecta(eventID: "missing"))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "missing", at: now))
+        XCTAssertFalse(controller.isOpen)
+        XCTAssertEqual(model.selectedEventID, current.id)
+        XCTAssertTrue(controller.openFromSelecta(eventID: upcoming.id, at: now))
         XCTAssertTrue(controller.isOpen)
-        XCTAssertTrue(controller.openFromSelecta(eventID: "meeting"))
-        XCTAssertTrue(controller.isOpen)
-        XCTAssertEqual(model.selectedEventID, "meeting")
+        XCTAssertEqual(model.selectedEventID, upcoming.id)
         controller.close()
     }
 
     func testOpenFromSelectaInCalendarOpensEventKitItem() async throws {
-        let start = Date().addingTimeInterval(3_600)
+        let now = Date()
+        let start = now.addingTimeInterval(300)
         let event = ScheduleEvent(id: "review", calendarID: "work", calendarTitle: "Work", title: "Review",
                                   start: start, end: start.addingTimeInterval(1_800), calendarItemID: "item-1")
         let unlinked = ScheduleEvent(id: "unlinked", calendarID: "work", calendarTitle: "Work", title: "Unlinked",
-                                     start: start, end: start.addingTimeInterval(1_800))
+                                     start: now.addingTimeInterval(-60), end: now.addingTimeInterval(1_800))
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar],
                                                              events: [event, unlinked]))
         let model = ScheduleModel(service: service)
@@ -136,17 +147,19 @@ final class ScheduleServiceTests: XCTestCase {
         var result = true
         let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return result }
         var config = Config()
+        config.schedule.showInSelecta = true
         config.schedule.openTarget = .calendar
         controller.configure(config)
 
-        XCTAssertTrue(controller.openFromSelecta(eventID: "review"))
+        XCTAssertTrue(controller.openFromSelecta(eventID: "review", at: now))
         XCTAssertEqual(opened, [try XCTUnwrap(URL(string: "ical://ekevent/item-1"))])
         XCTAssertFalse(controller.isOpen)
-        XCTAssertFalse(controller.openFromSelecta(eventID: "unlinked"))
-        XCTAssertFalse(controller.openFromSelecta(eventID: "missing"))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "unlinked", at: now))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "missing", at: now))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "review", at: start.addingTimeInterval(1_800)))
 
         result = false
-        XCTAssertFalse(controller.openFromSelecta(eventID: "review"))
+        XCTAssertFalse(controller.openFromSelecta(eventID: "review", at: now))
         XCTAssertEqual(opened.count, 2)
         XCTAssertFalse(controller.isOpen)
     }
@@ -234,26 +247,48 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(requests, 0)
     }
 
-    func testCalendarChangeNotificationsKeepSnapshotAndDebounceReloads() async {
+    func testCalendarChangeKeepsRowsButBlocksActionsUntilDebouncedReload() async throws {
         let now = Date()
+        let oldURL = try XCTUnwrap(URL(string: "https://meet.google.com/old-room"))
+        let newURL = try XCTUnwrap(URL(string: "https://meet.google.com/new-room"))
         let event = ScheduleEvent(id: "meeting", calendarID: "work", calendarTitle: "Work", title: "Planning",
-                                  start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+                                  meeting: ScheduleMeetingLink(url: oldURL, platform: .googleMeet),
+                                  start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600), calendarItemID: "item-1")
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
         let model = ScheduleModel(service: service)
         await model.refresh(at: now)
-        let controller = ScheduleController(model: model, presentsWindow: false)
+        var opened: [URL] = []
+        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return true }
         var config = Config()
         config.schedule.showInSelecta = true
+        config.schedule.openTarget = .calendar
         controller.configure(config)
-        await Task.yield()
-        while model.isLoading { await Task.yield() }
+        let initialRefresh = expectation(description: "initial Selecta refresh")
+        controller.onGlanceChanged = { initialRefresh.fulfill() }
+        await fulfillment(of: [initialRefresh], timeout: 3)
         await service.clearLoads()
 
+        let oldJoin = try XCTUnwrap(controller.glance(at: now)?.join)
+        var updated = event
+        updated.meeting = ScheduleMeetingLink(url: newURL, platform: .googleMeet)
+        await service.replaceEvents([updated])
+        let changeRefresh = expectation(description: "debounced Selecta refresh")
+        controller.onGlanceChanged = { changeRefresh.fulfill() }
         for _ in 0..<3 { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) }
-        XCTAssertEqual(controller.glance(at: now)?.current?.id, event.id)
-        try? await Task.sleep(for: .milliseconds(1_100))
+        XCTAssertEqual(controller.glance(at: now)?.current, event)
+        XCTAssertFalse(controller.joinFromSelecta(oldJoin, at: now))
+        XCTAssertFalse(controller.openFromSelecta(eventID: event.id, at: now))
+        controller.join()
+        XCTAssertTrue(opened.isEmpty)
+
+        await fulfillment(of: [changeRefresh], timeout: 3)
         let loadCount = await service.recordedLoads().count
         XCTAssertEqual(loadCount, 1)
+        XCTAssertFalse(controller.joinFromSelecta(oldJoin, at: now))
+        let freshJoin = try XCTUnwrap(controller.glance(at: now)?.join)
+        XCTAssertTrue(controller.joinFromSelecta(freshJoin, at: now))
+        XCTAssertTrue(controller.openFromSelecta(eventID: event.id, at: now))
+        XCTAssertEqual(opened, [newURL, try XCTUnwrap(updated.calendarURL)])
     }
 
     func testOnlyExplicitAcceptedAndTentativeResponsesGetBadges() {

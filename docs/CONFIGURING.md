@@ -193,6 +193,9 @@ service is recognized. It never opens a link automatically. Hover over a row to
 see its shortcuts. Both shortcuts can be recorded in **Settings › My Schedule**.
 They act only while a calendar row is selected, must differ, and cannot replace
 Selecta navigation, Settings, close or quit shortcuts or reuse a global Ting hotkey.
+If your selected event drops out of Selecta, select another row before using either shortcut.
+After Calendar reports a change, the old rows stay visible but neither shortcut works
+until Ting finishes refreshing them.
 
 For development, launch a debug build with `TING_MOCK_CALENDAR=1` and a temporary
 `TING_CONFIG`. Choose **All** calendars and enable **Show Now and Next in Selecta**.

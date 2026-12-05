@@ -121,19 +121,19 @@ final class ScheduleController: NSObject {
     }
 
     func refreshGlanceIfNeeded() {
-        guard glanceEnabled, glance() == nil, !model.isLoading else { return }
+        guard glanceEnabled, eventRefresh == nil, model.isSnapshotStale || glance() == nil else { return }
         Task { await refreshIfIdle() }
     }
 
     @discardableResult
     func joinFromSelecta(_ shown: ScheduleGlance.Join, at date: Date = Date()) -> Bool {
-        guard let current = glance(at: date)?.join(for: shown.eventID),
+        guard !model.isSnapshotStale, let current = glance(at: date)?.join(for: shown.eventID),
               current.url == shown.url else { return false }
         return openURL(current.url)
     }
 
     private func refreshIfIdle() async {
-        guard !model.isLoading else { return }
+        guard eventRefresh == nil, !model.isLoading else { return }
         await refreshSchedule()
     }
 
@@ -143,6 +143,7 @@ final class ScheduleController: NSObject {
     }
 
     private func calendarStoreDidChange() {
+        model.calendarStoreDidChange()
         guard isOpen || glanceEnabled else { return }
         eventRefresh?.cancel()
         eventRefresh = Task { [weak self] in
@@ -157,15 +158,17 @@ final class ScheduleController: NSObject {
         if isOpen { close() } else { open() }
     }
 
-    /// Opens a Selecta event where `schedule.openTarget` says: My Schedule (any ID, like `open(eventID:)`)
-    /// or Calendar at the event's start date.
-    func openFromSelecta(eventID: String) -> Bool {
+    /// Opens a still-visible Selecta event in My Schedule or Calendar.
+    func openFromSelecta(eventID: String, at date: Date = Date()) -> Bool {
+        guard !model.isSnapshotStale, let glance = glance(at: date),
+              let event = [glance.current, glance.next].compactMap({ $0 }).first(where: { $0.id == eventID }) else { return false }
         switch openTarget {
         case .mySchedule:
-            open(eventID: eventID)
+            model.updateNow(date)
+            open(eventID: event.id)
             return true
         case .calendar:
-            guard let url = model.events.first(where: { $0.id == eventID })?.calendarURL else { return false }
+            guard let url = event.calendarURL else { return false }
             return openURL(url)
         }
     }
@@ -219,6 +222,10 @@ final class ScheduleController: NSObject {
     }
 
     func join(rowID: String? = nil) {
+        guard !model.isSnapshotStale else {
+            model.showMessage("Calendar changed. Try again after it refreshes.")
+            return
+        }
         if let rowID { model.select(rowID) }
         guard let event = model.selectedEvent else { return }
         guard let meeting = event.meeting else {
