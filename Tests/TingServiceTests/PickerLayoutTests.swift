@@ -19,16 +19,28 @@ import BobukUI
         window.contentView = hosting
         hosting.setFrameSize(size)
         hosting.layoutSubtreeIfNeeded()
-        func surfaces(_ view: NSView) -> [PickerSurfaceView] {
-            if let surface = view as? PickerSurfaceView { return [surface] }
-            return view.subviews.flatMap { surfaces($0) }
+        let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        // The picker surface (`pickerPanel`) draws its accent rule along the top: the rows under
+        // the 1-point border match each other and stand out from the surface below. The window's
+        // color space shifts the exact values, so they are not compared with the palette.
+        let scale = Int((Double(bitmap.pixelsWide) / size.width).rounded())
+        let middle = bitmap.pixelsWide / 2
+        func color(_ y: Int) throws -> NSColor { try XCTUnwrap(bitmap.colorAt(x: middle, y: y)?.usingColorSpace(.sRGB)) }
+        func distance(_ a: NSColor, _ b: NSColor) -> CGFloat {
+            max(abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent), abs(a.blueComponent - b.blueComponent))
         }
-        XCTAssertEqual(surfaces(hosting).count, 1)
+        let rule = try color(scale + 1), ruleEnd = try color(Int(PickerMetrics.accentHeight) * scale - 1)
+        let surface = try color(Int(PickerMetrics.accentHeight) * scale + 2)
+        // Offscreen, launcha's own background shows at the top middle, with the AppKit surface of
+        // BobukKit 0.13 too; BobukKit's PickerTests compare the surfaces pixel by pixel.
+        if !name.contains("launcha") {
+            XCTAssertLessThan(distance(rule, ruleEnd), 0.02, "\(name): the accent rule is not even")
+            XCTAssertGreaterThan(distance(rule, surface), 0.15, "\(name): no accent rule at the top")
+        }
         if let folder = ProcessInfo.processInfo.environment["BOBUKKIT_PREVIEW_DIR"] {
             let output = URL(fileURLWithPath: folder, isDirectory: true)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             try png.write(to: output.appendingPathComponent("\(name).png"))
         }
