@@ -100,9 +100,9 @@ struct ChattaSettingsView: View {
                 }
                 Text("The chat text, its headings and code, and the message field. In the Chatta window, ⌘+ and ⌘− change it and ⌘0 returns to 100%.")
                     .font(.caption).foregroundStyle(.secondary)
-                Picker("Send with", selection: model.binding(\.chatta.sendKey)) {
-                    Text("⌘↩ — ↩ adds a line").tag(ChatSendKey.commandReturn)
-                    Text("↩ — ⇧↩ adds a line").tag(ChatSendKey.return)
+                Picker("Send messages with", selection: model.binding(\.chatta.sendKey)) {
+                    Text("⌘↩").tag(ChatSendKey.commandReturn)
+                    Text("↩").tag(ChatSendKey.return)
                 }
                 HStack(spacing: 10) {
                     Button("Open Chatta") { model.openChatta() }
