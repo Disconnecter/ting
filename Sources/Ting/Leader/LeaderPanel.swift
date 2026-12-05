@@ -327,12 +327,26 @@ final class LeaderController: NSObject {
     }
 
     private func resizePanel() {
-        guard let panel else { return }
+        fitPanel()
+        // SwiftUI may lay out the new rows only after this key press: a menu that kept the height
+        // of a short group drew the root clipped inside it (#76). Check again once it has.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.fitPanel(correcting: true) }
+        }
+    }
+
+    /// Sizes the panel to its content, centered on the screen with the pointer; a menu as tall
+    /// as the screen fills it. `correcting`: only when the height is off, and logged.
+    private func fitPanel(correcting: Bool = false) {
+        guard let panel, !correcting || machine.isOpen else { return }
         panel.contentView?.layoutSubtreeIfNeeded()
         guard let visible = Screens.underPointer?.visibleFrame else { return }
         let fitting = panel.contentView?.fittingSize ?? NSSize(width: 340, height: 640)
         let size = NSSize(width: 340, height: min(max(100, fitting.height), visible.height))
-        // Centered on the screen with the pointer; a menu as tall as the screen fills it.
+        if correcting {
+            guard abs(panel.frame.height - size.height) > 0.5 else { return }
+            TingLog.windows.notice("leader menu height corrected from \(panel.frame.height, privacy: .public) to \(size.height, privacy: .public)")
+        }
         panel.place(size: size, anchor: .center(), margin: 0)
         panel.invalidateShadow()
     }
