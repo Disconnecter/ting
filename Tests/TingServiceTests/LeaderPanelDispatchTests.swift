@@ -113,4 +113,14 @@ final class LeaderPanelDispatchTests: XCTestCase {
         XCTAssertEqual(delivered, [125, 36])
         XCTAssertEqual(ran, [second])
     }
+
+    /// ⇧T picks the ⇧T binding when the menu has one, else T's (#73).
+    func testShiftPicksItsOwnBindingOrFallsBack() {
+        let both: [Item] = [.url("t", "Kitty", "https://t"), .url("shift+t", "Telegram", "https://shift-t")]
+        XCTAssertEqual(LeaderController.sequenceKey("t", shift: true, in: both), "shift+t")
+        XCTAssertEqual(LeaderController.sequenceKey("t", shift: false, in: both), "t")
+        let plain: [Item] = [.url("t", "Kitty", "https://t")]
+        XCTAssertEqual(LeaderController.sequenceKey("t", shift: true, in: plain), "t")
+        XCTAssertEqual(LeaderController.sequenceKey("stop", shift: true, in: both), "stop")
+    }
 }

@@ -153,7 +153,8 @@ struct SequenceRecorder: View {
             if !keys.isEmpty { keys.removeLast() }
         default:
             if let key = SequenceKey.name(keyCode: event.keyCode, latin: KeyTranslator.latin(event.keyCode)) {
-                keys.append(key)
+                // ⇧T is a key of its own (#73); without a ⇧T binding the menu takes it as T.
+                keys.append(event.modifierFlags.contains(.shift) ? SequenceKey.shifted(key) ?? key : key)
             } else {
                 rejected = "Esc, ⌫ and the arrows move through the menu, so they cannot be bound."
             }

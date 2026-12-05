@@ -54,6 +54,19 @@ import Testing
         #expect(c.schedule.openShortcut == Hotkey(string: "cmd+return"))
         #expect(c.schedule.joinShortcut == Hotkey(string: "return"))
     }
+    /// ⇧ with a key is a key of its own; "T" stays "t" (#73).
+    @Test func shiftKeysAreDistinctBindings() throws {
+        let config = try decode(#"""
+        {"items": [{"key": "t", "app": "net.kovidgoyal.kitty"}, {"key": "Shift+T", "app": "ru.keepcoder.Telegram"},
+                   {"key": "b", "items": [{"key": "s", "app": "com.apple.Safari"}]}, {"key": "shift+b", "app": "com.apple.Safari"}]}
+        """#)
+        #expect(config.items.map(\.key) == ["t", "shift+t", "b", "shift+b"])
+        #expect(ConfigValidator.bindingIssues(in: config).isEmpty)
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
+        let same = try decode(#"{"items": [{"key": "t", "url": "https://a"}, {"key": "T", "url": "https://b"}]}"#)
+        #expect(ConfigValidator.bindingIssues(in: same).map(\.kind) == [.duplicateKey])
+    }
+
     /// Bindings and window shortcuts from a newer Ting load, do not run, and are saved unchanged (#68).
     @Test func newerTingActionsAreKept() throws {
         let config = try decode(#"""

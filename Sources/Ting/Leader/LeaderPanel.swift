@@ -357,6 +357,13 @@ final class LeaderController: NSObject {
         }
     }
 
+    /// ⇧ with a key picks its "shift+" binding when this menu has one (#73), else the plain key,
+    /// as before: ⇧T opens T's binding in a menu without ⇧T.
+    static func sequenceKey(_ base: String, shift: Bool, in items: [Item]) -> String {
+        guard shift, let shifted = SequenceKey.shifted(base), items.contains(where: { $0.key == shifted }) else { return base }
+        return shifted
+    }
+
     private func handleSequenceKey(_ event: NSEvent) {
         switch event.keyCode {
         case VirtualKey.escape:
@@ -366,12 +373,12 @@ final class LeaderController: NSObject {
         default:
             let flags = event.modifierFlags
             if flags.contains(.command) || flags.contains(.control) { return }
-            guard let name = SequenceKey.name(keyCode: event.keyCode, latin: KeyTranslator.latin(event.keyCode)) else {
+            guard let base = SequenceKey.name(keyCode: event.keyCode, latin: KeyTranslator.latin(event.keyCode)) else {
                 // Not a bindable key: same reaction as an unknown binding.
                 if machine.unknownKey == .close { close() } else { shake() }
                 return
             }
-            apply(machine.handle(.key(name)))
+            apply(machine.handle(.key(Self.sequenceKey(base, shift: flags.contains(.shift), in: machine.currentItems))))
         }
     }
 

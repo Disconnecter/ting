@@ -68,6 +68,9 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   [extended key](#extended-key-capture) (`stop`, `again`, `f21`…) or `key<N>` for a
   physical key with no name (the ISO § key is `key10`). Keys are Latin even when the
   person types with another layout; keypad digits and signs count as the same characters.
+  `shift+` before any of these but an extended key is ⇧ with it, a key of its own:
+  `"t"` and `"shift+t"` can open different things. `"T"` is the same as `"t"`. In a menu
+  without a `shift+t` binding, ⇧T opens the binding of `t`.
 - In one group a key is used once.
 - `alternateLeader` is an optional second leader, recorded in Settings › Keys & Launch. Either key opens the same bindings. Two successive taps of either key open launcha when double tap is enabled. Omit the field or set it to `null` to clear it.
 - Settings: `leader` (a key name with optional modifiers, such as `home`,
