@@ -116,7 +116,7 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   leader menu. `hideEventTitles` keeps timing and Join actions without showing names. `selectaPosition`
   is `top` or `bottom`. `selectaCurrentPercent` is `25`, `50`, `75` or `100` percent of the event duration.
   `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in
-  Calendar; a repeating event opens its series). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts),
+  Calendar; a repeating event opens its series). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts: Return or Enter, or a key with ⌘ or ⌃, since Selecta reads other keys as binding keys; anything else falls back to the default),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
   `hotkey` opens the Chatta agent chat window; `agent` picks a built-in ACP preset id
   (`antigravity`, `codex`, `claude`, `pi`, `kimi`, `gemini`, `opencode`, or `null` to auto-detect);

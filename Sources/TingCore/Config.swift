@@ -404,6 +404,11 @@ public enum ScheduleShortcutRules {
     public static func problem(for hotkey: Hotkey, action: ScheduleShortcutAction,
                                settings: ScheduleSettings) -> String? {
         let hotkey = canonical(hotkey)
+        if hotkey.isValid, case .combo(let keyCode, let modifiers) = hotkey, !isReturn(keyCode),
+           modifiers.isDisjoint(with: [.command, .control]) {
+            // Selecta reads such a key as a binding key: it would hide the binding while an event is selected.
+            return "Use ⌘ or ⌃ with \(hotkey.display): without them it is a key of your bindings."
+        }
         guard isAllowed(hotkey) else { return "That shortcut is reserved by the Selecta menu." }
         let other: ScheduleShortcutAction = action == .openEvent ? .joinMeeting : .openEvent
         if hotkey == shortcut(for: other, in: settings) {
@@ -428,6 +433,10 @@ public enum ScheduleShortcutRules {
         return nil
     }
 
+    private static func isReturn(_ keyCode: UInt16) -> Bool {
+        keyCode == VirtualKey.returnKey || keyCode == VirtualKey.keypadEnter
+    }
+
     public static func shortcut(for action: ScheduleShortcutAction, in settings: ScheduleSettings) -> Hotkey {
         action == .openEvent ? settings.openShortcut : settings.joinShortcut
     }
@@ -437,12 +446,11 @@ public enum ScheduleShortcutRules {
         return isAllowed(hotkey) ? hotkey : defaultShortcut(for: action)
     }
 
+    /// Return or Enter, alone or with modifiers, or a key with ⌘ or ⌃. Any other key, also with
+    /// ⇧ or ⌥, is read as a binding key by Selecta, so an event shortcut on it would hide a binding.
     private static func isAllowed(_ hotkey: Hotkey) -> Bool {
         guard hotkey.isValid, case .combo(let keyCode, let modifiers) = hotkey else { return false }
-        if modifiers.isEmpty, [VirtualKey.escape, VirtualKey.delete, VirtualKey.forwardDelete,
-                               VirtualKey.left, VirtualKey.right, VirtualKey.down, VirtualKey.up].contains(keyCode) {
-            return false
-        }
+        guard isReturn(keyCode) || !modifiers.isDisjoint(with: [.command, .control]) else { return false }
         guard modifiers == .command else { return true }
         let protected = ["q", "w", ","].compactMap(KeyCodes.code(for:))
         return !protected.contains(keyCode) && keyCode != VirtualKey.up && keyCode != VirtualKey.down

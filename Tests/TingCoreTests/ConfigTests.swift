@@ -226,7 +226,7 @@ import Testing
         {"schedule": {
           "calendars": ["work", "home", "work"], "showInSelecta": true, "hideEventTitles": true,
           "selectaPosition": "top", "openTarget": "calendar",
-          "openShortcut": "option+o", "joinShortcut": "shift+j"
+          "openShortcut": "ctrl+o", "joinShortcut": "ctrl+shift+j"
         }}
         """#)
         #expect(selected.schedule.calendars == ["home", "work"])
@@ -234,8 +234,8 @@ import Testing
         #expect(selected.schedule.hideEventTitles)
         #expect(selected.schedule.selectaPosition == .top)
         #expect(selected.schedule.openTarget == .calendar)
-        #expect(selected.schedule.openShortcut == Hotkey(string: "option+o"))
-        #expect(selected.schedule.joinShortcut == Hotkey(string: "shift+j"))
+        #expect(selected.schedule.openShortcut == Hotkey(string: "ctrl+o"))
+        #expect(selected.schedule.joinShortcut == Hotkey(string: "ctrl+shift+j"))
         #expect(try decode(#"{"schedule":{"selectaPosition":"sideways"}}"#).schedule.selectaPosition == .bottom)
         #expect(try decode(#"{"schedule":{"openTarget":"finder"}}"#).schedule.openTarget == .mySchedule)
         #expect(try decode(#"{"schedule":{"openTarget":"ting"}}"#).schedule.openTarget == .mySchedule)
@@ -245,8 +245,12 @@ import Testing
         let reserved = try decode(#"{"schedule":{"openShortcut":"cmd+up","joinShortcut":"escape"}}"#).schedule
         #expect(reserved.openShortcut == Hotkey(string: "cmd+return"))
         #expect(reserved.joinShortcut == Hotkey(string: "return"))
-        let duplicate = try decode(#"{"schedule":{"openShortcut":"x","joinShortcut":"x"}}"#).schedule
-        #expect(duplicate.openShortcut == Hotkey(string: "x"))
+        let duplicate = try decode(#"{"schedule":{"openShortcut":"ctrl+x","joinShortcut":"ctrl+x"}}"#).schedule
+        #expect(duplicate.openShortcut == Hotkey(string: "ctrl+x"))
+        // A binding key falls back to the default: Selecta reads it as a binding.
+        let bindingKeys = try decode(#"{"schedule":{"openShortcut":"option+o","joinShortcut":"j"}}"#).schedule
+        #expect(bindingKeys.openShortcut == Hotkey(string: "cmd+return"))
+        #expect(bindingKeys.joinShortcut == Hotkey(string: "return"))
         #expect(duplicate.joinShortcut == Hotkey(string: "return"))
         #expect(try ConfigCodec.decode(ConfigCodec.encode(selected)) == selected)
         let panel = try JSONDecoder().decode(Item.self, from: Data(#"{"key":"s","label":"Schedule","open":"schedule"}"#.utf8))
@@ -278,8 +282,16 @@ import Testing
 
     @Test func scheduleShortcutRulesReserveMenuKeysAndPreventDuplicates() throws {
         let settings = ScheduleSettings()
-        let custom = try #require(Hotkey(string: "option+o"))
-        #expect(ScheduleShortcutRules.problem(for: custom, action: .openEvent, settings: settings) == nil)
+        for text in ["ctrl+o", "cmd+shift+o", "shift+return", "option+return"] {
+            let custom = try #require(Hotkey(string: text))
+            #expect(ScheduleShortcutRules.problem(for: custom, action: .openEvent, settings: settings) == nil, "\(text)")
+        }
+        // Keys Selecta reads as binding keys would hide a binding while an event is selected.
+        for text in ["j", "shift+j", "option+o", "space", "1", "f5"] {
+            let hotkey = try #require(Hotkey(string: text))
+            let problem = ScheduleShortcutRules.problem(for: hotkey, action: .joinMeeting, settings: settings)
+            #expect(problem?.contains("⌘ or ⌃") == true, "\(text)")
+        }
         let duplicate = try #require(Hotkey(string: "return"))
         #expect(ScheduleShortcutRules.problem(for: duplicate, action: .openEvent, settings: settings) != nil)
         for text in ["escape", "cmd+up", "cmd+down", "cmd+q", "cmd+w", "cmd+,"] {

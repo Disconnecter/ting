@@ -89,6 +89,15 @@ private struct SoundList: View {
 
     private var shortcutHints: [ShortcutHint] {
         var hints: [ShortcutHint] = [.init("↑↓", "move")]
+        // What ↩ and the event shortcuts do for the selected row (#42 review).
+        if let row = session.selectedScheduleRow {
+            if session.scheduleGlance?.join(for: row.event.id) != nil {
+                hints.append(.init(session.joinScheduleShortcut.display, "join"))
+            }
+            hints.append(.init(session.openScheduleShortcut.display, "open"))
+        } else {
+            hints.append(.init("↩", "open"))
+        }
         if !session.scheduleRows.isEmpty {
             let calendarAtTop = session.schedulePosition == .top
             if calendarAtTop || !session.items.isEmpty {
