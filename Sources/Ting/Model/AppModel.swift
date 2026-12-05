@@ -97,8 +97,7 @@ final class AppModel {
     /// Sleep, wake, locks and screen changes, for the log.
     @ObservationIgnored private let systemEvents = SystemEventMonitor()
     @ObservationIgnored private lazy var recordingGate = HotkeyRecordingGate { [weak self] in self?.setRecordingHotkey($0) }
-    /// Loaded "ting" sounds by name; nil marks a name that cannot be loaded.
-    @ObservationIgnored private var sounds: [String: NSSound?] = [:]
+    @ObservationIgnored private let sound = SoundPlayer()
 
     /// `presentsWindows` false: the launchers keep their state but show no window (tests).
     init(presentsWindows: Bool = true, store: ConfigStore? = nil, hotkeys: HotkeyService? = nil,
@@ -864,23 +863,15 @@ final class AppModel {
 
     /// The "ting" for an opened app, link or file: `config.sound` at `config.soundVolume`.
     private func playSound() {
-        if config.playSound { previewSound() }
+        // Volume 0 plays nothing: starting a silent sound would still wake a Bluetooth output.
+        guard config.playSound, config.soundVolume > 0 else { return }
+        previewSound()
     }
 
     /// Plays the configured sound once, whatever `playSound` says (the Settings preview).
-    /// A name that cannot be loaded plays the default "Tink".
+    /// A name that cannot be loaded plays the default sound. Never blocks the main thread.
     func previewSound() {
-        guard let sound = loadSound(config.sound) ?? loadSound(SystemSounds.defaultName) else { return }
-        sound.stop()
-        sound.volume = Float(config.soundVolume)
-        sound.play()
-    }
-
-    private func loadSound(_ name: String) -> NSSound? {
-        if let cached = sounds[name] { return cached }
-        let sound = NSSound(named: NSSound.Name(name))
-        sounds[name] = sound
-        return sound
+        sound.play(config.sound, volume: Float(config.soundVolume))
     }
 
     /// Opens a selecta binding and counts a successful launch once. A micro-app binding starts

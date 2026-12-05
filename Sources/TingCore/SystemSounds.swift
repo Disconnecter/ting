@@ -8,6 +8,24 @@ public enum SystemSounds {
     public static let defaultName = "Purr"
     /// File extensions treated as sound files (lowercased).
     public static let soundExtensions: Set<String> = ["aiff", "aif", "aifc", "caf", "wav", "mp3", "m4a"]
+    /// Where a sound name is looked up, in the order `NSSound(named:)` uses.
+    public static let searchFolders = [
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Sounds", isDirectory: true),
+        URL(fileURLWithPath: "/Library/Sounds", isDirectory: true),
+        defaultFolder,
+    ]
+
+    /// The file of the sound `name` in the first of `folders` that has it; nil when none does.
+    public static func url(named name: String, in folders: [URL] = searchFolders) -> URL? {
+        guard !name.isEmpty else { return nil }
+        for folder in folders {
+            for ext in soundExtensions.sorted() {
+                let file = folder.appendingPathComponent(name).appendingPathExtension(ext)
+                if (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { return file }
+            }
+        }
+        return nil
+    }
 
     /// Sorted, unique names without extension of the regular sound files directly in `folder`.
     /// A missing or unreadable folder gives an empty list.
