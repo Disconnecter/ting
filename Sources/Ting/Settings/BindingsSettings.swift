@@ -22,7 +22,6 @@ struct BindingsSettings: View {
     @State private var query = ""
     @State private var recordingFor: String?
     @State private var newBinding: Item?
-    @State private var addError: String?
 
     private var allRows: [BindingRow] {
         let issues = model.issues
@@ -116,12 +115,8 @@ struct BindingsSettings: View {
                 TableColumn("Action") { row in actionCell(row) }
             }
             HStack {
-                if let addError {
-                    Label(addError, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.tingAmber)
-                } else {
-                    Text("Groups appear when a sequence needs them and disappear when they are empty.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("Groups appear when a sequence needs them and disappear when they are empty.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
             }
             .padding(8)
@@ -273,13 +268,12 @@ struct BindingsSettings: View {
 
     /// Keep the item as a draft: cancel never leaves an automatically assigned binding behind.
     private func add(_ item: Item) {
-        addError = nil
         newBinding = item
     }
 
     private func addApplication() {
-        guard let (bundleID, name) = pickApplication() else { return }
-        add(.app("", name, bundleID))
+        guard let (target, name) = pickApplication() else { return }
+        add(.app("", name, target))
     }
 
     private func addURL() {
@@ -287,24 +281,23 @@ struct BindingsSettings: View {
     }
 
     private func chooseApp(for row: BindingRow) {
-        guard let (bundleID, name) = pickApplication() else { return }
+        guard let (target, name) = pickApplication() else { return }
         model.updateBinding(at: row.sequence) { item in
-            item.action = .app(bundleID)
+            item.action = .app(target)
             if item.label.isEmpty { item.label = name }
         }
     }
 
-    private func pickApplication() -> (bundleID: String, name: String)? {
+    /// The bundle ID of the chosen app, or its path when it has none (an AppleScript applet, #77).
+    private func pickApplication() -> (target: String, name: String)? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        guard let bundleID = Bundle(url: url)?.bundleIdentifier else {
-            addError = "\(url.lastPathComponent) has no bundle identifier."
-            return nil
-        }
+        let target = Bundle(url: url)?.bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 }
+            ?? (url.path as NSString).abbreviatingWithTildeInPath
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-        return (bundleID, name)
+        return (target, name)
     }
 
     private func deleteSelection() {

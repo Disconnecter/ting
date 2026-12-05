@@ -290,7 +290,7 @@ enum AppIcons {
     static func icon(_ bundleID: String) -> NSImage? {
         if let cached = cache[bundleID] { return cached }
         guard !missing.contains(bundleID) else { return nil }
-        guard !bundleID.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+        guard let url = ActionRunner.appURL(bundleID) else {
             missing.insert(bundleID)
             return nil
         }

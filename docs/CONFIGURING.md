@@ -55,7 +55,9 @@ nothing needs a restart. **Never** write the approvals and remembered values in
 - `items` is a tree. A key sequence such as Leader `t` `a` is the item with
   `"key": "a"` inside the group with `"key": "t"`.
 - Each item has `key`, an optional `label` (shown in the menu) and exactly one
-  action: `items` (a group), `app` (a bundle identifier), `url` (any URL,
+  action: `items` (a group), `app` (a bundle identifier, or the path of an app
+  that has none, such as an AppleScript applet: `"~/Applications/Some App.app"`;
+  a value that starts with `/` or `~` is a path), `url` (any URL,
   including schemes such as `raycast://`), `micro` (a micro-app id), `open`
   (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"` or `"emojja"`) or `window`
   (a focused-window command such as `"left-half"`, see [Window management](#window-management)).

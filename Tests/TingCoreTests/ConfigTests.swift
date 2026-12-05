@@ -50,6 +50,20 @@ import Testing
         #expect(c.schedule == ScheduleSettings())
         #expect(c.schedule.calendars == nil)
     }
+    /// An app without a bundle identifier is bound by its path (#77).
+    @Test func appBindingByPath() throws {
+        #expect(Item.appPath("com.apple.Safari") == nil)
+        #expect(Item.appPath("") == nil)
+        #expect(Item.appPath("/Applications/Some App.app") == "/Applications/Some App.app")
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        #expect(Item.appPath("~/Applications/Some App.app") == home + "/Applications/Some App.app")
+        var config = Config()
+        config.items = [.app("a", "Applet", "~/Applications/Some App.app")]
+        let decoded = try ConfigCodec.decode(ConfigCodec.encode(config))
+        #expect(decoded.items == config.items)
+        #expect(ConfigValidator.validate(decoded).allSatisfy { $0.sequence.isEmpty }, "No issue with the binding")
+    }
+
     @Test func pauseLeaderAlias() throws {
         let c = try decode(#"{"leader":"pause"}"#)
         #expect(c.leader == .combo(keyCode: 113, modifiers: []))

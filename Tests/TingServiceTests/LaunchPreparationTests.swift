@@ -19,6 +19,23 @@ final class LaunchPreparationTests: XCTestCase {
         AppIcons.prepare([])
     }
 
+    /// An app without a bundle identifier is found by its path, and gets its icon (#77).
+    func testAppBindingByPathResolvesWithoutLaunching() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ting-applet-" + UUID().uuidString)
+        let app = folder.appendingPathComponent("Some Applet.app")
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertEqual(ActionRunner.appURL(app.path)?.path, app.path)
+        XCTAssertNil(ActionRunner.appURL(folder.appendingPathComponent("Gone.app").path))
+        XCTAssertNil(ActionRunner.appURL(""))
+        let runner = ActionRunner()
+        let item = Item.app("x", "", app.path)
+        runner.prepare([item])
+        XCTAssertNil(runner.activateRunning(item), "Not running: nothing to activate")
+        XCTAssertNotNil(AppIcons.icon(app.path))
+        runner.prepare([])
+    }
+
     func testActivatingRunningAppAlsoAsksItToReopenItsWindow() {
         var events: [String] = []
         let url = URL(fileURLWithPath: "/Applications/WhatsApp.app")

@@ -992,7 +992,8 @@ final class AppModel {
             return
         }
         let id: String? = switch item.action {
-        case .app(let bundleID): LaunchaCandidate.app(bundleID: bundleID, name: "").id
+        // A path is how launcha's index names an app without a bundle ID too.
+        case .app(let target): Item.appPath(target).map { "app-path:" + $0 } ?? LaunchaCandidate.app(bundleID: target, name: "").id
         case .url(let url): LaunchaCandidate.url(url, name: "").id
         case .group, .micro, .open, .window: nil
         }

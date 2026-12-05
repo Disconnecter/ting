@@ -9,7 +9,8 @@ public enum TingPanel: String, Equatable, Sendable, Codable, CaseIterable {
 public struct Item: Equatable, Sendable, Codable {
     public enum Action: Equatable, Sendable {
         case group([Item])
-        /// Bundle identifier, e.g. "com.apple.Safari".
+        /// Bundle identifier, e.g. "com.apple.Safari", or the path of an app that has none,
+        /// e.g. "~/Applications/Some App.app" (see `Item.appPath`).
         case app(String)
         /// Absolute URL string, e.g. "https://github.com".
         case url(String)
@@ -34,6 +35,14 @@ public struct Item: Equatable, Sendable, Codable {
 
     public static func group(_ key: String, _ label: String, _ items: [Item]) -> Item { Item(key: key, label: label, action: .group(items)) }
     public static func app(_ key: String, _ label: String, _ bundleID: String) -> Item { Item(key: key, label: label, action: .app(bundleID)) }
+
+    /// The expanded path of an `app` target written as a path ("/…" or "~/…"): an app without a
+    /// bundle identifier, such as an AppleScript applet (#77). Nil for a bundle identifier,
+    /// which never starts with "/" or "~".
+    public static func appPath(_ target: String) -> String? {
+        guard target.hasPrefix("/") || target.hasPrefix("~") else { return nil }
+        return (target as NSString).expandingTildeInPath
+    }
     public static func url(_ key: String, _ label: String, _ url: String) -> Item { Item(key: key, label: label, action: .url(url)) }
     public static func micro(_ key: String, _ label: String, _ id: String) -> Item { Item(key: key, label: label, action: .micro(id)) }
     public static func open(_ key: String, _ label: String, _ panel: TingPanel) -> Item { Item(key: key, label: label, action: .open(panel)) }

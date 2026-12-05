@@ -122,7 +122,8 @@ private struct Row: View {
         if !item.label.isEmpty { return item.label }
         switch item.action {
         case .group: return "Group"
-        case .app(let bundleID): return bundleID
+        case .app(let target):
+            return Item.appPath(target).map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? target
         case .url(let url): return url
         case .micro(let id): return id
         case .open(let panel): return panel.rawValue

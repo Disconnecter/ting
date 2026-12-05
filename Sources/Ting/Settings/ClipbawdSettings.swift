@@ -237,8 +237,12 @@ struct ClipbawdSettingsView: View {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let id = Bundle(url: url)?.bundleIdentifier else {
-            message = "\(url.lastPathComponent) has no bundle identifier."
+        guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty else {
+            // An alert, not the caption under the list: right after the file panel nobody looks there (#77).
+            let alert = NSAlert()
+            alert.messageText = "\(url.deletingPathExtension().lastPathComponent) cannot be excluded"
+            alert.informativeText = "Clipbawd tells apps apart by their bundle identifier, and this app has none."
+            alert.runModal()
             return
         }
         message = nil

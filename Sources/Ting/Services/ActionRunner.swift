@@ -76,7 +76,7 @@ final class ActionRunner: LaunchaOpening {
                 switch item.action {
                 case .group(let children): visit(children)
                 case .app(let id):
-                    appURLs[id] = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                    appURLs[id] = Self.appURL(id)
                 default: break
                 }
             }
@@ -98,10 +98,24 @@ final class ActionRunner: LaunchaOpening {
 
     /// Starts activation synchronously, before the leader panel returns focus to another app.
     func activateRunning(_ item: Item) -> LaunchOutcome? {
-        guard case .app(let id) = item.action,
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first,
-              tryActivation(bundleURL: app.bundleURL, activate: { app.activate(options: []) }) else { return nil }
+        guard case .app(let id) = item.action else { return nil }
+        let app: NSRunningApplication?
+        if let path = Item.appPath(id) {
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            app = NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == url }
+        } else {
+            app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first
+        }
+        guard let app, tryActivation(bundleURL: app.bundleURL, activate: { app.activate(options: []) }) else { return nil }
         return .activated
+    }
+
+    /// The app of an `app` binding: by its path when the binding holds one, else by bundle ID.
+    static func appURL(_ target: String) -> URL? {
+        if let path = Item.appPath(target) {
+            return FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }
+        return target.isEmpty ? nil : NSWorkspace.shared.urlForApplication(withBundleIdentifier: target)
     }
 
     /// Runs a selecta binding.
@@ -113,7 +127,7 @@ final class ActionRunner: LaunchaOpening {
         case .app(let bundleID):
             let name = item.label.isEmpty ? bundleID : item.label
             if let outcome = activateRunning(item) { return outcome }
-            guard !bundleID.isEmpty, let url = appURLs[bundleID] ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            guard !bundleID.isEmpty, let url = appURLs[bundleID] ?? Self.appURL(bundleID) else {
                 onError?("\(name): app not found (\(bundleID.isEmpty ? "no bundle ID" : bundleID))")
                 return .failed
             }
