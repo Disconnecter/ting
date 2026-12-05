@@ -30,6 +30,33 @@ import Testing
         ])
     }
 
+    @Test(arguments: [WindowCommand.leftHalf, .rightHalf])
+    func repeatingSideHalfKeepsTheSameFrame(_ command: WindowCommand) throws {
+        let half = try #require(WindowGeometry.frame(for: command, current: current, visibleFrame: screen, gap: 10))
+        #expect(WindowGeometry.frame(for: command, current: half, visibleFrame: screen, gap: 10) == half)
+    }
+
+    @Test(arguments: [WindowCommand.cycleLeftWidth, .cycleRightWidth])
+    func sideCyclesKeepTheirEdgeAndWrap(_ command: WindowCommand) throws {
+        let left = command == .cycleLeftWidth
+        let expected = [
+            WindowRect(originX: left ? 10 : 505, originY: 10, width: 485, height: 780),
+            WindowRect(originX: left ? 10 : 340, originY: 10, width: 650, height: 780),
+            WindowRect(originX: left ? 10 : 670, originY: 10, width: 320, height: 780),
+        ]
+        var frame = current
+        for destination in expected + [expected[0]] {
+            frame = try #require(WindowGeometry.frame(for: command, current: frame, visibleFrame: screen, gap: 10))
+            #expect(frame == destination)
+        }
+    }
+
+    @Test func sideCycleToleratesAccessibilityRounding() {
+        let roundedLeftHalf = WindowRect(originX: 10.5, originY: 9.5, width: 484, height: 781)
+        #expect(WindowGeometry.frame(for: .cycleLeftWidth, current: roundedLeftHalf, visibleFrame: screen, gap: 10)
+                == WindowRect(originX: 10, originY: 10, width: 650, height: 780))
+    }
+
     @Test func maximizeAndCenterStayInsideTheUsableFrame() throws {
         #expect(WindowGeometry.frame(for: .maximize, current: current, visibleFrame: screen, gap: 12)
                 == WindowRect(originX: 12, originY: 12, width: 976, height: 776))
@@ -129,6 +156,23 @@ import Testing
         let decoded = try ConfigCodec.decode(ConfigCodec.encode(config))
         #expect(decoded == config)
         #expect(decoded.items == [.window("h", "Left Half", .leftHalf)])
+    }
+
+    @Test func widthCyclesAreUnboundUnlessConfigured() throws {
+        let defaults = try ConfigCodec.decode(Data("{}".utf8))
+        #expect(defaults.items.isEmpty)
+        #expect(defaults.windowManagement.shortcuts.isEmpty)
+
+        let config = try ConfigCodec.decode(Data("""
+        {
+          "items": [{"key": "w", "label": "Cycle Left", "window": "cycle-left-width"}],
+          "windowManagement": {"shortcuts": [{"command": "cycle-right-width", "hotkey": "option+cmd+right"}]}
+        }
+        """.utf8))
+        #expect(config.items == [.window("w", "Cycle Left", .cycleLeftWidth)])
+        let shortcut = WindowShortcut(command: .cycleRightWidth, hotkey: key("option+cmd+right"))
+        #expect(config.windowManagement.shortcuts == [shortcut])
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
     }
 
     @Test func gapClampsAndUnknownCommandIsInvalid() throws {

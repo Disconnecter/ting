@@ -328,7 +328,8 @@ A binding can use one of these `window` values:
 ```text
 left-half, right-half, top-half, bottom-half
 top-left-quarter, top-right-quarter, bottom-left-quarter, bottom-right-quarter
-first-third, center-third, last-third
+first-third, center-third, last-third, cycle-thirds
+smaller-width, larger-width, cycle-left-width, cycle-right-width
 maximize, center, restore, previous-display, next-display
 ```
 
@@ -344,9 +345,11 @@ The same commands can have direct global shortcuts, recorded in **Settings › W
 }
 ```
 
-Window commands act on the focused window and require Accessibility permission. `center` keeps the
-current size. `restore` returns to the frame saved before Ting first moved that window in this app
-session. Previous/next display preserves size when it fits and keeps the relative position. Spaces
+Window commands act on the focused window and require Accessibility permission. `left-half` and
+`right-half` always use half the display. To cycle through 1/2, 2/3, and 1/3 widths anchored to one
+edge, bind `cycle-left-width` or `cycle-right-width`. Neither cycle command is bound by default.
+`center` keeps the current size. `restore` returns to the frame saved before Ting first moved that
+window in this app session. Previous/next display preserves size when it fits and keeps the relative position. Spaces
 are not controlled. A window hotkey cannot reuse a leader, launcher or micro-app hotkey, and an
 `appHotkeys` entry with the same key is disabled. In a hand-written file, a micro-app hotkey wins over
 a window hotkey with the same key, which is then disabled; both editors refuse such a key. Pausing Ting or recording a shortcut suspends window hotkeys too.

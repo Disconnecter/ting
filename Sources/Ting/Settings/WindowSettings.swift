@@ -45,7 +45,7 @@ struct WindowSettingsView: View {
             commandSection("Quarters", commands: [.topLeftQuarter, .topRightQuarter,
                                                    .bottomLeftQuarter, .bottomRightQuarter])
             commandSection("Thirds", commands: [.firstThird, .centerThird, .lastThird, .cycleThirds])
-            commandSection("Width", commands: [.smallerWidth, .largerWidth])
+            commandSection("Width", commands: [.smallerWidth, .largerWidth, .cycleLeftWidth, .cycleRightWidth])
             commandSection("Position and Displays", commands: [.maximize, .center, .restore,
                                                                  .previousDisplay, .nextDisplay])
         }
