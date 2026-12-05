@@ -228,7 +228,10 @@ with `ting-micro check`; it does not run the steps.
 and press Command-Shift-K, or open its context menu and choose **Set Global
 Shortcut…**. Press the shortcut, then Return or Save. Record Again captures
 another key, Remove Global Shortcut clears the assignment, and Esc cancels.
-Files, calculations, lowkey sites and micro-apps have no direct application shortcut editor.
+The same editor sets the hotkey of a working micro-app (`microHotkeys`), Clipbawd
+(`clipbawd.hotkey`), Chatta (`chatta.hotkey`) and Emojja (`emojja.hotkey`); launcha shows each assigned key on
+its row. A key that an app holds moves to the new owner; other Ting keys are refused.
+Files, calculations, lowkey sites, System Settings panes and My Schedule have no shortcut editor.
 
 ```json
 "appHotkeys": [
@@ -270,6 +273,7 @@ Find an app's bundle identifier with
 `microHotkeys` is an optional list, empty by default. Each entry starts a
 micro-app with one global shortcut, without the leader. In Settings › Micro-apps,
 click a working micro-app's Hotkey cell and press the shortcut; ✕ removes it.
+Or select the micro-app in launcha and press Command-Shift-K.
 The editor keeps one hotkey per micro-app and refuses a key that a Ting hotkey,
 an app or another micro-app already holds.
 
