@@ -35,6 +35,43 @@ import BobukUI
         XCTAssertFalse(window.isVisible)
     }
 
+    #if DEBUG
+    func testSelectaSchedulePreviewRendersOffscreen() async throws {
+        _ = NSApplication.shared
+        let now = Date(timeIntervalSince1970: 43_200)
+        let service = MockScheduleService(startedAt: now)
+        let data = try await service.load(from: now.addingTimeInterval(-600), to: now.addingTimeInterval(3_600), calendarIDs: nil)
+        let events = data.events.map { event in
+            guard event.id == "team-sync" else { return event }
+            var longEvent = event
+            longEvent.title = "Team sync: roadmap and next milestones"
+            longEvent.start = now.addingTimeInterval(240)
+            return longEvent
+        }
+        let previous = NSApp.appearance
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        defer { NSApp.appearance = previous }
+        for position in SelectaSchedulePosition.allCases {
+            let controller = LeaderController(presentsWindow: false)
+            var config = Config()
+            config.items = [.url("n", "Project Notes", "https://example.com/notes"),
+                            .open("s", "My Schedule", .schedule)]
+            config.schedule.selectaPosition = position
+            controller.configure(config)
+            controller.session.leader = "f13"
+            controller.readScheduleGlance = { ScheduleGlance(events: events, now: now) }
+            controller.leaderPressed(at: 1)
+            controller.leaderReleased()
+            XCTAssertNotNil(controller.session.selectedItem)
+            controller.session.selection = try XCTUnwrap(controller.session.selectionIndex(forScheduleEventID: "team-sync"))
+            XCTAssertEqual(controller.session.selectedScheduleRow?.kind, .next)
+            try render(LeaderMenuView(session: controller.session, onSelect: { _ in XCTFail("Unexpected action") },
+                                      onDismiss: {}, onOpenSettings: {}),
+                       name: "selecta-schedule-\(position.rawValue)", width: 340)
+        }
+    }
+    #endif
+
     func testSelectaAndLaunchaUseSharedFrameAndFitTheirContent() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

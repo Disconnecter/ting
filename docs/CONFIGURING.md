@@ -110,8 +110,13 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text;
   `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
   run goes straight to its question or result; `0` shows the panel at once),
-  `schedule` (`{"calendars": null}`; `null` includes every current and future EventKit calendar,
-  while an array of calendar identifiers is an explicit selection managed in **Settings › My Schedule**),
+  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "selectaCurrentPercent": 50, "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
+  `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
+  **Settings › My Schedule**. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
+  leader menu. `hideEventTitles` keeps timing and Join actions without showing names. `selectaPosition`
+  is `top` or `bottom`. `selectaCurrentPercent` is `25`, `50`, `75` or `100` percent of the event duration.
+  `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in
+  Calendar; a repeating event opens its series). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
   `hotkey` opens the Chatta agent chat window; `agent` picks a built-in ACP preset id
   (`antigravity`, `codex`, `claude`, `pi`, `kimi`, `gemini`, `opencode`, or `null` to auto-detect);
@@ -186,6 +191,36 @@ Settings has a sidebar and search across all categories. Leader and launcha cont
 window gaps and direct window hotkeys in **Windows**, EventKit access and calendar selection in **My Schedule**,
 permissions and micro-app diagnostics in **Micro-apps**, file/import/export actions in **Advanced**.
 The menu's **Tools** submenu holds config, reload and Copy Agent Prompt; **Ting** holds About and updates.
+
+With **Show Now and Next in Selecta** enabled, an upcoming event appears 15 minutes
+before it starts. **Keep current event visible for** sets how long it stays after it
+starts: 25%, 50% (default), 75%, or 100% of its scheduled duration. At 50%, a
+30-minute meeting stays for 15 minutes. At 100%, it stays until it ends.
+Rows show time relative to the start, such as
+`in 4 min`, `now` or `2 min ago`. A circle in the calendar’s color is outlined before
+the start and filled after it. A checkmark means you accepted; a question mark
+means you tentatively accepted. Declined, canceled and all-day events are omitted.
+
+Calendar rows can appear above or below bindings. Selecta opens on the first binding
+if one exists. Use **↑↓** to select a row. **⌘↑** jumps to the first row in the top
+section and **⌘↓** to the first row in the bottom section. If that section is empty,
+selection stays where it is.
+By default **⌘↵** opens the selected event in My Schedule. Set **Open event in** to
+**Calendar** to open it in Calendar instead. **↵** joins a recognized meeting
+(camera icon) or opens the event’s explicit web URL (link icon) when no meeting
+service is recognized. It never opens a link automatically. Hover over a row to
+see its shortcuts. Both shortcuts can be recorded in **Settings › My Schedule**.
+They act only while a calendar row is selected, must differ, and cannot replace
+Selecta navigation, Settings, close or quit shortcuts or reuse a global Ting hotkey.
+If your selected event drops out of Selecta, select another row before using either shortcut.
+After Calendar reports a change, the old rows stay visible but neither shortcut works
+until Ting finishes refreshing them.
+
+For development, launch a debug build with `TING_MOCK_CALENDAR=1` and a temporary
+`TING_CONFIG`. Choose **All** calendars and enable **Show Now and Next in Selecta**.
+The mock shows overlapping events in **Preview Work** and **Preview Personal**,
+with sample RSVPs. It never reads EventKit or opens a real link. Release builds
+ignore this environment variable.
 
 Persistent clipboard history is a local binary archive in `~/Library/Application Support/Ting/Clipbawd/history.plist`,
 without additional encryption and excluded from backups. With `TING_CONFIG=/tmp/demo.json`, its isolated directory

@@ -34,9 +34,14 @@ latest published version.
 - My Schedule asks for Calendar access (full access, the only kind that can read
   events) when you click Allow Calendar Access. It only reads: it never creates,
   changes or deletes events. It reads the calendars you select while its panel or
-  Settings loads them, keeps nothing on disk, and looks at event notes only to find
-  a known meeting link (Google Meet, Zoom, Teams and others). It opens such a link
-  only when you choose the event; other links in an event are never opened.
+  Settings loads them, and periodically if you opt in to calendar rows in Selecta.
+  Selecta can hide event titles and omits events you declined. Ting displays only
+  your own accepted or tentative RSVP when Calendar supplies it. Other attendees’
+  responses are not retained. Ting keeps no calendar data on disk and inspects
+  event notes only to find a recognized meeting link (Google Meet, Zoom, Teams
+  and others). If no meeting service is recognized, Selecta’s Join shortcut can
+  open an HTTP(S) link from the event’s dedicated URL field. Unrecognized links
+  in notes and locations are never opened. Links require an explicit action.
 - Bindings and settings are stored in `~/.config/ting/config.json`. Anyone who can
   write that file can make Ting open any app or URL when you press a binding, or
   bind a key to a micro-app id. `config.json` holds no code.

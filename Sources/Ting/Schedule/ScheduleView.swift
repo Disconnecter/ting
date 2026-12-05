@@ -267,6 +267,9 @@ private struct ScheduleEventRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(event.title).font(.system(size: 12.5, weight: isCurrent ? .semibold : .medium)).lineLimit(2)
+                            if let response = event.rsvp {
+                                ScheduleRSVPBadge(response: response).font(.system(size: 10, weight: .medium))
+                            }
                             if !event.isBusy {
                                 Text("free").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.tingMuted)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
@@ -307,7 +310,7 @@ private struct ScheduleEventRow: View {
 
     private var accessibilityLabel: String {
         let time = event.isAllDay ? "All day" : ScheduleFormat.range(event.start, event.end)
-        return [time, event.title, event.calendarTitle, event.location, event.meeting?.platform.title]
+        return [time, event.title, event.calendarTitle, event.rsvp?.title, event.location, event.meeting?.platform.title]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -332,7 +335,7 @@ private struct ScheduleFreeRow: View {
 }
 
 @MainActor
-private enum ScheduleFormat {
+enum ScheduleFormat {
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none

@@ -7,9 +7,10 @@ import BobukSystem
 @MainActor
 @Observable
 final class HotkeyRecording: HotkeyRecordingOwner {
-    /// What the recorded key is for: a Ting key, the hotkey of a micro-app id or of a window command.
+    /// What the recorded key is for: a Ting key, a local schedule action, a micro-app or a window command.
     enum Target: Equatable {
         case launcher(LauncherHotkey)
+        case schedule(ScheduleShortcutAction)
         case micro(String)
         case window(WindowCommand)
     }
@@ -28,6 +29,10 @@ final class HotkeyRecording: HotkeyRecordingOwner {
 
     func start(model: AppModel, command: WindowCommand) {
         start(model: model, for: .window(command))
+    }
+
+    func start(model: AppModel, schedule action: ScheduleShortcutAction) {
+        start(model: model, for: .schedule(action))
     }
 
     func start(model: AppModel, for target: Target) {
@@ -100,6 +105,8 @@ final class HotkeyRecording: HotkeyRecordingOwner {
     private var role: String {
         switch target {
         case .launcher(let launcher): launcher.role
+        case .schedule(.openEvent): "open a schedule event"
+        case .schedule(.joinMeeting): "join a meeting"
         case .micro: "start a micro-app"
         case .window: "move a window"
         }
@@ -110,6 +117,8 @@ final class HotkeyRecording: HotkeyRecordingOwner {
         switch target {
         case .launcher(let launcher):
             return LauncherHotkey.owner(of: hotkey, in: config, excluding: launcher)?.conflict(for: hotkey)
+        case .schedule(let action):
+            return ScheduleShortcutRules.problem(for: hotkey, action: action, in: config)
         case .micro(let micro):
             return MicroShortcutRules.problem(for: hotkey, micro: micro, in: config)
         case .window(let command):
@@ -138,6 +147,7 @@ final class HotkeyRecording: HotkeyRecordingOwner {
         case .launcher(.clipbawd): model?.setClipbawdHotkey(hotkey)
         case .launcher(.chatta): model?.setChattaHotkey(hotkey)
         case .launcher(.emojja): model?.setEmojjaHotkey(hotkey)
+        case .schedule(let action): model?.setScheduleShortcut(action, hotkey: hotkey)
         case .micro(let micro): model?.setMicroHotkey(hotkey, for: micro)
         case .window: break
         }

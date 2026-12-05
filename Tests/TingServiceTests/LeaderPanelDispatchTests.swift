@@ -54,6 +54,24 @@ final class LeaderPanelDispatchTests: XCTestCase {
         XCTAssertFalse(delivered)
     }
 
+    func testBothSectionJumpsReachSelectaThroughKeyEquivalent() throws {
+        _ = NSApplication.shared
+        let panel = LeaderPanel()
+        var delivered: [UInt16] = []
+        panel.onKeyDown = { delivered.append($0.keyCode) }
+        func event(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        }
+        let flags: NSEvent.ModifierFlags = [.command, .capsLock, .numericPad, .function]
+        XCTAssertTrue(panel.performKeyEquivalent(with: try event(VirtualKey.up, "\u{F700}", flags)))
+        XCTAssertTrue(panel.performKeyEquivalent(with: try event(VirtualKey.down, "\u{F701}", flags)))
+        _ = panel.performKeyEquivalent(with: try event(VirtualKey.up, "\u{F700}", [.command, .shift]))
+        XCTAssertEqual(delivered, [VirtualKey.up, VirtualKey.down])
+    }
+
     func testOpeningSettingsFromALauncherClosesTheLaunchers() {
         _ = NSApplication.shared
         let model = AppModel(presentsWindows: false)

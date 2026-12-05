@@ -52,9 +52,13 @@ public enum ScheduleMeetingDetector {
         return nil
     }
 
+    static func isWebURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased()
+        return (scheme == "http" || scheme == "https") && url.host?.isEmpty == false
+    }
+
     public static func platform(for url: URL) -> ScheduleMeetingPlatform? {
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host?.lowercased() else { return nil }
+        guard isWebURL(url), let host = url.host?.lowercased() else { return nil }
         let path = url.path.lowercased()
         if hostMatches(host, ["meet.google.com"]) { return .googleMeet }
         if hostMatches(host, ["zoom.us", "zoom.com", "zoomgov.com"]) { return .zoom }

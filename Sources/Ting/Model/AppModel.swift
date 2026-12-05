@@ -133,8 +133,11 @@ final class AppModel {
         // Tests (no windows) keep the recently used in memory only.
         emojja = EmojjaController(presentsWindow: presentsWindows,
                                   recentsURL: presentsWindows ? AppPaths.ting(environment: environment).dataFile("emojja-recent.json") : nil)
-        let resolvedScheduleService = scheduleService ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
-        schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows)
+        let previewSchedule = scheduleService == nil && presentsWindows ? SchedulePreview.service() : nil
+        let resolvedScheduleService = scheduleService ?? previewSchedule
+            ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
+        schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows,
+                                      openURL: previewSchedule == nil ? nil : SchedulePreview.simulateOpen)
         self.hotkeys = hotkeys ?? HotkeyService()
         leader = LeaderController(presentsWindow: presentsWindows)
         let runner = ActionRunner()
@@ -285,6 +288,21 @@ final class AppModel {
         leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         leader.onVisibilityChange = { [weak self] open in self?.prepareSound(open) }
         launcha.onVisibilityChange = { [weak self] open in self?.prepareSound(open) }
+        leader.readScheduleGlance = { [weak schedule] in schedule?.glance() }
+        leader.refreshScheduleGlance = { [weak schedule] in schedule?.refreshGlanceIfNeeded() }
+        leader.onJoinMeeting = { [weak self] target in
+            guard let self else { return false }
+            if self.schedule.joinFromSelecta(target) { return true }
+            self.toast.show("Could not join the meeting. Check My Schedule.")
+            return false
+        }
+        leader.onOpenScheduleEvent = { [weak self] eventID in
+            guard let self else { return false }
+            if self.schedule.openFromSelecta(eventID: eventID) { return true }
+            self.toast.show("Could not open the event. Check My Schedule.")
+            return false
+        }
+        schedule.onGlanceChanged = { [weak leader] in leader?.updateScheduleGlance() }
         launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
         emojja.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .emojja) }
@@ -680,6 +698,35 @@ final class AppModel {
     /// Call only after the user read that macOS may ask about iCloud Drive.
     func setICloudDriveAllowed(_ allowed: Bool) {
         launchaModel.setICloudDrive(allowed)
+    }
+
+    func setScheduleShortcut(_ action: ScheduleShortcutAction, hotkey: Hotkey) {
+        let hotkey = ScheduleShortcutRules.canonical(hotkey)
+        guard ScheduleShortcutRules.problem(for: hotkey, action: action, in: config) == nil else { return }
+        update { config in
+            switch action {
+            case .openEvent: config.schedule.openShortcut = hotkey
+            case .joinMeeting: config.schedule.joinShortcut = hotkey
+            }
+        }
+    }
+
+    func resetScheduleShortcut(_ action: ScheduleShortcutAction) {
+        update { config in
+            let hotkey = ScheduleShortcutRules.defaultShortcut(for: action)
+            switch action {
+            case .openEvent:
+                config.schedule.openShortcut = hotkey
+                if config.schedule.joinShortcut == hotkey {
+                    config.schedule.joinShortcut = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
+                }
+            case .joinMeeting:
+                config.schedule.joinShortcut = hotkey
+                if config.schedule.openShortcut == hotkey {
+                    config.schedule.openShortcut = ScheduleShortcutRules.defaultShortcut(for: .openEvent)
+                }
+            }
+        }
     }
 
     func setScheduleCalendar(_ id: String, included: Bool) {

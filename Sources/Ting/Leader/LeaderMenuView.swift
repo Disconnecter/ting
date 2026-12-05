@@ -8,6 +8,7 @@ import BobukUI
 struct LeaderMenuView: View {
     let session: LeaderSession
     let onSelect: (String) -> Void
+    var onSelectSchedule: (String) -> Void = { _ in }
     let onDismiss: () -> Void
     var onOpenSettings: (() -> Void)? = nil
 
@@ -17,7 +18,8 @@ struct LeaderMenuView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            SoundList(session: session, onSelect: onSelect, onOpenSettings: onOpenSettings)
+            SoundList(session: session, onSelect: onSelect, onSelectSchedule: onSelectSchedule,
+                      onOpenSettings: onOpenSettings)
                 // With macOS keyboard navigation on, AppKit focuses a row or the gear when the panel
                 // becomes key and draws its ring beside Ting's own selection, which ↑↓ move (#46).
                 .focusEffectDisabled()
@@ -29,6 +31,7 @@ struct LeaderMenuView: View {
 private struct SoundList: View {
     let session: LeaderSession
     let onSelect: (String) -> Void
+    let onSelectSchedule: (String) -> Void
     let onOpenSettings: (() -> Void)?
 
     var body: some View {
@@ -49,6 +52,10 @@ private struct SoundList: View {
             }
             .padding(.vertical, 14)
             VStack(spacing: 1) {
+                if session.schedulePosition == .top { scheduleRows }
+                if session.schedulePosition == .top, !session.scheduleRows.isEmpty, !session.items.isEmpty {
+                    ScheduleSectionDivider()
+                }
                 if session.items.isEmpty {
                     Text("Nothing bound here yet. Add bindings in Settings.")
                         .font(.system(size: 12)).foregroundStyle(Color.tingMuted)
@@ -58,12 +65,14 @@ private struct SoundList: View {
                 ForEach(session.items, id: \.key) { item in
                     Row(item: item, microApps: session.microApps, selected: session.selectedItem?.key == item.key) { onSelect(item.key) }
                 }
+                if session.schedulePosition == .bottom, !session.scheduleRows.isEmpty, !session.items.isEmpty {
+                    ScheduleSectionDivider()
+                }
+                if session.schedulePosition == .bottom { scheduleRows }
             }
             .padding(.horizontal, -8)
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↑↓", "select"), .init("↩", "open"),
-                            .init("←", "back"), .init("esc", "close")],
-                           palette: TingPickerStyle.palette,
+            ShortcutFooter(shortcutHints, palette: TingPickerStyle.palette,
                            settingsHelp: "Settings · ⌘,",
                            onSettings: onOpenSettings)
                 .padding(.top, 10)
@@ -76,6 +85,42 @@ private struct SoundList: View {
         .pickerPanel(palette: TingPickerStyle.palette)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ting menu")
+    }
+
+    private var shortcutHints: [ShortcutHint] {
+        var hints: [ShortcutHint] = [.init("↑↓", "move")]
+        if !session.scheduleRows.isEmpty {
+            let calendarAtTop = session.schedulePosition == .top
+            if calendarAtTop || !session.items.isEmpty {
+                hints.append(.init("⌘↑", calendarAtTop ? "calendar" : "bindings"))
+            }
+            if !calendarAtTop || !session.items.isEmpty {
+                hints.append(.init("⌘↓", calendarAtTop ? "bindings" : "calendar"))
+            }
+        }
+        if !session.path.isEmpty { hints.append(.init("←", "back")) }
+        hints.append(.init("esc", "close"))
+        return hints
+    }
+
+    private var scheduleRows: some View {
+        ForEach(session.scheduleRows) { row in
+            LeaderScheduleRowView(row: row, hideTitles: session.hideScheduleTitles,
+                                  openTarget: session.scheduleOpenTarget,
+                                  openShortcut: session.openScheduleShortcut,
+                                  joinShortcut: session.joinScheduleShortcut,
+                                  selected: session.selectedScheduleRow?.id == row.id) {
+                onSelectSchedule(row.event.id)
+            }
+        }
+    }
+}
+
+private struct ScheduleSectionDivider: View {
+    var body: some View {
+        Rectangle().fill(Color.tingAmber.opacity(0.18)).frame(height: 1)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .accessibilityHidden(true)
     }
 }
 

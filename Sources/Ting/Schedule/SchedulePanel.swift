@@ -48,22 +48,27 @@ final class SchedulePanel: BobukPanel {
 
 @MainActor
 final class ScheduleController: NSObject {
-    typealias OpenMeeting = (URL) -> Bool
+    typealias OpenURL = (URL) -> Bool
 
     let model: ScheduleModel
     private var panel: SchedulePanel?
     private var observers: [NSObjectProtocol] = []
-    private var refreshLoop: Task<Void, Never>?
+    private var clockLoop: Task<Void, Never>?
+    private var safetyRefreshLoop: Task<Void, Never>?
+    private var eventRefresh: Task<Void, Never>?
+    private var glanceEnabled = false
     private let presentsWindow: Bool
-    private let openMeeting: OpenMeeting
+    private let openURL: OpenURL
+    private var openTarget: ScheduleOpenTarget = .mySchedule
     var onOpenSettings: (() -> Void)?
+    var onGlanceChanged: (() -> Void)?
 
     var isOpen: Bool { model.isOpen }
 
-    init(model: ScheduleModel, presentsWindow: Bool = true, openMeeting: OpenMeeting? = nil) {
+    init(model: ScheduleModel, presentsWindow: Bool = true, openURL: OpenURL? = nil) {
         self.model = model
         self.presentsWindow = presentsWindow
-        self.openMeeting = openMeeting ?? { NSWorkspace.shared.open($0) }
+        self.openURL = openURL ?? { NSWorkspace.shared.open($0) }
         super.init()
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -75,33 +80,123 @@ final class ScheduleController: NSObject {
             })
         observers.append(NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.isOpen else { return }
-                    Task { await self.model.refresh() }
-                }
+                MainActor.assumeIsolated { self?.calendarStoreDidChange() }
             })
     }
 
     deinit {
+        clockLoop?.cancel()
+        safetyRefreshLoop?.cancel()
+        eventRefresh?.cancel()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
-    func configure(_ config: Config) { model.configure(config) }
+    func configure(_ config: Config) {
+        let changedCalendars = model.selectedCalendarIDs != config.schedule.calendars
+        model.configure(config)
+        openTarget = config.schedule.openTarget
+        let enabled = config.schedule.showInSelecta && config.schedule.calendars != []
+        if enabled != glanceEnabled {
+            glanceEnabled = enabled
+            safetyRefreshLoop?.cancel()
+            safetyRefreshLoop = enabled ? Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.refreshIfIdle()
+                    do { try await Task.sleep(for: .seconds(15 * 60)) } catch { return }
+                    if self == nil { return }
+                }
+            } : nil
+        } else if enabled && changedCalendars {
+            refreshGlanceIfNeeded()
+        }
+        if !enabled && !isOpen {
+            eventRefresh?.cancel()
+            eventRefresh = nil
+        }
+        onGlanceChanged?()
+    }
+
+    func glance(at date: Date = Date()) -> ScheduleGlance? {
+        glanceEnabled ? model.glance(at: date) : nil
+    }
+
+    func refreshGlanceIfNeeded() {
+        guard glanceEnabled, eventRefresh == nil, model.isSnapshotStale || glance() == nil else { return }
+        Task { await refreshIfIdle() }
+    }
+
+    @discardableResult
+    func joinFromSelecta(_ shown: ScheduleGlance.Join, at date: Date = Date()) -> Bool {
+        guard !model.isSnapshotStale, let current = glance(at: date)?.join(for: shown.eventID),
+              current.url == shown.url else { return false }
+        return openURL(current.url)
+    }
+
+    private func refreshIfIdle() async {
+        guard eventRefresh == nil, !model.isLoading else { return }
+        await refreshSchedule()
+    }
+
+    private func refreshSchedule(at date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
+        await model.refresh(at: date, calendar: calendar)
+        onGlanceChanged?()
+    }
+
+    func advanceClock(to date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
+        guard isOpen else { return }
+        if eventRefresh == nil, model.needsNewScheduleWindow(at: date, calendar: calendar) {
+            // A new local day or time zone moves the seven-day EventKit query window.
+            await refreshSchedule(at: date, calendar: calendar)
+        } else {
+            model.updateNow(date)
+        }
+    }
+
+    private func calendarStoreDidChange() {
+        model.calendarStoreDidChange()
+        guard isOpen || glanceEnabled else { return }
+        eventRefresh?.cancel()
+        eventRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let self else { return }
+            self.eventRefresh = nil
+            await self.refreshSchedule()
+        }
+    }
 
     func toggle() {
         if isOpen { close() } else { open() }
     }
 
-    func open() {
-        guard !isOpen else { return }
+    /// Opens a still-visible Selecta event in My Schedule or Calendar.
+    func openFromSelecta(eventID: String, at date: Date = Date()) -> Bool {
+        guard !model.isSnapshotStale, let glance = glance(at: date),
+              let event = [glance.current, glance.next].compactMap({ $0 }).first(where: { $0.id == eventID }) else { return false }
+        switch openTarget {
+        case .mySchedule:
+            model.updateNow(date)
+            open(eventID: event.id)
+            return true
+        case .calendar:
+            guard let url = event.calendarURL else { return false }
+            return openURL(url)
+        }
+    }
+
+    func open(eventID: String? = nil) {
+        if isOpen {
+            if let eventID { model.selectEvent(eventID) }
+            return
+        }
         model.setOpen(true)
-        Task { await model.refresh() }
-        refreshLoop?.cancel()
-        refreshLoop = Task { [weak self] in
+        if let eventID { model.selectEvent(eventID) }
+        Task { await refreshIfIdle() }
+        clockLoop?.cancel()
+        clockLoop = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 guard let self, self.isOpen else { return }
-                await self.model.refresh()
+                await self.advanceClock()
             }
         }
         guard presentsWindow else { return }
@@ -118,23 +213,36 @@ final class ScheduleController: NSObject {
 
     func close() {
         guard isOpen else { return }
-        refreshLoop?.cancel()
-        refreshLoop = nil
+        clockLoop?.cancel()
+        clockLoop = nil
         model.setOpen(false)
         panel?.orderOut(nil)
     }
 
-    func refresh() { Task { await model.refresh() } }
-    func requestAccess() { Task { await model.requestAccess() } }
+    func refresh() {
+        eventRefresh?.cancel()
+        eventRefresh = nil
+        Task { await refreshSchedule() }
+    }
+    func requestAccess() {
+        Task {
+            await model.requestAccess()
+            onGlanceChanged?()
+        }
+    }
 
     func join(rowID: String? = nil) {
+        guard !model.isSnapshotStale else {
+            model.showMessage("Calendar changed. Try again after it refreshes.")
+            return
+        }
         if let rowID { model.select(rowID) }
         guard let event = model.selectedEvent else { return }
         guard let meeting = event.meeting else {
             model.showMessage("No meeting link found in \(event.title).")
             return
         }
-        guard openMeeting(meeting.url) else {
+        guard openURL(meeting.url) else {
             model.showMessage("Could not open the \(meeting.platform.title) meeting.")
             return
         }

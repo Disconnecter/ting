@@ -49,6 +49,10 @@ import Testing
         #expect(c.microApps.resultTextSize == 13)
         #expect(c.schedule == ScheduleSettings())
         #expect(c.schedule.calendars == nil)
+        #expect(c.schedule.selectaPosition == .bottom)
+        #expect(c.schedule.openTarget == .mySchedule)
+        #expect(c.schedule.openShortcut == Hotkey(string: "cmd+return"))
+        #expect(c.schedule.joinShortcut == Hotkey(string: "return"))
     }
     /// An app without a bundle identifier is bound by its path (#77).
     @Test func appBindingByPath() throws {
@@ -218,12 +222,76 @@ import Testing
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())
         #expect(try decode(#"{"schedule":{"calendars":null}}"#).schedule.calendars == nil)
-        let selected = try decode(#"{"schedule":{"calendars":["work","home","work"]}}"#)
+        let selected = try decode(#"""
+        {"schedule": {
+          "calendars": ["work", "home", "work"], "showInSelecta": true, "hideEventTitles": true,
+          "selectaPosition": "top", "openTarget": "calendar",
+          "openShortcut": "option+o", "joinShortcut": "shift+j"
+        }}
+        """#)
         #expect(selected.schedule.calendars == ["home", "work"])
+        #expect(selected.schedule.showInSelecta)
+        #expect(selected.schedule.hideEventTitles)
+        #expect(selected.schedule.selectaPosition == .top)
+        #expect(selected.schedule.openTarget == .calendar)
+        #expect(selected.schedule.openShortcut == Hotkey(string: "option+o"))
+        #expect(selected.schedule.joinShortcut == Hotkey(string: "shift+j"))
+        #expect(try decode(#"{"schedule":{"selectaPosition":"sideways"}}"#).schedule.selectaPosition == .bottom)
+        #expect(try decode(#"{"schedule":{"openTarget":"finder"}}"#).schedule.openTarget == .mySchedule)
+        #expect(try decode(#"{"schedule":{"openTarget":"ting"}}"#).schedule.openTarget == .mySchedule)
+        let defaultText = String(decoding: ConfigCodec.encode(Config()), as: UTF8.self)
+        #expect(!defaultText.contains("openTarget"))
+        #expect(String(decoding: ConfigCodec.encode(selected), as: UTF8.self).contains(#""openTarget" : "calendar""#))
+        let reserved = try decode(#"{"schedule":{"openShortcut":"cmd+up","joinShortcut":"escape"}}"#).schedule
+        #expect(reserved.openShortcut == Hotkey(string: "cmd+return"))
+        #expect(reserved.joinShortcut == Hotkey(string: "return"))
+        let duplicate = try decode(#"{"schedule":{"openShortcut":"x","joinShortcut":"x"}}"#).schedule
+        #expect(duplicate.openShortcut == Hotkey(string: "x"))
+        #expect(duplicate.joinShortcut == Hotkey(string: "return"))
         #expect(try ConfigCodec.decode(ConfigCodec.encode(selected)) == selected)
         let panel = try JSONDecoder().decode(Item.self, from: Data(#"{"key":"s","label":"Schedule","open":"schedule"}"#.utf8))
         #expect(panel == .open("s", "Schedule", .schedule))
     }
+    @Test func selectaCurrentPercentUsesNumericChoicesAndDefaultsToHalf() throws {
+        #expect(try decode(#"{"schedule":{}}"#).schedule.selectaCurrentPercent == .half)
+        for invalid in ["null", "0", "60", #""75""#] {
+            let config = try decode("""
+                {"schedule":{"selectaCurrentPercent":\(invalid)}}
+                """)
+            #expect(config.schedule.selectaCurrentPercent == .half)
+        }
+        for percent in SelectaCurrentEventPercent.allCases {
+            let config = try decode("""
+                {"schedule":{"selectaCurrentPercent":\(percent.rawValue)}}
+                """)
+            #expect(config.schedule.selectaCurrentPercent == percent)
+            let data = ConfigCodec.encode(config)
+            let encoded = String(decoding: data, as: UTF8.self)
+            if percent == .half {
+                #expect(!encoded.contains("selectaCurrentPercent"))
+            } else {
+                #expect(encoded.contains("\"selectaCurrentPercent\" : \(percent.rawValue)"))
+            }
+            #expect(try ConfigCodec.decode(data) == config)
+        }
+    }
+
+    @Test func scheduleShortcutRulesReserveMenuKeysAndPreventDuplicates() throws {
+        let settings = ScheduleSettings()
+        let custom = try #require(Hotkey(string: "option+o"))
+        #expect(ScheduleShortcutRules.problem(for: custom, action: .openEvent, settings: settings) == nil)
+        let duplicate = try #require(Hotkey(string: "return"))
+        #expect(ScheduleShortcutRules.problem(for: duplicate, action: .openEvent, settings: settings) != nil)
+        for text in ["escape", "cmd+up", "cmd+down", "cmd+q", "cmd+w", "cmd+,"] {
+            let hotkey = try #require(Hotkey(string: text))
+            #expect(ScheduleShortcutRules.problem(for: hotkey, action: .openEvent, settings: settings) != nil)
+        }
+        var config = Config()
+        let leader = try #require(Hotkey(string: "f13"))
+        config.leader = leader
+        #expect(ScheduleShortcutRules.problem(for: leader, action: .openEvent, in: config) != nil)
+    }
+
     @Test func encodingAndRoundTrips() throws {
         var full = Config()
         full.version = Config.currentVersion
@@ -243,6 +311,8 @@ import Testing
         full.launcha.doubleTap = false
         full.launcha.doubleTapWindow = 0.5
         full.schedule.calendars = ["work", "home"]
+        full.schedule.selectaPosition = .top
+        full.schedule.openTarget = .calendar
         full.items = [.group("w", "Web", [.url("g", "GitHub", "https://github.com")]), .app("t", "Terminal", "com.apple.Terminal")]
         for c in [Config(), Config.sample, full] {
             let data = ConfigCodec.encode(c)

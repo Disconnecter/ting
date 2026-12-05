@@ -26,6 +26,41 @@ struct ScheduleSettingsView: View {
             } header: { SettingsSectionTitle("Access") }
             .id("schedule-access")
 
+            Section {
+                Toggle("Show Now and Next in Selecta", isOn: model.binding(\.schedule.showInSelecta))
+                Toggle("Hide event titles in Selecta", isOn: model.binding(\.schedule.hideEventTitles))
+                    .disabled(!model.config.schedule.showInSelecta)
+                Picker("Calendar position", selection: model.binding(\.schedule.selectaPosition)) {
+                    Text("Top").tag(SelectaSchedulePosition.top)
+                    Text("Bottom").tag(SelectaSchedulePosition.bottom)
+                }
+                .pickerStyle(.segmented)
+                .disabled(!model.config.schedule.showInSelecta)
+                Picker("Keep current event visible for", selection: model.binding(\.schedule.selectaCurrentPercent)) {
+                    ForEach(SelectaCurrentEventPercent.allCases, id: \.self) { percent in
+                        let label = (Double(percent.rawValue) / 100).formatted(.percent)
+                        Text(percent == .full ? "\(label) (until it ends)" : label).tag(percent)
+                    }
+                }
+                .disabled(!model.config.schedule.showInSelecta)
+                Picker("Open event in", selection: model.binding(\.schedule.openTarget)) {
+                    ForEach(ScheduleOpenTarget.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .disabled(!model.config.schedule.showInSelecta)
+                LabeledContent("Open selected event") {
+                    ScheduleHotkeyField(action: .openEvent)
+                }
+                .disabled(!model.config.schedule.showInSelecta)
+                LabeledContent("Join selected meeting") {
+                    ScheduleHotkeyField(action: .joinMeeting)
+                }
+                .disabled(!model.config.schedule.showInSelecta)
+                Text("Events appear 15 minutes before they start. After that, the selected percentage sets how long they stay visible. " +
+                     "Use ↑↓ to select a row. ⌘↑ and ⌘↓ jump to the first row in the top and bottom sections.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { SettingsSectionTitle("Selecta") }
+            .id("schedule-selecta")
+
             if model.schedule.model.access.canRead {
                 Section {
                     HStack {

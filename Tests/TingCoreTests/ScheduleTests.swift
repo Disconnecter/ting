@@ -18,6 +18,13 @@ import Testing
                       start: start, end: end, isAllDay: allDay, isBusy: busy)
     }
 
+    @Test func calendarURLOpensEventKitItemInCalendar() {
+        var review = event("review", date(9), date(10))
+        #expect(review.calendarURL == nil)
+        review.calendarItemID = "3199FFD1-CAFE-4E1A-9E0B-DC5EF3D9C1AB"
+        #expect(review.calendarURL?.absoluteString == "ical://ekevent/3199FFD1-CAFE-4E1A-9E0B-DC5EF3D9C1AB")
+    }
+
     @Test func groupsEventsAndMergesBusyTimeIntoFreeSlots() {
         let now = date(8)
         let events = [

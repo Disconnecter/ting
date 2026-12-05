@@ -23,8 +23,20 @@ public struct ScheduleCalendarInfo: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Explicit RSVP from the current user. Missing or other responses leave no badge.
+public enum ScheduleRSVP: Equatable, Sendable {
+    case accepted, tentative
+
+    public var title: String {
+        switch self {
+        case .accepted: "Accepted"
+        case .tentative: "Tentative"
+        }
+    }
+}
+
 /// A privacy-minimized value copy of an EventKit event. Notes never cross the service boundary;
-/// only a recognized meeting link detected from EventKit fields may be retained in memory.
+/// only recognized meeting links and an explicit web URL may be retained in memory.
 public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var id: String
     public var calendarID: String
@@ -33,15 +45,23 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var title: String
     public var location: String?
     public var meeting: ScheduleMeetingLink?
+    private let fallbackWebLink: URL?
+    /// Prefer a recognized meeting. Otherwise use only the event's explicit HTTP(S) URL.
+    public var selectaJoinURL: URL? { meeting?.url ?? fallbackWebLink }
+    public var rsvp: ScheduleRSVP?
+    public var isDeclined: Bool
     public var start: Date
     public var end: Date
     public var isAllDay: Bool
     /// False for events whose EventKit availability is `free`.
     public var isBusy: Bool
+    /// EventKit `calendarItemIdentifier`, shared by every occurrence of a recurring event.
+    public var calendarItemID: String?
 
     public init(id: String, calendarID: String, calendarTitle: String, calendarColorHex: String = "888888",
                 title: String, location: String? = nil, meeting: ScheduleMeetingLink? = nil,
-                start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true) {
+                start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true, rsvp: ScheduleRSVP? = nil,
+                calendarItemID: String? = nil, eventURL: URL? = nil, isDeclined: Bool = false) {
         self.id = id
         self.calendarID = calendarID
         self.calendarTitle = calendarTitle
@@ -49,10 +69,22 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
         self.title = title
         self.location = location
         self.meeting = meeting
+        self.fallbackWebLink = eventURL.flatMap { url in
+            meeting == nil && ScheduleMeetingDetector.isWebURL(url) ? url : nil
+        }
+        self.rsvp = rsvp
+        self.isDeclined = isDeclined
         self.start = start
         self.end = end
         self.isAllDay = isAllDay
         self.isBusy = isBusy
+        self.calendarItemID = calendarItemID
+    }
+
+    /// Calendar.app's `ical://ekevent/` link to this event; nil without an EventKit identifier.
+    /// A recurring event opens its series, because every occurrence shares the identifier.
+    public var calendarURL: URL? {
+        calendarItemID.flatMap { URL(string: "ical://ekevent/\($0)") }
     }
 }
 
