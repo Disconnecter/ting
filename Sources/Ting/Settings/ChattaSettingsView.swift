@@ -104,6 +104,8 @@ struct ChattaSettingsView: View {
                     Text("⌘↩").tag(ChatSendKey.commandReturn)
                     Text("↩").tag(ChatSendKey.return)
                 }
+                Text(settings.sendKey == .commandReturn ? "↩ adds a line." : "⇧↩ adds a line.")
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button("Open Chatta") { model.openChatta() }
                     Button("Configure Ting with Chatta") { model.openChatta(mode: .configure) }
