@@ -207,14 +207,14 @@ private struct ResultList: View {
         let rows = model.rows
         let selection = model.selection
         let preparedQuery = model.query.isEmpty ? nil : FuzzyQuery(model.query)
-        let literalQuery = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileLayouts = model.fileLayouts(of: model.query.trimmingCharacters(in: .whitespacesAndNewlines))
         let shortcuts = chrome.hotkeys
         let running = model.running
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        ResultRow(row: row, preparedQuery: preparedQuery, literalQuery: literalQuery, selected: index == selection, icons: chrome.icons,
+                        ResultRow(row: row, preparedQuery: preparedQuery, fileLayouts: fileLayouts, selected: index == selection, icons: chrome.icons,
                                   shortcut: row.shortcutTarget.flatMap { shortcuts[$0] }, running: row.isApp && running.contains(row.id)) {
                             model.select(row.id)
                             onActivate(false)
@@ -243,10 +243,10 @@ private struct ResultList: View {
 }
 
 extension LaunchaRow {
-    /// Character offsets of the first `text` in `name`, matched as the file search does; nil when
-    /// `name` does not contain it.
-    static func literalPositions(of text: String, in name: String) -> [Int]? {
-        guard let range = LaunchaSpotlight.nameRange(of: text, in: name) else { return nil }
+    /// Character offsets of the first of `layouts` in `name`, matched as the file search does; nil
+    /// when `name` contains none of them.
+    static func literalPositions(of layouts: [String], in name: String) -> [Int]? {
+        guard let range = LaunchaSpotlight.nameRange(of: layouts, in: name) else { return nil }
         let start = name.distance(from: name.startIndex, to: range.lowerBound)
         return Array(start..<(start + name.distance(from: range.lowerBound, to: range.upperBound)))
     }
@@ -256,8 +256,9 @@ private struct ResultRow: View {
     let row: LaunchaRow
     /// Prepared once per list so rows do not re-parse the query or keyboard layout variants.
     let preparedQuery: FuzzyQuery?
-    /// The query as typed: files are found by name containing it, so they highlight it as is.
-    let literalQuery: String
+    /// The query as typed, and on the other keyboard layouts with `launcha.fileLayoutSwap`: files
+    /// are found by name containing one of them, so they highlight it as is.
+    let fileLayouts: [String]
     let selected: Bool
     let icons: LaunchaIconCache
     let shortcut: Hotkey?
@@ -268,7 +269,7 @@ private struct ResultRow: View {
     /// Files highlight the typed text, punctuation included; other rows the fuzzy match.
     private var title: AttributedString {
         if row.isCalculation { return AttributedString(row.name) }
-        if case .file = row.kind, let positions = LaunchaRow.literalPositions(of: literalQuery, in: row.name) {
+        if case .file = row.kind, let positions = LaunchaRow.literalPositions(of: fileLayouts, in: row.name) {
             return .highlighting(row.name, positions: positions, color: .tingAmber)
         }
         return preparedQuery.map { .highlighting(row.name, query: $0, color: .tingAmber) } ?? AttributedString(row.name)

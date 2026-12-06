@@ -165,7 +165,7 @@ public enum RunningAppsOrder: String, Codable, Sendable, CaseIterable {
 /// Launcha settings: the name search panel.
 /// JSON: {"hotkey": Hotkey string or null, "doubleTap": Bool, "doubleTapWindow": seconds, "calculator": Bool,
 ///       "converter": Bool, "appSwitching": Bool, "runningApps": "higher" | "lower" | "any",
-///       "ignore": [gitignore line], "respectGitignore": Bool}.
+///       "ignore": [gitignore line], "respectGitignore": Bool, "fileLayoutSwap": Bool, ...}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// Allowed range of `doubleTapWindow`. Decoding clamps to it.
@@ -192,6 +192,9 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// File search also leaves out what Git ignores in repositories: their .gitignore files,
     /// .git/info/exclude and the global gitignore (`core.excludesFile`). Off by default.
     public var respectGitignore: Bool = false
+    /// File search also finds names typed on the other keyboard layout (Russian or Ukrainian ↔ US),
+    /// as app search does. Off by default: each search takes ~40 ms longer per extra layout.
+    public var fileLayoutSwap: Bool = false
     /// Lists the basic System Settings panes, such as Wi-Fi or Sound. Off by default.
     public var systemSettings: Bool = false
     /// Lists the shortcuts of the Shortcuts app and runs them. Off by default: listing starts
@@ -201,7 +204,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, systemSettings, shortcuts
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, fileLayoutSwap, systemSettings, shortcuts
     }
 
     public init(from decoder: Decoder) throws {
@@ -219,6 +222,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
             .flatMap { $0.flatMap(RunningAppsOrder.init(rawValue:)) } ?? defaults.runningApps
         ignore = try container.decodeIfPresent([String].self, forKey: .ignore) ?? defaults.ignore
         respectGitignore = try container.decodeIfPresent(Bool.self, forKey: .respectGitignore) ?? defaults.respectGitignore
+        fileLayoutSwap = try container.decodeIfPresent(Bool.self, forKey: .fileLayoutSwap) ?? defaults.fileLayoutSwap
         systemSettings = try container.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? defaults.systemSettings
         shortcuts = try container.decodeIfPresent(Bool.self, forKey: .shortcuts) ?? defaults.shortcuts
     }
@@ -238,6 +242,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(runningApps, forKey: .runningApps)
         try container.encode(ignore, forKey: .ignore)
         try container.encode(respectGitignore, forKey: .respectGitignore)
+        try container.encode(fileLayoutSwap, forKey: .fileLayoutSwap)
         try container.encode(systemSettings, forKey: .systemSettings)
         try container.encode(shortcuts, forKey: .shortcuts)
     }

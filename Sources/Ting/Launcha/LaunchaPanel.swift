@@ -169,6 +169,7 @@ final class LaunchaController: NSObject {
         model.shortcutsEnabled = config.launcha.shortcuts
         model.runningApps = config.launcha.runningApps
         model.appSwitching = config.launcha.appSwitching
+        model.fileLayoutSwap = config.launcha.fileLayoutSwap
         model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
                                              respectGitignore: config.launcha.respectGitignore)
     }

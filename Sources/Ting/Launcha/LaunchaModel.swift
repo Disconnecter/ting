@@ -259,6 +259,14 @@ final class LaunchaModel {
     var converter = true {
         didSet { if converter != oldValue, isOpen { recompute(keepSelection: true) } }
     }
+    /// File search also finds names typed on the other keyboard layout (`launcha.fileLayoutSwap`).
+    var fileLayoutSwap = false {
+        didSet { if fileLayoutSwap != oldValue { services.spotlight.layoutSwap = fileLayoutSwap } }
+    }
+    /// The texts file search looks for, see `LaunchaSpotlight.layouts(of:swap:)`.
+    func fileLayouts(of text: String) -> [String] {
+        LaunchaSpotlight.layouts(of: text, swap: fileLayoutSwap)
+    }
     /// Files that file search leaves out (`launcha.ignore`, `launcha.respectGitignore`).
     var fileIgnore = LaunchaFileIgnore() {
         didSet { if fileIgnore != oldValue { services.spotlight.ignore = fileIgnore } }
@@ -671,7 +679,7 @@ final class LaunchaModel {
                 services.spotlight.search(trimmed)
             }
             let files = spotlight.status == .searching || spotlight.status == .idle
-                ? pendingFiles.filter { Self.fileName($0.url, contains: trimmed) }
+                ? pendingFiles.filter { Self.fileName($0.url, contains: fileLayouts(of: trimmed)) }
                 : spotlight.files
             // Files go below apps, so the best app stays selected while they arrive.
             nextRows += files.map { file in
@@ -718,9 +726,9 @@ final class LaunchaModel {
             && trimmed.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
     }
 
-    /// The local counterpart of the Spotlight predicate (`FSName CONTAINS[cd]`).
-    static func fileName(_ url: URL, contains text: String) -> Bool {
-        url.lastPathComponent.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    /// The local counterpart of the Spotlight predicate.
+    static func fileName(_ url: URL, contains layouts: [String]) -> Bool {
+        LaunchaSpotlight.nameContains(url.lastPathComponent, layouts)
     }
 
     private func displayFolder(of url: URL) -> String {
