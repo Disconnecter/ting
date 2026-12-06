@@ -68,7 +68,9 @@ public enum ConsoleText {
 
     /// Splits `text` into styled runs. SGR codes (`ESC[…m`) set the colour and style; every other
     /// escape sequence (cursor moves, erase, OSC titles and links, charset switches) and every other
-    /// control character is dropped. Adjacent runs of one style are merged; empty runs are left out.
+    /// control character is dropped, except two that redraw, as in a terminal: after a carriage return
+    /// the text replaces its line, and after a clear screen (`ESC[2J`, `ESC[3J`) it replaces all output
+    /// so far. Adjacent runs of one style are merged; empty runs are left out.
     public static func parse(_ text: String) -> [ConsoleRun] {
         var runs: [ConsoleRun] = []
         var style = ConsoleStyle.plain
@@ -81,6 +83,23 @@ public enum ConsoleText {
                 runs[runs.count - 1].text += piece
             } else {
                 runs.append(ConsoleRun(piece, style))
+            }
+        }
+        // After a carriage return, the next text replaces the line, as a progress line in a terminal;
+        // `\r\n` stays a line break, and a line that ends with `\r` stays until text follows.
+        var returned = false
+        func clearLine() {
+            if let cut = current.lastIndex(of: "\n") {
+                current.removeSubrange(current.index(after: cut)...)
+                return
+            }
+            current = String.UnicodeScalarView()
+            while let last = runs.last {
+                if let cut = last.text.lastIndex(of: "\n") {
+                    runs[runs.count - 1].text.removeSubrange(last.text.index(after: cut)...)
+                    return
+                }
+                runs.removeLast()
             }
         }
 
@@ -130,6 +149,12 @@ public enum ConsoleText {
                         if scalars[j] == "m" {
                             flush()
                             applySGR(parameters, to: &style)
+                        } else if scalars[j] == "J", parameters == "2" || parameters == "3" {
+                            // Clear screen: the text after it replaces all output so far, so a step
+                            // can redraw a block of lines. The style stays, as in a terminal.
+                            runs = []
+                            current = String.UnicodeScalarView()
+                            returned = false
                         }
                         j += 1
                     }
@@ -143,11 +168,16 @@ public enum ConsoleText {
                 i = j
                 continue
             }
-            if scalar == "\n" || scalar == "\t" {
+            if scalar == "\n" {
+                returned = false
                 current.append(scalar)
-            } else if scalar.value < 0x20 || scalar.value == 0x7F || (0x80...0x9F).contains(scalar.value) {
-                // Other control characters (carriage return, backspace, bell) are dropped.
+            } else if scalar == "\r" {
+                returned = true
+            } else if scalar != "\t", scalar.value < 0x20 || scalar.value == 0x7F || (0x80...0x9F).contains(scalar.value) {
+                // Other control characters (backspace, bell) are dropped.
             } else {
+                if returned { clearLine() }
+                returned = false
                 current.append(scalar)
             }
             i += 1
