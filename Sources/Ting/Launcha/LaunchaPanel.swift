@@ -127,6 +127,7 @@ final class LaunchaController: NSObject {
     let chrome = LaunchaChrome()
     private var panel: LaunchaPanel?
     private var observers: [NSObjectProtocol] = []
+    private var hasShortcutObservers = false
     private var config = Config()
     var onBeginShortcutRecording: ((HotkeyRecordingOwner) -> Void)?
     var onEndShortcutRecording: ((HotkeyRecordingOwner) -> Void)?
@@ -197,7 +198,7 @@ final class LaunchaController: NSObject {
             model.open()
             return
         }
-        let panel = self.panel ?? makePanel()
+        let panel = panelForPresentation()
         if let visible = Screens.underPointer?.visibleFrame {
             // Card near the upper third, so it does not jump while the list grows.
             let top = PanelPlacement.top(in: visible, anchor: .upper())
@@ -221,8 +222,8 @@ final class LaunchaController: NSObject {
         model.close()
     }
 
-    /// After sleep, an unlock or a change of screens. The panel is kept: making it again would
-    /// add its observers twice; `open()` places it on the screen under the pointer anyway.
+    /// After sleep, an unlock or a change of screens. The panel is kept: `open()` places it on the
+    /// screen under the pointer, and replaces it when it belongs to another Space.
     func recover() {
         if isOpen { close() }
     }
@@ -262,19 +263,24 @@ final class LaunchaController: NSObject {
         onBeginShortcutRecording?(editor)
     }
 
-    private func makePanel() -> LaunchaPanel {
-        let panel = LaunchaPanel()
-        panel.bindTheme(.ting)
-        // Focus loss, Esc and ⌘W close the open launcher (not while a menu tracks over it).
-        panel.onDismiss = { [weak self] _ in
-            guard let self, self.isOpen else { return }
-            self.close()
-        }
-        panel.onReveal = { [weak self] in self?.activate(reveal: true) }
-        panel.onMove = { [weak self] delta in self?.model.moveSelection(by: delta) }
-        panel.onJumpToFiles = { [weak self] in self?.model.selectFirstFile() }
-        panel.onEditShortcut = { [weak self] in self?.editShortcut() }
-        panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+    /// For an ordered-out window, `isOnActiveSpace` tells whether ordering it front puts it on the
+    /// active Space. A cached panel can stay with a previous full-screen Space: it then opens key
+    /// but out of sight until Ting restarts. Make a new one instead, as the leader menu does.
+    private func panelForPresentation() -> LaunchaPanel {
+        guard let panel else { return makePanel() }
+        guard !panel.isOnActiveSpace else { return panel }
+        TingLog.windows.notice("launcha panel was on another space, replaced")
+        // Dropping the old panel must not close the launcha that is opening now.
+        panel.onDismiss = nil
+        panel.orderOut(nil)
+        self.panel = nil
+        return makePanel()
+    }
+
+    /// The row menu's Edit and Remove Shortcut, once: a replaced panel must not add them again.
+    private func addShortcutObservers() {
+        guard !hasShortcutObservers else { return }
+        hasShortcutObservers = true
         observers.append(NotificationCenter.default.addObserver(
             forName: .launchaEditShortcut, object: nil, queue: .main) { [weak self] notification in
                 MainActor.assumeIsolated {
@@ -292,6 +298,22 @@ final class LaunchaController: NSObject {
                     catch { self.chrome.appShortcutProblems[id] = error.localizedDescription }
                 }
             })
+    }
+
+    private func makePanel() -> LaunchaPanel {
+        let panel = LaunchaPanel()
+        panel.bindTheme(.ting)
+        // Focus loss, Esc and ⌘W close the open launcher (not while a menu tracks over it).
+        panel.onDismiss = { [weak self] _ in
+            guard let self, self.isOpen else { return }
+            self.close()
+        }
+        panel.onReveal = { [weak self] in self?.activate(reveal: true) }
+        panel.onMove = { [weak self] delta in self?.model.moveSelection(by: delta) }
+        panel.onJumpToFiles = { [weak self] in self?.model.selectFirstFile() }
+        panel.onEditShortcut = { [weak self] in self?.editShortcut() }
+        panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        addShortcutObservers()
         panel.onRecordShortcut = { [weak self] event in
             guard let editor = self?.chrome.shortcutEditor else { return false }
             return editor.handlePanelEvent(event)
