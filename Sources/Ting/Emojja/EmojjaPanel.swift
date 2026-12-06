@@ -131,6 +131,8 @@ final class EmojjaState {
     /// The last selection change was a jump to a group (⌘ arrows, the group bar, a new search or an
     /// open): the grid shows the group's title at the top. Any other move scrolls only as far as needed.
     private(set) var revealsTitle = true
+    /// Bumped on every group bar jump, even when its first item is already selected.
+    private(set) var groupJumpRevision = 0
 
     init(catalog: EmojjaCatalog = .empty) {
         self.catalog = catalog
@@ -165,6 +167,7 @@ final class EmojjaState {
         query = ""
         guard let section = sections.firstIndex(where: { $0.title == title }) else { return }
         select(EmojjaGrid.Position(section: section, index: 0), revealingTitle: true)
+        groupJumpRevision += 1
     }
 
     /// The current section's title, for the group bar.
