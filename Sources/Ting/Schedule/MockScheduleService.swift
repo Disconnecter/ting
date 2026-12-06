@@ -21,7 +21,7 @@ struct MockScheduleService: ScheduleServing {
 
     init(startedAt: Date = Date()) { self.startedAt = startedAt }
 
-    func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData {
+    func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData {
         let events = [
             meeting("design-review", "Design review", starts: -120, ends: 480, rsvp: .accepted),
             meeting("workshop", "Workshop", starts: -120, ends: 900, calendar: Self.personal, rsvp: .tentative),

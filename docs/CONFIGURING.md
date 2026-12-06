@@ -113,9 +113,14 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text;
   `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
   run goes straight to its question or result; `0` shows the panel at once),
-  `schedule` (`{"calendars": null, "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "selectaCurrentPercent": 50, "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
+  `schedule` (`{"calendars": null, "meetingHosts": [], "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "selectaCurrentPercent": 50, "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return"}`;
   `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
-  **Settings › My Schedule**. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
+  **Settings › My Schedule**. `meetingHosts` lists optional custom or self-hosted server objects such as
+  `{"host": "vc.company.com", "platform": "trueConf"}` or `{"host": "*.vc.company.com", "platform": "trueConf"}`
+  (also manageable in **Settings › My Schedule › Meeting servers**): plain hosts match exact hostnames only,
+  `*.` matches subdomains, and custom hosts require a non-empty meeting path. Joining a TrueConf `/c/<id>` link
+  from My Schedule or Selecta opens the installed TrueConf app directly, falling back to the browser when the
+  app is not installed or for `/webrtc/<id>` links. Turn on `showInSelecta` for selectable Now / Next rows at the root of the
   leader menu. `hideEventTitles` keeps timing and Join actions without showing names. `selectaPosition`
   is `top` or `bottom`. `selectaCurrentPercent` is `25`, `50`, `75` or `100` percent of the event duration.
   `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in

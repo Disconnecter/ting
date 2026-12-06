@@ -5,12 +5,14 @@ public struct ScheduleGlance: Equatable, Sendable {
     public struct Join: Equatable, Sendable {
         public let eventID: String
         public let url: URL
+        public let nativeAppURL: URL?
         public let isEarly: Bool
 
         fileprivate init?(event: ScheduleEvent, isEarly: Bool) {
             guard let url = event.selectaJoinURL else { return nil }
             self.eventID = event.id
             self.url = url
+            self.nativeAppURL = event.meeting?.nativeAppURL
             self.isEarly = isEarly
         }
     }

@@ -8,6 +8,8 @@ import Testing
         #expect(SettingsCatalog.search("agent prompt").map(\.page) == [.microApps])
         #expect(SettingsCatalog.search("clipboard limit").map(\.id) == ["storage"])
         #expect(SettingsCatalog.search("event duration percentage").map(\.id) == ["schedule-selecta"])
+        #expect(SettingsCatalog.search("trueconf").map(\.id) == ["schedule-servers"])
+        #expect(SettingsCatalog.search("meeting servers").map(\.id) == ["schedule-servers"])
         #expect(SettingsCatalog.search("UNKNOWN_SETTING").isEmpty)
         #expect(SettingsCatalog.search("LAUNCHA").first?.page == .activation)
         #expect(Set(SettingsCatalog.items.map(\.id)).count == SettingsCatalog.items.count)

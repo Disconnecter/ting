@@ -6,12 +6,15 @@ import TingCore
 
 protocol ScheduleServing: Sendable {
     var mayUseCachedEvents: Bool { get }
-    func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData
+    func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData
     func requestAccess() async throws -> ScheduleAccess
 }
 
 extension ScheduleServing {
     var mayUseCachedEvents: Bool { true }
+    func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData {
+        try await load(from: start, to: end, calendarIDs: calendarIDs, meetingHosts: [])
+    }
 }
 
 actor EventKitScheduleService: ScheduleServing {
@@ -24,7 +27,7 @@ actor EventKitScheduleService: ScheduleServing {
         return Self.access()
     }
 
-    func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData {
+    func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData {
         let access = Self.access()
         guard access.canRead else { return ScheduleData(access: access) }
         let eventCalendars = store.calendars(for: .event)
@@ -41,7 +44,9 @@ actor EventKitScheduleService: ScheduleServing {
         }
         guard !selected.isEmpty else { return ScheduleData(access: access, calendars: calendars) }
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: selected)
-        let events = store.events(matching: predicate).filter { $0.status != .canceled }.map(Self.event)
+        let events = store.events(matching: predicate)
+            .filter { $0.status != .canceled }
+            .map { Self.event($0, meetingHosts: meetingHosts) }
         return ScheduleData(access: access, calendars: calendars, events: events)
     }
 
@@ -61,12 +66,13 @@ actor EventKitScheduleService: ScheduleServing {
                              source: calendar.source.title, colorHex: colorHex(calendar.cgColor))
     }
 
-    private static func event(_ event: EKEvent) -> ScheduleEvent {
+    private static func event(_ event: EKEvent, meetingHosts: [ScheduleMeetingHost]) -> ScheduleEvent {
         let calendar = event.calendar
         let baseID = event.eventIdentifier ?? event.calendarItemIdentifier
         let occurrence = Int(event.startDate.timeIntervalSinceReferenceDate)
         let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let meeting = ScheduleMeetingDetector.find(eventURL: event.url, location: location, notes: event.notes)
+        let meeting = ScheduleMeetingDetector.find(eventURL: event.url, location: location, notes: event.notes,
+                                                   meetingHosts: meetingHosts)
         let participantStatus = event.attendees?.first(where: \.isCurrentUser)?.participantStatus
         let rsvp = response(for: participantStatus)
         return ScheduleEvent(
@@ -100,7 +106,7 @@ private extension String {
 
 /// Tests and offscreen previews never touch the person's Calendar database.
 struct ScheduleUnavailableService: ScheduleServing {
-    func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData {
+    func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData {
         ScheduleData(access: .notDetermined)
     }
 
@@ -122,6 +128,7 @@ final class ScheduleModel {
     private(set) var message: String?
     var showHeader = true
     var selectedCalendarIDs: [String]?
+    var meetingHosts: [ScheduleMeetingHost] = []
 
     @ObservationIgnored private var selectaCurrentPercent = SelectaCurrentEventPercent.half
     @ObservationIgnored private let service: any ScheduleServing
@@ -157,9 +164,10 @@ final class ScheduleModel {
     func configure(_ config: Config) {
         showHeader = config.showPanelHeader
         selectaCurrentPercent = config.schedule.selectaCurrentPercent
-        if selectedCalendarIDs != config.schedule.calendars {
+        if selectedCalendarIDs != config.schedule.calendars || meetingHosts != config.schedule.meetingHosts {
             invalidateGlance()
             selectedCalendarIDs = config.schedule.calendars
+            meetingHosts = config.schedule.meetingHosts
         }
     }
 
@@ -238,7 +246,8 @@ final class ScheduleModel {
         let range = Self.scheduleWindow(at: date, calendar: calendar)
         requestedRange = range
         do {
-            let data = try await service.load(from: range.lowerBound, to: range.upperBound, calendarIDs: selectedCalendarIDs)
+            let data = try await service.load(from: range.lowerBound, to: range.upperBound,
+                                              calendarIDs: selectedCalendarIDs, meetingHosts: meetingHosts)
             guard serial == refreshSerial, revision == storeRevision else { return }
             if access != data.access { access = data.access }
             if calendars != data.calendars { calendars = data.calendars }

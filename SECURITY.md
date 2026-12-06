@@ -38,10 +38,18 @@ latest published version.
   Selecta can hide event titles and omits events you declined. Ting displays only
   your own accepted or tentative RSVP when Calendar supplies it. Other attendees’
   responses are not retained. Ting keeps no calendar data on disk and inspects
-  event notes only to find a recognized meeting link (Google Meet, Zoom, Teams
-  and others). If no meeting service is recognized, Selecta’s Join shortcut can
-  open an HTTP(S) link from the event’s dedicated URL field. Unrecognized links
-  in notes and locations are never opened. Links require an explicit action.
+  event notes only to find a recognized meeting link (Google Meet, Zoom, Teams,
+  TrueConf and others, including custom servers listed in `schedule.meetingHosts`
+  as exact hosts or `*.` wildcards with a non-empty meeting path). For TrueConf
+  `/c/<id>` links, Ting checks whether a `trueconf:` handler is installed and
+  opens the meeting directly in the TrueConf app, falling back to the browser
+  otherwise. Direct `trueconf:` links from invite notes or locations are accepted
+  only for conference joins (`/c/` or `\c\`) with allowlisted parameters
+  (`templogin`, `autoclose`, `h`) and, when a server host is specified, only for
+  recognized or user-configured TrueConf servers. If no meeting service is
+  recognized, Selecta’s Join shortcut can open an HTTP(S) link from the event’s
+  dedicated URL field. Unrecognized links in notes and locations are never
+  opened. Links require an explicit action.
 - Bindings and settings are stored in `~/.config/ting/config.json`. Anyone who can
   write that file can make Ting open any app or URL when you press a binding, or
   bind a key to a micro-app id. `config.json` holds no code.

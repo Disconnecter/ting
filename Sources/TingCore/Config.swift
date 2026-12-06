@@ -514,12 +514,20 @@ public enum ScheduleOpenTarget: String, Equatable, Sendable, Codable, CaseIterab
     }
 }
 
-/// A nil calendar selection includes all current and future calendars.
+/// Schedule settings: nil `calendars` includes all current and future calendars; an array is an explicit selection.
+/// `meetingHosts` lists custom or self-hosted server domains mapped to a meeting platform.
 public struct ScheduleSettings: Equatable, Sendable, Codable {
     private var calendarIDs: [String]?
+    private var normalizedMeetingHosts: [ScheduleMeetingHost]
+
     public var calendars: [String]? {
         get { calendarIDs }
         set { calendarIDs = newValue.map(Self.normalized) }
+    }
+
+    public var meetingHosts: [ScheduleMeetingHost] {
+        get { normalizedMeetingHosts }
+        set { normalizedMeetingHosts = Self.normalizedHosts(newValue) }
     }
 
     public var showInSelecta: Bool
@@ -530,12 +538,14 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
     public var openShortcut: Hotkey
     public var joinShortcut: Hotkey
 
-    public init(calendars: [String]? = nil, showInSelecta: Bool = false, hideEventTitles: Bool = false,
+    public init(calendars: [String]? = nil, meetingHosts: [ScheduleMeetingHost] = [],
+                showInSelecta: Bool = false, hideEventTitles: Bool = false,
                 selectaPosition: SelectaSchedulePosition = .bottom, selectaCurrentPercent: SelectaCurrentEventPercent = .half,
                 openTarget: ScheduleOpenTarget = .mySchedule,
                 openShortcut: Hotkey = ScheduleShortcutRules.defaultShortcut(for: .openEvent),
                 joinShortcut: Hotkey = ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)) {
         calendarIDs = calendars.map(Self.normalized)
+        normalizedMeetingHosts = Self.normalizedHosts(meetingHosts)
         self.showInSelecta = showInSelecta
         self.hideEventTitles = hideEventTitles
         self.selectaPosition = selectaPosition
@@ -551,7 +561,14 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case calendars, showInSelecta, hideEventTitles, selectaPosition, selectaCurrentPercent, openTarget, openShortcut, joinShortcut
+        case calendars, meetingHosts, showInSelecta, hideEventTitles, selectaPosition, selectaCurrentPercent, openTarget, openShortcut, joinShortcut
+    }
+
+    private struct LossyMeetingHost: Decodable {
+        let value: ScheduleMeetingHost?
+        init(from decoder: Decoder) throws {
+            value = try? ScheduleMeetingHost(from: decoder)
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -562,6 +579,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         } else {
             decodedCalendarIDs = nil
         }
+        let decodedHosts = (try? container.decode([LossyMeetingHost].self, forKey: .meetingHosts)) ?? []
         let showInSelecta = try container.decodeIfPresent(Bool.self, forKey: .showInSelecta) ?? false
         let hideEventTitles = try container.decodeIfPresent(Bool.self, forKey: .hideEventTitles) ?? false
         let selectaPosition = (try? container.decodeIfPresent(String.self, forKey: .selectaPosition))
@@ -573,7 +591,8 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
             ?? ScheduleShortcutRules.defaultShortcut(for: .openEvent)
         let joinShortcut = try container.decodeIfPresent(Hotkey.self, forKey: .joinShortcut)
             ?? ScheduleShortcutRules.defaultShortcut(for: .joinMeeting)
-        self.init(calendars: decodedCalendarIDs, showInSelecta: showInSelecta, hideEventTitles: hideEventTitles,
+        self.init(calendars: decodedCalendarIDs, meetingHosts: decodedHosts.compactMap(\.value),
+                  showInSelecta: showInSelecta, hideEventTitles: hideEventTitles,
                   selectaPosition: selectaPosition, selectaCurrentPercent: selectaCurrentPercent,
                   openTarget: openTarget, openShortcut: openShortcut, joinShortcut: joinShortcut)
     }
@@ -584,6 +603,9 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
             try container.encode(calendarIDs, forKey: .calendars)
         } else {
             try container.encodeNil(forKey: .calendars)
+        }
+        if !normalizedMeetingHosts.isEmpty {
+            try container.encode(normalizedMeetingHosts, forKey: .meetingHosts)
         }
         if showInSelecta { try container.encode(true, forKey: .showInSelecta) }
         if hideEventTitles { try container.encode(true, forKey: .hideEventTitles) }
@@ -598,7 +620,38 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
         }
     }
 
+    /// Normalizes a hostname, `*.domain` wildcard, or HTTP(S) URL to a lowercased host (preserving
+    /// an explicit leading `*.`) without port, path, or trailing dots.
+    public static func normalizeHost(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let hasScheme = trimmed.contains("://")
+        let candidate = hasScheme ? trimmed : "https://\(trimmed)"
+        guard let components = URLComponents(string: candidate),
+              let scheme = components.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              components.user == nil, components.password == nil,
+              let rawHost = components.host else { return nil }
+        var host = rawHost.lowercased()
+        let isWildcard = host.hasPrefix("*.")
+        if isWildcard { host.removeFirst(2) }
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty,
+              !host.hasPrefix("."),
+              !host.contains(".."),
+              !host.contains("*"),
+              host.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              !host.contains("/") else { return nil }
+        return isWildcard ? "*.\(host)" : host
+    }
+
     private static func normalized(_ ids: [String]) -> [String] { Array(Set(ids)).sorted() }
+    private static func normalizedHosts(_ hosts: [ScheduleMeetingHost]) -> [ScheduleMeetingHost] {
+        var byHost: [String: ScheduleMeetingPlatform] = [:]
+        for entry in hosts { byHost[entry.host] = entry.platform }
+        return byHost.sorted { $0.key < $1.key }
+            .map { ScheduleMeetingHost(normalizedHost: $0.key, platform: $0.value) }
+    }
 }
 
 /// The whole config file (`~/.config/ting/config.json`).

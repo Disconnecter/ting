@@ -3,6 +3,15 @@ import TingCore
 
 struct ScheduleSettingsView: View {
     @Environment(AppModel.self) private var model
+    @State private var meetingHost = ""
+    @State private var meetingPlatform: ScheduleMeetingPlatform = .trueConf
+    @State private var hostError: String?
+
+    private var sortedPlatforms: [ScheduleMeetingPlatform] {
+        ScheduleMeetingPlatform.allCases.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
 
     var body: some View {
         Form {
@@ -94,7 +103,47 @@ struct ScheduleSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 } header: { SettingsSectionTitle("Calendars") }
                 .id("schedule-calendars")
+            }
 
+            Section {
+                ForEach(model.config.schedule.meetingHosts) { entry in
+                    HStack {
+                        Text(entry.host).font(.system(size: 12, design: .monospaced))
+                        Spacer()
+                        Text(entry.platform.title).font(.caption).foregroundStyle(.secondary)
+                        Button("Remove") { model.removeScheduleMeetingHost(entry.host) }
+                            .accessibilityLabel("Remove \(entry.platform.title) server \(entry.host)")
+                    }
+                }
+                HStack {
+                    TextField("", text: $meetingHost, prompt: Text("Domain, such as vc.company.com or *.vc.company.com"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                        .accessibilityLabel("Self-hosted meeting server")
+                        .onSubmit(addMeetingHost)
+                    Picker("Platform", selection: $meetingPlatform) {
+                        ForEach(sortedPlatforms) { platform in
+                            Text(platform.title).tag(platform)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel("Meeting platform")
+                    Button("Add", action: addMeetingHost)
+                        .disabled(meetingHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .onChange(of: meetingHost) { hostError = nil }
+                if let hostError {
+                    Text(hostError).font(.caption).foregroundStyle(Color.tingAmber)
+                }
+                Text("Built-in meeting links work automatically. Add exact self-hosted domains (vc.company.com) or *.domain wildcards (*.vc.company.com) to match subdomains; custom hosts require a meeting path. TrueConf /c/ links open in the TrueConf app when installed, otherwise in the browser.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: { SettingsSectionTitle("Meeting servers") }
+            .id("schedule-servers")
+
+            if model.schedule.model.access.canRead {
                 Section {
                     Button("Open My Schedule") { model.openSchedule() }
                 } header: { SettingsSectionTitle("Preview") }
@@ -102,6 +151,15 @@ struct ScheduleSettingsView: View {
         }
         .tingSettingsForm()
         .task { await model.schedule.model.refresh() }
+    }
+
+    private func addMeetingHost() {
+        guard model.addScheduleMeetingHost(meetingHost, platform: meetingPlatform) else {
+            hostError = "Enter a host name, *.domain wildcard, or URL, such as vc.company.com."
+            return
+        }
+        meetingHost = ""
+        hostError = nil
     }
 
     private var accessText: String {
