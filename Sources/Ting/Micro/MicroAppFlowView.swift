@@ -50,19 +50,10 @@ struct MicroAppFlowView: View {
                     .padding(.top, 8)
                 }
             case .working(let app):
+                let step = session.progress.flatMap { $0.count > 1 ? $0.label : nil }
                 Card(title: app.shownName, showHeader: session.showHeader, width: session.effectiveCardWidth,
-                     footer: session.pendingLink == nil ? ["esc stop"] : linkWarningFooter) {
+                     footer: session.pendingLink == nil ? ["esc stop"] : linkWarningFooter, isWorking: true, badge: step) {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text("Running \(app.shownName)…").font(.system(size: 13))
-                            Spacer()
-                            if let progress = session.progress, progress.count > 1 {
-                                MonoLabel(progress.label, size: 9, tracking: 1).foregroundStyle(Color.tingAmber)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .accessibilityElement(children: .combine)
                         if let url = session.pendingLink {
                             LinkWarning(url: url, onOpen: onConfirmLink, onCancel: onCancelLink)
                         }
@@ -71,7 +62,6 @@ struct MicroAppFlowView: View {
                                        textSize: session.resultTextSize, onLink: onLink)
                         }
                     }
-                    .padding(.vertical, 8)
                 }
                 .padding(.top, 8)
             case .result(let content):
@@ -144,6 +134,10 @@ private struct Card<Content: View>: View {
     let showHeader: Bool
     var width: CGFloat = CGFloat(MicroAppPanelLayout.defaultCardWidth)
     let footer: [String]
+    /// A spinner after the title while the micro-app runs.
+    var isWorking = false
+    /// Shown at the right of the title, such as the step of a run.
+    var badge: String?
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -152,7 +146,14 @@ private struct Card<Content: View>: View {
                 if showHeader { TingMark(size: 14) }
                 MonoLabel(showHeader ? "Ting  ·  \(title)" : title, size: 10, tracking: 2).foregroundStyle(Color.tingAmber)
                     .lineLimit(1)
+                if isWorking {
+                    ProgressView().controlSize(.small).scaleEffect(14 / 16).frame(width: 14, height: 14)
+                        .accessibilityLabel("running")
+                }
                 Spacer()
+                if let badge {
+                    MonoLabel(badge, size: 9, tracking: 1).foregroundStyle(Color.tingAmber)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
