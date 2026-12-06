@@ -63,9 +63,17 @@ import XCTest
         model.open()
         model.query = "stand"
         try await waitForRows(model) { model.rows.contains(where: \.isShortcut) }
+        var closeRequests = 0
+        model.onRequestClose = { closeRequests += 1 }
+        XCTAssertEqual(model.selectedRow?.id, shortcut.candidate.id)
+        XCTAssertNil(model.selectedRow?.revealURL)
+
         let result = await model.activateSelection(reveal: true)
         XCTAssertNil(result)
         XCTAssertTrue(opener.ran.isEmpty)
+        XCTAssertTrue(model.isOpen)
+        XCTAssertEqual(model.selectedRow?.id, shortcut.candidate.id)
+        XCTAssertEqual(closeRequests, 0)
     }
 
     func testOffNeverListsShortcutsAndTurningOffDropsThem() async throws {
