@@ -97,8 +97,10 @@ output:                          # optional; without it nothing is shown or copi
   monospaced. Errors always show as console text.
 - In `console`, a carriage return works as in a terminal: the text after `\r`
   replaces the whole line, in the panel while the output comes and in the result,
-  so `printf '\r%s' "$value"` keeps one line up to date. `\r\n` stays a line break;
-  the next step gets the output as written.
+  so `printf '\r%s' "$value"` keeps one line up to date. A clear screen
+  (`\033[2J`, usually written `\033[H\033[2J`) replaces all output so far, so a step
+  can redraw a block of lines: print the whole block after it on each update.
+  `\r\n` stays a line break; the next step gets the output as written.
 - A markdown link is `[text](target)`. The target is an `http`, `https` or
   `mailto` URL, a `file` URL or an absolute path (`/…` or `~/…`); write a target
   with spaces as `[text](<~/My Folder>)`. Other targets stay literal text. A click

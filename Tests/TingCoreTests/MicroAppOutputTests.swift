@@ -73,6 +73,24 @@ import Testing
         #expect(ConsoleText.plain(text) == plain)
     }
 
+    @Test(arguments: [
+        ("frame 1\nrow\n\u{1B}[H\u{1B}[2Jframe 2\nrow\n", "frame 2\nrow\n"),
+        ("old\u{1B}[3Jnew", "new"),
+        ("a\u{1B}[2J\u{1B}[2Jb\rc", "c"),
+        // Erase below (`ESC[J`) and erase line (`ESC[K`) are still dropped.
+        ("keep\u{1B}[J\u{1B}[0J\u{1B}[1J\u{1B}[K", "keep"),
+    ])
+    func clearScreenStartsTheOutputOver(text: String, plain: String) {
+        #expect(ConsoleText.plain(text) == plain)
+    }
+
+    @Test func clearScreenKeepsTheStyle() {
+        #expect(ConsoleText.parse("\u{1B}[36mold\u{1B}[2Jnew\u{1B}[0m!") == [
+            ConsoleRun("new", ConsoleStyle(foreground: .basic(6))),
+            ConsoleRun("!"),
+        ])
+    }
+
     @Test func carriageReturnClearsStyledRunsOfTheLineAndKeepsTheStyle() {
         let runs = ConsoleText.parse("top\n\u{1B}[2mDownload\u{1B}[0m 10 \u{1B}[31mMbps\r\u{1B}[1mResult\u{1B}[0m\n")
         #expect(runs == [

@@ -68,8 +68,9 @@ public enum ConsoleText {
 
     /// Splits `text` into styled runs. SGR codes (`ESC[…m`) set the colour and style; every other
     /// escape sequence (cursor moves, erase, OSC titles and links, charset switches) and every other
-    /// control character is dropped, except a carriage return: the text after it replaces its line.
-    /// Adjacent runs of one style are merged; empty runs are left out.
+    /// control character is dropped, except two that redraw, as in a terminal: after a carriage return
+    /// the text replaces its line, and after a clear screen (`ESC[2J`, `ESC[3J`) it replaces all output
+    /// so far. Adjacent runs of one style are merged; empty runs are left out.
     public static func parse(_ text: String) -> [ConsoleRun] {
         var runs: [ConsoleRun] = []
         var style = ConsoleStyle.plain
@@ -148,6 +149,12 @@ public enum ConsoleText {
                         if scalars[j] == "m" {
                             flush()
                             applySGR(parameters, to: &style)
+                        } else if scalars[j] == "J", parameters == "2" || parameters == "3" {
+                            // Clear screen: the text after it replaces all output so far, so a step
+                            // can redraw a block of lines. The style stays, as in a terminal.
+                            runs = []
+                            current = String.UnicodeScalarView()
+                            returned = false
                         }
                         j += 1
                     }
