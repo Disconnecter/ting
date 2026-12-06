@@ -222,6 +222,31 @@ final class MicroAppStepsRunnerTests: XCTestCase {
         guard case .cancelled = result else { return XCTFail("\(result)") }
     }
 
+    func testTerminalOutputThatRedrawsStaysWholePastTheLimit() async throws {
+        var r = try runner()
+        r.outputLimit = 200
+        let app = try app("  - command: for i in $(seq 1 300); do printf '\\033[H\\033[2J\\033[1mframe\\033[0m %d\\n' $i; done\n",
+                          output: "output:\n  to: [panel]\n  as: console\n  terminal: true\n")
+        let recorder = Recorder()
+        let result = await r.run(app, progress: { recorder.add($0) })
+        guard case .success(let output) = result else { return XCTFail("\(result)") }
+        XCTAssertEqual(ConsoleText.plain(output.stdout), "frame 300")
+        XCTAssertFalse(output.stdoutCut)
+        let live = recorder.progress.compactMap(\.1.liveOutput)
+        XCTAssertTrue(live.allSatisfy { ConsoleText.plain($0).hasPrefix("frame ") && $0.count < 40 }, "\(live)")
+    }
+
+    func testTerminalOutputFollowsTheCursor() async throws {
+        let app = try app("  - command: printf 'one\\ntwo\\n\\033[2Aonly\\033[K\\033[J'\n",
+                          output: "output:\n  to: [panel]\n  as: console\n  terminal: true\n")
+        guard case .success(let output) = try await runner().run(app) else { return XCTFail() }
+        XCTAssertEqual(ConsoleText.plain(output.stdout), "only")
+        let console = try self.app("  - command: printf 'one\\ntwo\\n\\033[2Aonly\\033[K\\033[J'\n",
+                                   output: "output:\n  to: [panel]\n  as: console\n")
+        guard case .success(let plain) = try await runner().run(console) else { return XCTFail() }
+        XCTAssertEqual(ConsoleText.plain(plain.stdout), "one\ntwo\nonly")
+    }
+
     func testAnIntermediateOutputOverTheLimitFails() async throws {
         var r = try runner()
         r.outputLimit = 1000

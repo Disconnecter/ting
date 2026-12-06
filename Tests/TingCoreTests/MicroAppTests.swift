@@ -425,6 +425,8 @@ output:
         ("format: ting.microapp/2\ndescription: d\ninput: none\ncommand: x\noutput:\n  to: []\n", 6, "must not be empty"),
         ("format: ting.microapp/2\ndescription: d\ninput: none\ncommand: x\noutput:\n  to: [panel, panel]\n", 6, "listed twice"),
         ("format: ting.microapp/2\ndescription: d\ninput: none\ncommand: x\noutput:\n  to: [panel]\n  file: out.txt\n", 7, "unknown key `file` in output"),
+        ("format: ting.microapp/2\ndescription: d\ninput: none\ncommand: x\noutput:\n  to: [panel]\n  terminal: true\n", 7, "`output.terminal` needs `as: console`"),
+        ("format: ting.microapp/2\ndescription: d\ninput: none\ncommand: x\noutput:\n  to: [panel]\n  as: console\n  terminal: yes\n", 8, "`output.terminal` must be `true` or `false`"),
         ("format: ting.microapp/2\ndescription: d\nparams:\n  - name: x\n    type: number\n    required: true\ninput: none\ncommand: echo $TING_X\noutput:\n  to: [panel]\n", 5, "`params[0].type` is `number`"),
         ("format: ting.microapp/2\ndescription: d\nparams:\n  - name: x\n    type: flag\n    required: true\ninput: none\ncommand: echo $TING_X\noutput:\n  to: [panel]\n", 5, "`params[0].type` is `flag`"),
         ("format: ting.microapp/2\ndescription: d\nparams:\n  - type: text\n    required: true\ninput: none\ncommand: x\noutput:\n  to: [panel]\n", 4, "missing required key `name`"),

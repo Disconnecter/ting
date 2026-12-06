@@ -186,7 +186,7 @@ public enum ConsoleText {
         return runs
     }
 
-    private static func applySGR(_ parameters: String, to style: inout ConsoleStyle) {
+    static func applySGR(_ parameters: String, to style: inout ConsoleStyle) {
         // A private sequence (`ESC[?…m`, `ESC[>…m`) is not a style.
         if let first = parameters.unicodeScalars.first, (0x3C...0x3F).contains(first.value) { return }
         let codes = parameters.split(separator: ";", omittingEmptySubsequences: false)

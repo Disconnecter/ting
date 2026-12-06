@@ -314,7 +314,8 @@ private struct LiveOutput: View {
 
     var body: some View {
         let rendered = MicroAppOutputRenderer.render(text, style: style, bodySize: textSize)
-        SelectableText(text: rendered, plainText: text, takesFocus: false, followsEnd: true,
+        SelectableText(text: rendered, plainText: style == .console ? ConsoleText.plain(text) : text,
+                       takesFocus: false, followsEnd: true,
                        textWidth: textWidth, onLink: onLink)
             .frame(height: height(rendered))
             .background(Color.tingInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
@@ -400,9 +401,23 @@ struct SelectableText: NSViewRepresentable {
         guard let view = scroll.documentView as? PlainCopyTextView else { return }
         view.plainText = plainText
         view.onLink = onLink
-        if let storage = view.textStorage, !storage.isEqual(to: text) {
-            storage.setAttributedString(text)
-            if followsEnd { view.scrollToEndOfDocument(nil) } else { view.scrollToBeginningOfDocument(nil) }
+        if let storage = view.textStorage, view.shownText?.isEqual(to: text) != true {
+            let selection = view.selectedRange()
+            let kept = Self.replaceChanged(storage, shown: view.shownText, with: text)
+            view.shownText = text
+            if selection.length > 0 {
+                // A selection outside the change stays, so live text that no longer changes can be copied.
+                if NSMaxRange(selection) <= kept.start {
+                    view.setSelectedRange(selection)
+                } else if selection.location >= kept.endInShown {
+                    view.setSelectedRange(NSRange(location: selection.location - kept.endInShown + kept.endInText,
+                                                  length: selection.length))
+                }
+            } else if followsEnd {
+                view.scrollToEndOfDocument(nil)
+            } else {
+                view.scrollToBeginningOfDocument(nil)
+            }
         }
         if takesFocus {
             DispatchQueue.main.async {
@@ -412,9 +427,66 @@ struct SelectableText: NSViewRepresentable {
     }
 }
 
+extension SelectableText {
+    /// Replaces only the part of `storage` that differs from `text`, so that a selection outside it
+    /// stays. `shown` is the text the storage got last: the storage itself can differ from it, as it
+    /// gives characters that its font lacks another font. Returns the length of the start that was
+    /// kept and where the kept end starts, in `shown` and in `text`.
+    @discardableResult
+    static func replaceChanged(_ storage: NSTextStorage, shown: NSAttributedString?,
+                               with text: NSAttributedString) -> (start: Int, endInShown: Int, endInText: Int) {
+        guard let shown, shown.string == storage.string else {
+            storage.setAttributedString(text)
+            return (0, Int.max, Int.max)
+        }
+        let old = shown.string as NSString
+        let new = text.string as NSString
+        let shorter = min(old.length, new.length)
+        var prefix = 0
+        while prefix < shorter, old.character(at: prefix) == new.character(at: prefix) { prefix += 1 }
+        var suffix = 0
+        while suffix < shorter - prefix,
+              old.character(at: old.length - 1 - suffix) == new.character(at: new.length - 1 - suffix) { suffix += 1 }
+        /// The length from `shownStart` and `textStart`, up to `length`, over which the styles are alike.
+        func alike(_ shownStart: Int, _ textStart: Int, length: Int) -> Int {
+            var k = 0
+            while k < length {
+                var shownRun = NSRange(), textRun = NSRange()
+                guard sameStyle(shown.attributes(at: shownStart + k, effectiveRange: &shownRun),
+                                text.attributes(at: textStart + k, effectiveRange: &textRun)) else { return k }
+                k = min(NSMaxRange(shownRun) - shownStart, NSMaxRange(textRun) - textStart)
+            }
+            return length
+        }
+        // The kept start ends where the style does; the kept end is kept only whole.
+        prefix = alike(0, 0, length: prefix)
+        if suffix > 0, alike(old.length - suffix, new.length - suffix, length: suffix) < suffix { suffix = 0 }
+        storage.replaceCharacters(in: NSRange(location: prefix, length: old.length - prefix - suffix),
+                                  with: text.attributedSubstring(from: NSRange(location: prefix, length: new.length - prefix - suffix)))
+        return (prefix, old.length - suffix, new.length - suffix)
+    }
+
+    /// Two sets of attributes alike. Colours count by their value now: each rendering makes new
+    /// dynamic Theme colours, which are never equal as objects.
+    private static func sameStyle(_ a: [NSAttributedString.Key: Any], _ b: [NSAttributedString.Key: Any]) -> Bool {
+        guard a.count == b.count else { return false }
+        for (key, value) in a {
+            guard let other = b[key] else { return false }
+            if let color = value as? NSColor, let otherColor = other as? NSColor {
+                guard color.usingColorSpace(.sRGB) == otherColor.usingColorSpace(.sRGB) else { return false }
+            } else if !(value as AnyObject).isEqual(other) {
+                return false
+            }
+        }
+        return true
+    }
+}
+
 /// Copies plain text only, never the styling: the selection as shown, or `plainText` without a selection.
 private final class PlainCopyTextView: NSTextView {
     var plainText = ""
+    /// The text last given, before the storage fixed its fonts.
+    var shownText: NSAttributedString?
     var onLink: ((URL) -> Void)?
 
     override func copy(_ sender: Any?) {

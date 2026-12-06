@@ -75,6 +75,7 @@ command: |                       # one shell command, or `steps:` (exactly one o
 output:                          # optional; without it nothing is shown or copied
   to: [panel]                    # clipboard, panel, app; app not with panel
   as: console                    # markdown (default) | console | text | code
+  terminal: false                # optional, console only: cursor moves and erase codes
 ```
 
 - The id is kebab-case: `a-z` and `0-9` words joined by `-`. Two files with one id:
@@ -94,13 +95,23 @@ output:                          # optional; without it nothing is shown or copi
   plain text: never use a remembered param for a secret.
 - `output.as`: `markdown` shows headings, lists, bold, italic, code, quotes,
   tables and links; `console` shows ANSI colours; `text` is plain; `code` is
-  monospaced. Errors always show as console text.
+  monospaced. Errors always show as console text. `console` and `code` use SF
+  Mono, the system monospaced font, whatever font the person's terminal uses:
+  block elements (`█▏░`, `▁▂▃`) and most symbols are in it, Nerd Font icons are
+  not and do not show properly.
 - In `console`, a carriage return works as in a terminal: the text after `\r`
   replaces the whole line, in the panel while the output comes and in the result,
   so `printf '\r%s' "$value"` keeps one line up to date. A clear screen
   (`\033[2J`, usually written `\033[H\033[2J`) replaces all output so far, so a step
   can redraw a block of lines: print the whole block after it on each update.
   `\r\n` stays a line break; the next step gets the output as written.
+- `output.terminal: true` keeps `console` output as a terminal screen. Backspace,
+  cursor moves (`\033[nA` up, `B` down, `C` right, `D` left, `E` next line, `F`
+  previous line, `G` column, `H` row and column, rows counted from the start of
+  the output) and erase in line and in display (`\033[nK`, `\033[nJ`) work too, so a
+  step can rewrite only the lines that change. Such a step can run past the 1 MB
+  output limit: only what is shown counts, and when that is longer the oldest
+  lines are dropped. Without it, these codes are dropped.
 - A markdown link is `[text](target)`. The target is an `http`, `https` or
   `mailto` URL, a `file` URL or an absolute path (`/…` or `~/…`); write a target
   with spaces as `[text](<~/My Folder>)`. Other targets stay literal text. A click

@@ -26,10 +26,14 @@ public struct MicroApp: Equatable, Sendable {
         /// In file order, without duplicates.
         public var targets: [OutputTarget]
         public var style: OutputStyle
+        /// Console output kept as a terminal screen (`ConsoleScreen`): cursor moves and erase codes
+        /// redraw it. Only with `console`.
+        public var terminal: Bool
 
-        public init(targets: [OutputTarget], style: OutputStyle = .markdown) {
+        public init(targets: [OutputTarget], style: OutputStyle = .markdown, terminal: Bool = false) {
             self.targets = targets
             self.style = style
+            self.terminal = terminal
         }
     }
 
@@ -237,7 +241,7 @@ public enum MicroAppChecker {
     public static let maxKeyPresses = 100
     public static let paramKeys = ["name", "type", "required", "default", "choices", "prompt"]
     public static let paramTypes = ["text", "choice"]
-    public static let outputKeys = ["to", "as"]
+    public static let outputKeys = ["to", "as", "terminal"]
 
     /// `fileName` is the file name or path; its last component is used in issues and gives the id
     /// when the file has none.
@@ -1375,7 +1379,19 @@ public enum MicroAppChecker {
                     ok = false
                 }
             }
-            return ok ? MicroApp.Output(targets: targets, style: style) : nil
+            var terminal = false
+            if let e = keys["terminal"] {
+                if let value = bool(e.value, "output.terminal") {
+                    terminal = value
+                    if value && style != .console {
+                        fail(e.value.line, "`output.terminal` needs `as: console`")
+                        ok = false
+                    }
+                } else {
+                    ok = false
+                }
+            }
+            return ok ? MicroApp.Output(targets: targets, style: style, terminal: terminal) : nil
         }
     }
 }
