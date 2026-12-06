@@ -108,6 +108,8 @@ final class MicroAppByteChannel: ChildProcessStdinSource, @unchecked Sendable {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var observer: (@Sendable (Data) -> Void)?
     private var errorText = ""
+    /// Console output as shown: fed every chunk, also past the limit.
+    private var screen: ConsoleScreen?
 
     init(limit: Int) {
         self.limit = limit
@@ -118,7 +120,19 @@ final class MicroAppByteChannel: ChildProcessStdinSource, @unchecked Sendable {
         lock.lock(); hasReader = true; lock.unlock()
     }
 
-    /// Called with the whole output so far after each chunk.
+    /// Keeps the output as a console screen as well, which the live panel and the result show.
+    func showAsConsole(limit: Int) {
+        lock.lock(); screen = ConsoleScreen(limit: limit); lock.unlock()
+    }
+
+    /// The console screen, written as text, and whether it dropped output; `nil` when not kept.
+    var console: (text: String, cut: Bool)? {
+        lock.lock(); defer { lock.unlock() }
+        return screen.map { ($0.text, $0.isCut) }
+    }
+
+    /// Called after each chunk with the whole output so far, or with nothing when a console screen
+    /// is kept (read `console` instead).
     func observe(_ observer: @escaping @Sendable (Data) -> Void) {
         lock.lock(); self.observer = observer; lock.unlock()
     }
@@ -128,8 +142,9 @@ final class MicroAppByteChannel: ChildProcessStdinSource, @unchecked Sendable {
         lock.lock()
         if MicroAppRunRules.append(data, to: &everything, limit: limit) { isCut = true }
         if hasReader { pending.append(data) }
+        screen?.feed(data)
         let observer = self.observer
-        let snapshot = observer == nil ? Data() : everything
+        let snapshot = observer == nil || screen != nil ? Data() : everything
         lock.unlock()
         observer?(snapshot)
     }
@@ -368,14 +383,20 @@ struct MicroAppPipeline: Sendable {
             progress?(MicroAppRunProgress(index: first, count: steps.count, kind: steps[first].kind))
             let channels = group.map { _ in MicroAppByteChannel(limit: runner.outputLimit) }
             for k in 1..<max(1, group.count) { channels[k - 1].attachReader() }
+            let output = channels[channels.count - 1]
+            // Terminal output of the last step is kept as a screen: each chunk costs only its length,
+            // and a step that redraws stays up to date past the output limit.
+            if group.last == steps.count - 1, app.output.terminal {
+                output.showAsConsole(limit: runner.outputLimit)
+            }
             if group.last == steps.count - 1, showsLive, let progress {
                 let index = group.last!
                 let kind = steps[index].kind
                 let throttle = MicroAppThrottle(interval: 0.08)
-                channels[channels.count - 1].observe { data in
+                output.observe { data in
                     throttle.submit(data) { latest in
                         progress(MicroAppRunProgress(index: first, count: steps.count, kind: kind,
-                                                     liveOutput: MicroAppRunRules.text(latest, cut: true)))
+                                                     liveOutput: output.console?.text ?? MicroAppRunRules.text(latest, cut: true)))
                     }
                 }
             }
@@ -415,9 +436,13 @@ struct MicroAppPipeline: Sendable {
                 // Like `$(…)` in the shell, a step output loses its end line breaks as a variable.
                 if let id = steps[index].id { outputs[id] = MicroAppRunRules.removingEndNewlines(String(decoding: data, as: UTF8.self)) }
             }
-            let (data, cut) = channels[channels.count - 1].output
+            let (data, cut) = output.output
             input = data
-            last = MicroAppRunOutput(stdout: MicroAppRunRules.text(data, cut: cut), stderr: channels[channels.count - 1].stderr, stdoutCut: cut)
+            if let console = output.console {
+                last = MicroAppRunOutput(stdout: console.text, stderr: output.stderr, stdoutCut: console.cut)
+            } else {
+                last = MicroAppRunOutput(stdout: MicroAppRunRules.text(data, cut: cut), stderr: output.stderr, stdoutCut: cut)
+            }
         }
         last.stdout = MicroAppRunRules.removingEndNewlines(last.stdout)
         return .success(last)
