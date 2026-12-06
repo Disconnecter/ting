@@ -6,12 +6,12 @@ import BobukUI
 @testable import Ting
 
 @MainActor final class PickerLayoutTests: XCTestCase {
-    private func render<V: View>(_ view: V, name: String, width: CGFloat) throws {
+    private func render<V: View>(_ view: V, name: String, width: CGFloat, maxHeight: CGFloat = 640) throws {
         let hosting = NSHostingView(rootView: view)
         let size = hosting.fittingSize
         XCTAssertEqual(size.width, width, accuracy: 0.5)
         XCTAssertGreaterThan(size.height, 100)
-        XCTAssertLessThan(size.height, 640)
+        XCTAssertLessThan(size.height, maxHeight)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -32,9 +32,9 @@ import BobukUI
         }
         let rule = try color(scale + 1), ruleEnd = try color(Int(PickerMetrics.accentHeight) * scale - 1)
         let surface = try color(Int(PickerMetrics.accentHeight) * scale + 2)
-        // Offscreen, launcha's own background shows at the top middle, with the AppKit surface of
+        // Offscreen, launcha's own background (and My Schedule's top margin) shows at the top middle, with the AppKit surface of
         // BobukKit 0.13 too; BobukKit's PickerTests compare the surfaces pixel by pixel.
-        if !name.contains("launcha") {
+        if !name.contains("launcha"), !name.contains("schedule") {
             XCTAssertLessThan(distance(rule, ruleEnd), 0.02, "\(name): the accent rule is not even")
             XCTAssertGreaterThan(distance(rule, surface), 0.15, "\(name): no accent rule at the top")
         }
@@ -84,6 +84,58 @@ import BobukUI
     }
     #endif
 
+    func testPanelTextScaleWidensThePanelsAndZoomKeysChangeIt() throws {
+        _ = NSApplication.shared
+        let previous = PanelTextScale.ting.value
+        let previousSave = PanelTextScale.save
+        defer { PanelTextScale.ting.value = previous; PanelTextScale.save = previousSave }
+        var saved: [Double] = []
+        PanelTextScale.save = { saved.append($0) }
+
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                           context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+        }
+        let equal = try XCTUnwrap(KeyCodes.code(for: "=")), minus = try XCTUnwrap(KeyCodes.code(for: "-"))
+        let zero = try XCTUnwrap(KeyCodes.code(for: "0"))
+        XCTAssertEqual(PanelTextScale.zoomSteps(try key(equal, .command)), 1)
+        XCTAssertEqual(PanelTextScale.zoomSteps(try key(equal, [.command, .shift])), 1)
+        XCTAssertEqual(PanelTextScale.zoomSteps(try key(minus, .command)), -1)
+        XCTAssertEqual(PanelTextScale.zoomSteps(try key(zero, .command)), 0)
+        XCTAssertEqual(PanelTextScale.zoomSteps(try key(69, .command)), 1)
+        XCTAssertNil(PanelTextScale.zoomSteps(try key(equal, [])))
+        XCTAssertNil(PanelTextScale.zoomSteps(try key(equal, [.command, .option])))
+        XCTAssertNil(PanelTextScale.zoomSteps(try key(try XCTUnwrap(KeyCodes.code(for: "t")), .command)))
+
+        PanelTextScale.ting.value = 1
+        PanelTextScale.ting.zoom(1)
+        PanelTextScale.ting.zoom(1)
+        XCTAssertEqual(PanelTextScale.ting.value, 1.2, accuracy: 0.001)
+        PanelTextScale.ting.zoom(0)
+        PanelTextScale.ting.zoom(0)
+        XCTAssertEqual(saved.count, 3, "an unchanged scale is not saved again")
+        XCTAssertEqual(saved.last ?? 0, 1, accuracy: 0.001)
+        // The leader panel takes ⌘+ before its keys reach the leader sequence.
+        let panel = LeaderPanel()
+        var zoomed: [Int] = []
+        panel.onTextZoom = { zoomed.append($0) }
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(minus, .command)))
+        XCTAssertEqual(zoomed, [-1])
+
+        PanelTextScale.ting.value = 1.5
+        let session = LeaderSession()
+        session.leader = "f13"
+        session.items = [.url("n", "Project Notes", "https://example.com/notes")]
+        try render(LeaderMenuView(session: session, onSelect: { _ in }, onDismiss: {}, onOpenSettings: {}),
+                   name: "ting-selecta-150", width: LeaderController.width * 1.5)
+        #if DEBUG
+        let schedule = ScheduleModel(service: MockScheduleService(startedAt: Date(timeIntervalSince1970: 43_200)))
+        try render(ScheduleView(model: schedule, onRefresh: {}, onRequestAccess: {}, onOpenPrivacy: {}, onSelect: { _ in },
+                                onJoin: { _ in }, onOpenSettings: {}),
+                   name: "ting-schedule-150", width: (SchedulePanel.width - 40) * 1.5, maxHeight: 900)
+        #endif
+    }
+
     func testSelectaAndLaunchaUseSharedFrameAndFitTheirContent() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -122,5 +174,10 @@ import BobukUI
             try render(LaunchaView(model: model, chrome: chrome, onActivate: { _ in XCTFail("Unexpected action") }, onDismiss: {}, onOpenSettings: {}),
                        name: "ting-launcha-\(suffix)", width: 460)
         }
+        let previousScale = PanelTextScale.ting.value
+        defer { PanelTextScale.ting.value = previousScale }
+        PanelTextScale.ting.value = 1.5
+        try render(LaunchaView(model: model, chrome: chrome, onActivate: { _ in XCTFail("Unexpected action") }, onDismiss: {}, onOpenSettings: {}),
+                   name: "ting-launcha-150", width: LaunchaController.cardWidth * 1.5)
     }
 }

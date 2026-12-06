@@ -25,6 +25,7 @@ struct LeaderMenuView: View {
                 .focusEffectDisabled()
                 .modifier(Shake(token: session.shakeToken))
         }
+        .tingPanelTextScale()
     }
 }
 
@@ -33,6 +34,7 @@ private struct SoundList: View {
     let onSelect: (String) -> Void
     let onSelectSchedule: (String) -> Void
     let onOpenSettings: (() -> Void)?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,7 +60,7 @@ private struct SoundList: View {
                 }
                 if session.items.isEmpty {
                     Text("Nothing bound here yet. Add bindings in Settings.")
-                        .font(.system(size: 12)).foregroundStyle(Color.tingMuted)
+                        .scaledFont(size: 12).foregroundStyle(Color.tingMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 8).padding(.vertical, 5)
                 }
@@ -81,7 +83,7 @@ private struct SoundList: View {
         .padding(.horizontal, 20)
         .padding(.top, session.showPanelHeader ? 20 : 4)
         .padding(.bottom, 20)
-        .frame(width: 340)
+        .frame(width: LeaderController.width * scale)
         .pickerPanel(palette: TingPickerStyle.palette)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ting menu")
@@ -146,21 +148,21 @@ private struct Row: View {
                 KeyCap(key: item.key, style: .sound)
                 ItemIcon(item: item, size: 16, microIcon: microIcon)
                 Text(title)
-                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    .scaledFont(size: 13, weight: .medium).lineLimit(1)
                     .foregroundStyle(isBrokenMicro ? Color.tingMuted : Color.tingInk)
                     .strikethrough(isBrokenMicro, color: Color.tingMuted)
                 Spacer(minLength: 8)
                 if isBrokenMicro {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10)).foregroundStyle(Color.tingAmber)
+                        .scaledFont(size: 10).foregroundStyle(Color.tingAmber)
                         .help("Not working: press the key to see why")
                 }
                 if let children = item.children {
                     Text(String(format: "%02d", children.count))
-                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(Color.tingAmber)
+                        .scaledFont(size: 10, design: .monospaced).foregroundStyle(Color.tingAmber)
                 }
                 Image(systemName: arrow)
-                    .font(.system(size: 10, weight: .semibold))
+                    .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(Color.tingAmber)
             }
             }
@@ -213,6 +215,7 @@ private struct Row: View {
 private struct BlinkingSlot: View {
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         // Unmounting the pulsing view when the panel hides guarantees zero display-link work
@@ -226,7 +229,7 @@ private struct BlinkingSlot: View {
                     .opacity(0.9)
             }
         }
-        .frame(width: 30, height: 30)
+        .frame(width: 30 * scale, height: 30 * scale)
         .accessibilityHidden(true)
     }
 

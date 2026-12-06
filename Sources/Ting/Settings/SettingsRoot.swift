@@ -238,6 +238,20 @@ private struct GeneralSettings: View {
                 ThemeSettingsFormRows(theme: model.theme)
                 SettingsToggle("Show panel title", detail: "Keep the title row above selecta, launcha, Clipbawd and Emojja. The leader symbol and input always stay visible.",
                                isOn: model.binding(\.showPanelHeader))
+                LabeledContent("Panel text size") {
+                    HStack(spacing: 8) {
+                        Stepper(value: Binding(
+                            get: { model.config.textScale },
+                            set: { value in model.update { $0.textScale = ChatTextScale.clamped(value) } }
+                        ), in: ChatTextScale.range, step: ChatTextScale.step) {
+                            Text(ChatTextScale.percent(model.config.textScale)).monospacedDigit()
+                        }
+                        Button("Reset") { model.update { $0.textScale = ChatTextScale.standard } }
+                            .disabled(model.config.textScale == ChatTextScale.standard)
+                    }
+                }
+                Text("Text in selecta, launcha, Clipbawd and My Schedule; the panels widen with it. In those panels ⌘+ and ⌘− change it and ⌘0 returns to 100%.")
+                    .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Appearance") }
             .id("appearance")
             }

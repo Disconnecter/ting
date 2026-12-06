@@ -10,6 +10,14 @@ import BobukSystem
 /// A `BobukPanel` like launcha's, with ⌘↩ copying and ⇧⌘⌫ removing the selected item; ⌘⌫ still
 /// erases the search text, as in launcha.
 final class ClipbawdPanel: BobukPanel {
+    /// ⌘+ / ⌘− (1 or -1) and ⌘0 (0): the panel text scale.
+    var onTextZoom: ((Int) -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let steps = PanelTextScale.zoomSteps(event), let onTextZoom { onTextZoom(steps); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     static let width: CGFloat = 800
 
     var onMove: ((Int) -> Void)?
@@ -98,6 +106,8 @@ final class ClipbawdState {
     /// The real keys that open clipbawd, for the footer.
     var shortcut = ""
     var listHeight: CGFloat = 380
+    /// The panel's width less its margins: a large `textScale` widens the card only this far.
+    var maxCardWidth: CGFloat = .infinity
     /// Bumped on every open to move focus into the search field.
     var focusToken = 0
     var isOpen = false
@@ -193,14 +203,7 @@ final class ClipbawdController: NSObject {
         onWillOpen?()
         guard presentsWindow else { return }
         let panel = BobukPanel.onActiveSpace(self.panel, name: "clipbawd") ?? makePanel()
-        if let visible = Screens.underPointer?.visibleFrame {
-            let top = PanelPlacement.top(in: visible, anchor: .upper())
-            let height = max(320, min(640, top - visible.minY - 20))
-            let width = min(ClipbawdPanel.width, visible.width - 40)
-            panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
-            // Header, input and footer take about 190 points.
-            state.listHeight = max(200, min(420, height - 200))
-        }
+        place(panel, in: Screens.underPointer?.visibleFrame)
         state.focusToken += 1
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
@@ -254,9 +257,27 @@ final class ClipbawdController: NSObject {
         state.focusToken += 1
     }
 
+    /// Size and place the panel for the panel text scale: on open, on the screen under the pointer,
+    /// and again on its own screen after ⌘+ / ⌘− / ⌘0.
+    private func place(_ panel: ClipbawdPanel, in visible: NSRect?) {
+        guard let visible else { return }
+        let top = PanelPlacement.top(in: visible, anchor: .upper())
+        let scale = PanelTextScale.ting.value
+        let height = max(320, min(640 * scale, top - visible.minY - 20))
+        let width = min(ClipbawdPanel.width * scale, visible.width - 40)
+        state.maxCardWidth = width - 40
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
+        // Header, input and footer take about 190 points.
+        state.listHeight = max(200, min(420 * scale, height - 200 * scale))
+    }
+
     private func makePanel() -> ClipbawdPanel {
         let panel = ClipbawdPanel()
         panel.bindTheme(.ting)
+        panel.onTextZoom = { [weak self, weak panel] steps in
+            PanelTextScale.ting.zoom(steps)
+            if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
+        }
         // Focus loss, Esc and ⌘W close the open panel (not while a menu tracks over it).
         panel.onDismiss = { [weak self] _ in
             guard let self, self.isOpen else { return }

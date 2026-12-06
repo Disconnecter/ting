@@ -21,6 +21,7 @@ struct ClipbawdView: View {
                          onExclude: onExclude, onOpenSettings: onOpenSettings)
                 .padding(.top, 8)
         }
+        .tingPanelTextScale()
     }
 }
 
@@ -30,6 +31,7 @@ private struct ClipbawdCard: View {
     let onDismiss: () -> Void
     let onExclude: (ClipSource) -> Void
     let onOpenSettings: (() -> Void)?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -67,7 +69,7 @@ private struct ClipbawdCard: View {
         .padding(.horizontal, 20)
         .padding(.top, state.showHeader ? 20 : 18)
         .padding(.bottom, 16)
-        .frame(width: ClipbawdPanel.width - 40)
+        .frame(width: min((ClipbawdPanel.width - 40) * scale, state.maxCardWidth))
         .pickerPanel(palette: TingPickerStyle.palette)
         .background {
             RoundedRectangle(cornerRadius: PickerMetrics.panelRadius, style: .continuous)
@@ -90,7 +92,7 @@ private struct ClipbawdCard: View {
                                : "Up and down arrows choose an item. Return pastes it. Shift-Return pastes it as plain text. Command-Return copies it. Shift-Command-Delete removes it. Escape closes Clipbawd.")
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
+            .frame(height: 40 * scale)
             .background(Color.tingInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.tingStroke.opacity(0.7), lineWidth: 0.75))
     }
@@ -99,7 +101,7 @@ private struct ClipbawdCard: View {
         let results = state.results
         if results.isEmpty {
             Text(emptyMessage)
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(Color.tingMuted)
                 .frame(maxWidth: .infinity, minHeight: 80, alignment: .center)
                 .accessibilityAddTraits(.updatesFrequently)
@@ -108,7 +110,7 @@ private struct ClipbawdCard: View {
             HStack(alignment: .top, spacing: 14) {
                 ClipList(results: results, selectedID: selected?.id, images: state.images, height: state.listHeight,
                          onSelect: { state.select($0) }, onChoose: { onChoose($0, true) })
-                    .frame(width: 300)
+                    .frame(width: 300 * scale)
                 Rectangle().fill(Color.tingStroke.opacity(0.5)).frame(width: 0.75)
                 if let selected {
                     ClipPreview(entry: selected, images: state.images, onExclude: onExclude)
@@ -138,6 +140,7 @@ private struct ClipList: View {
     let onChoose: (Int) -> Void
 
     static let rowHeight = PickerMetrics.rowHeight
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -152,7 +155,7 @@ private struct ClipList: View {
                     }
                 }
             }
-            .scrollIndicators(CGFloat(results.count) * Self.rowHeight > height ? .automatic : .never)
+            .scrollIndicators(CGFloat(results.count) * Self.rowHeight * scale > height ? .automatic : .never)
             .padding(.horizontal, -8)
             .onChange(of: selectedID) {
                 if let selectedID { proxy.scrollTo(selectedID) }
@@ -176,17 +179,17 @@ private struct ClipRow: View {
                 ClipIcon(entry: entry, images: images, size: 24)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.title.isEmpty ? " " : entry.title)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .scaledFont(size: 12.5, weight: .medium)
                         .lineLimit(1).truncationMode(.tail)
                     Text(ClipFormat.subtitle(entry))
-                        .font(.system(size: 10.5))
+                        .scaledFont(size: 10.5)
                         .foregroundStyle(Color.tingMuted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 if entry.copyCount > 1 {
                     Text("×\(entry.copyCount)")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .scaledFont(size: 10, weight: .semibold, design: .monospaced)
                         .foregroundStyle(Color.tingAmber)
                 }
             }
@@ -205,11 +208,14 @@ private struct ClipRow: View {
 private struct ClipIcon: View {
     let entry: ClipEntry
     let images: ClipImageCache
+    /// At the standard text size.
     let size: CGFloat
     @State private var image: NSImage?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
-        Group {
+        let size = size * scale
+        return Group {
             switch entry.content {
             case .color(let hex):
                 RoundedRectangle(cornerRadius: 5)
@@ -224,7 +230,7 @@ private struct ClipIcon: View {
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                 } else {
                     Image(systemName: ClipFormat.symbol(entry.content))
-                        .font(.system(size: size * 0.5, weight: .medium))
+                        .scaledFont(size: size * 0.5, weight: .medium)
                         .foregroundStyle(Color.tingInk.opacity(0.75))
                         .frame(width: size, height: size)
                         .background(RoundedRectangle(cornerRadius: 5).fill(Color.tingInk.opacity(0.06)))
@@ -260,7 +266,7 @@ private struct ClipPreview: View {
                     }
                 }
             }
-            .font(.system(size: 11))
+            .scaledFont(size: 11)
             .accessibilityElement(children: .combine)
             if let source = entry.source, source.bundleID != nil {
                 Button {
@@ -286,20 +292,20 @@ private struct ClipContentPreview: View {
             case .text(let text, _):
                 ScrollView(.vertical) {
                     Text(ClipMarkdown.highlight(String(text.prefix(20_000)) + (text.count > 20_000 ? "\n…" : "")))
-                        .font(.system(size: 12, design: .monospaced))
+                        .scaledFont(size: 12, design: .monospaced)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             case .link(let url):
                 VStack(alignment: .leading, spacing: 8) {
                     if let title = entry.link?.title {
-                        Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(3)
+                        Text(title).scaledFont(size: 14, weight: .semibold).lineLimit(3)
                     }
-                    Text(url).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.tingAmber)
+                    Text(url).scaledFont(size: 12, design: .monospaced).foregroundStyle(Color.tingAmber)
                         .lineLimit(4).truncationMode(.middle).textSelection(.enabled)
                     if let image { picture(image) }
                     if case .failed(let reason) = entry.link?.state {
-                        Label(reason, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Color.tingMuted)
+                        Label(reason, systemImage: "exclamationmark.triangle").scaledFont(size: 11).foregroundStyle(Color.tingMuted)
                     } else if entry.link?.state == .loading {
                         ProgressView().controlSize(.small)
                     }
@@ -316,7 +322,7 @@ private struct ClipContentPreview: View {
                         ScrollView(.vertical) {
                             VStack(alignment: .leading, spacing: 2) {
                                 ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                                    Text(file.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                                    Text(file.name).scaledFont(size: 12).lineLimit(1).truncationMode(.middle)
                                 }
                             }
                         }

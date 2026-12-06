@@ -24,7 +24,6 @@ struct LaunchaSearchField: NSViewRepresentable {
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 16)
         field.textColor = .dynamic(light: 0x222A2E, dark: 0xEEF1EC)
         field.placeholderString = placeholder
         field.usesSingleLineMode = true
@@ -34,6 +33,7 @@ struct LaunchaSearchField: NSViewRepresentable {
         field.allowsEditingTextAttributes = false
         field.importsGraphics = false
         field.delegate = context.coordinator
+        applyFont(field, context: context)
         field.setAccessibilityLabel(accessibilityLabel)
         field.setAccessibilityHelp(accessibilityHelp)
         return field
@@ -41,6 +41,7 @@ struct LaunchaSearchField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
+        applyFont(field, context: context)
         let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
         if !composing, field.stringValue != text { field.stringValue = text }
         if context.coordinator.focusToken != focusToken {
@@ -51,6 +52,12 @@ struct LaunchaSearchField: NSViewRepresentable {
                 (field.currentEditor() as? NSTextView)?.selectAll(nil)
             }
         }
+    }
+
+    /// 16 points times the panel text scale.
+    private func applyFont(_ field: NSTextField, context: Context) {
+        let size = 16 * context.environment.panelTextScale
+        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size) }
     }
 
     @MainActor

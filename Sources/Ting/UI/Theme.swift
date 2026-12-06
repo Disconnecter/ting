@@ -77,6 +77,7 @@ extension ButtonStyle where Self == QuietButtonStyle {
 struct TingMark: View {
     var color: Color? = nil
     var size: CGFloat = 16
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         let tint = color ?? .tingAmber
@@ -92,7 +93,7 @@ struct TingMark: View {
                                style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round))
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: size * scale, height: size * scale)
         .accessibilityHidden(true)
     }
 }
@@ -106,6 +107,7 @@ struct LeaderToken: View {
     var boxed = true
     /// Replaces the default tooltip and spoken label, e.g. to name the launcha hotkey too.
     var description: String?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         HStack(spacing: taps > 1 ? 1 : 4) {
@@ -113,12 +115,12 @@ struct LeaderToken: View {
                 Image(nsImage: StatusIcon.image)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 18, height: 18)
+                    .frame(width: 18 * scale, height: 18 * scale)
             }
         }
         .foregroundStyle(Color.tingMuted)
-        .padding(.horizontal, boxed ? 6 : 0)
-        .frame(minWidth: boxed ? 30 : nil, minHeight: boxed ? 30 : nil)
+        .padding(.horizontal, boxed ? 6 * scale : 0)
+        .frame(minWidth: boxed ? 30 * scale : nil, minHeight: boxed ? 30 * scale : nil)
         .overlay {
             if boxed {
                 RoundedRectangle(cornerRadius: 7)
@@ -146,22 +148,23 @@ struct KeyCap: View {
     let key: String
     var style: KeyCapStyle = .sound
     var large = false
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         let hint = KeyTranslator.localHint(forLatin: key)
         HStack(alignment: .firstTextBaseline, spacing: 1) {
             Text(SequenceKey.display(key))
-                .font(.system(size: large ? 15 : 11, weight: .semibold, design: .monospaced))
+                .scaledFont(size: large ? 15 : 11, weight: .semibold, design: .monospaced)
             if let hint {
                 Text(hint.uppercased())
-                    .font(.system(size: large ? 9 : 7.5, weight: .medium, design: .monospaced))
+                    .scaledFont(size: large ? 9 : 7.5, weight: .medium, design: .monospaced)
                     .opacity(0.55)
             }
         }
         .foregroundStyle(foreground)
-        .padding(.horizontal, key.count > 1 && key.hasPrefix("f") ? 4 : 0)
+        .padding(.horizontal, key.count > 1 && key.hasPrefix("f") ? 4 * scale : 0)
         // One width with or without a layout hint, so the labels of a menu line up.
-        .frame(minWidth: large ? 30 : 28, minHeight: large ? 30 : 22)
+        .frame(minWidth: (large ? 30 : 28) * scale, minHeight: (large ? 30 : 22) * scale)
         .background(background, in: RoundedRectangle(cornerRadius: large ? 7 : 5, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: large ? 7 : 5, style: .continuous).strokeBorder(border))
         .accessibilityLabel("Key \(SequenceKey.spoken(key))")
@@ -215,20 +218,22 @@ struct HoverRowStyle: ButtonStyle {
 /// has none or macOS does not know the symbol name. The caller gives the colour of a symbol or a letter.
 struct MicroIconView: View {
     let icon: MicroIcon?
+    /// At the standard text size; the panel text scale enlarges it.
     var size: CGFloat = 16
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         Group {
             switch icon {
             case .glyph(let text)?:
-                Text(text).font(.system(size: size * 0.85)).lineLimit(1).minimumScaleFactor(0.5)
+                Text(text).scaledFont(size: size * 0.85).lineLimit(1).minimumScaleFactor(0.5)
             case .symbol(let name)? where NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil:
                 Image(systemName: name).resizable().scaledToFit()
             default:
                 Image(systemName: MicroIcon.defaultSymbol).resizable().scaledToFit()
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: size * scale, height: size * scale)
         .accessibilityHidden(true)
     }
 }
@@ -239,6 +244,7 @@ struct ItemIcon: View {
     var size: CGFloat = 18
     /// The icon of a `micro` item, from `MicroAppCatalog.icon`.
     var microIcon: MicroIcon?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         Group {
@@ -264,7 +270,7 @@ struct ItemIcon: View {
             }
         }
         .scaledToFit()
-        .frame(width: size, height: size)
+        .frame(width: size * scale, height: size * scale)
         .accessibilityHidden(true)
     }
 }

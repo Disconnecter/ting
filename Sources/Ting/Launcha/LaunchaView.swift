@@ -23,6 +23,7 @@ struct LaunchaView: View {
                         onEditShortcut: onEditShortcut, onOpenSettings: onOpenSettings)
                 .padding(.top, 8)
         }
+        .tingPanelTextScale()
     }
 }
 
@@ -33,6 +34,7 @@ private struct LaunchaCard: View {
     let onDismiss: () -> Void
     let onEditShortcut: (LaunchaRow) -> Void
     let onOpenSettings: (() -> Void)?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -76,7 +78,7 @@ private struct LaunchaCard: View {
         .padding(.horizontal, 20)
         .padding(.top, chrome.showHeader ? 20 : 18)
         .padding(.bottom, 16)
-        .frame(width: 460)
+        .frame(width: LaunchaController.cardWidth * scale)
         .pickerPanel(palette: TingPickerStyle.palette)
         .background {
             RoundedRectangle(cornerRadius: PickerMetrics.panelRadius, style: .continuous)
@@ -100,7 +102,7 @@ private struct LaunchaCard: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: 40)
+        .frame(height: 40 * scale)
         .background(Color.tingInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.tingStroke.opacity(0.7), lineWidth: 0.75))
     }
@@ -113,7 +115,7 @@ private struct LaunchaCard: View {
                 } icon: {
                     if case .problem = message { Image(systemName: "exclamationmark.triangle") }
                 }
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(messageColor(message))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 12)
@@ -148,7 +150,7 @@ private struct LaunchaCard: View {
             .padding(.top, 10)
         } else if model.showsConsentNotice {
             HStack(spacing: 6) {
-                Image(systemName: "lock").font(.system(size: 10))
+                Image(systemName: "lock").scaledFont(size: 10)
                 Text("Desktop, Documents and Downloads were not searched.")
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
@@ -157,7 +159,7 @@ private struct LaunchaCard: View {
                     .foregroundStyle(Color.tingAmber)
                     .help("Explains what changes and which macOS prompts may appear")
             }
-            .font(.system(size: 11))
+            .scaledFont(size: 11)
             .foregroundStyle(Color.tingMuted)
             .padding(.top, 10)
         }
@@ -165,7 +167,7 @@ private struct LaunchaCard: View {
 
     private func notice(_ text: String, symbol: String, color: Color) -> some View {
         Label(text, systemImage: symbol)
-            .font(.system(size: 11))
+            .scaledFont(size: 11)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,9 +182,9 @@ private struct ConsentExplanation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Search Desktop, Documents and Downloads?")
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
             Text("launcha will also list apps on your Desktop and find files in these folders. macOS may ask you to allow Ting to access each folder; launcha closes while macOS asks. You can turn this off in Settings.")
-                .font(.system(size: 11))
+                .scaledFont(size: 11)
                 .foregroundStyle(Color.tingMuted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -203,6 +205,7 @@ private struct ResultList: View {
     let onActivate: (_ reveal: Bool) -> Void
 
     static let rowHeight = PickerMetrics.rowHeight
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         let rows = model.rows
@@ -224,8 +227,8 @@ private struct ResultList: View {
                     }
                 }
             }
-            .scrollIndicators(rows.count * Int(Self.rowHeight) > Int(chrome.maxListHeight) ? .automatic : .never)
-            .frame(height: min(CGFloat(rows.count) * Self.rowHeight, chrome.maxListHeight))
+            .scrollIndicators(CGFloat(rows.count) * Self.rowHeight * scale > chrome.maxListHeight ? .automatic : .never)
+            .frame(height: min(CGFloat(rows.count) * Self.rowHeight * scale, chrome.maxListHeight))
             .padding(.horizontal, -8)
             .onChange(of: selection) {
                 // No animation: also right for Reduce Motion.
@@ -266,6 +269,7 @@ private struct ResultRow: View {
     /// An app that is already open: a dot under its icon, as in the Dock.
     let running: Bool
     let action: () -> Void
+    @Environment(\.panelTextScale) private var scale
 
     /// Files highlight the typed text, punctuation included; other rows the fuzzy match.
     private var title: AttributedString {
@@ -281,19 +285,19 @@ private struct ResultRow: View {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
             HStack(spacing: PickerMetrics.columnSpacing) {
                 if case .clipbawd = row.kind {
-                    Image(systemName: "list.clipboard").font(.system(size: 16)).frame(width: 24, height: 24)
+                    Image(systemName: "list.clipboard").scaledFont(size: 16).frame(width: 24, height: 24)
                 } else if case .schedule = row.kind {
-                    Image(systemName: "calendar").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                    Image(systemName: "calendar").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .chatta = row.kind {
-                    Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                    Image(systemName: "sparkles").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .emojja = row.kind {
-                    Image(systemName: "face.smiling").font(.system(size: 16)).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                    Image(systemName: "face.smiling").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if row.isLowkeySite {
-                    Image(systemName: "globe").font(.system(size: 16)).frame(width: 24, height: 24)
+                    Image(systemName: "globe").scaledFont(size: 16).frame(width: 24, height: 24)
                 } else if case .settingsPane = row.kind, let app = ResultRow.systemSettingsApp {
                     RowIcon(url: app, icons: icons)
                 } else if row.isShortcut {
-                    Image(systemName: "square.2.layers.3d").font(.system(size: 16)).frame(width: 24, height: 24)
+                    Image(systemName: "square.2.layers.3d").scaledFont(size: 16).frame(width: 24 * scale, height: 24 * scale)
                 } else if row.isMicro {
                     MicroRowIcon(isWorking: row.isWorking, icon: row.microIcon)
                 } else if row.isCalculation {
@@ -304,25 +308,25 @@ private struct ResultRow: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(row.isCalculation ? .system(size: 15, weight: .semibold, design: .monospaced)
-                                                : .system(size: 13, weight: .medium))
+                        .scaledFont(size: row.isCalculation ? 15 : 13, weight: row.isCalculation ? .semibold : .medium,
+                                    design: row.isCalculation ? .monospaced : nil)
                         .lineLimit(1).truncationMode(.middle)
                         .textSelection(.disabled)
                     if !row.detail.isEmpty {
-                        Text(row.detail).font(.system(size: 10.5))
+                        Text(row.detail).scaledFont(size: 10.5)
                             .foregroundStyle(row.isWorking ? Color.tingMuted : Color.tingAmber)
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 8)
                 if let shortcut {
-                    Text(shortcut.display).font(.system(size: 10, design: .monospaced))
+                    Text(shortcut.display).scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Color.tingMuted)
                         .accessibilityLabel("Global shortcut \(shortcut.display)")
                 }
                 if selected {
                     Image(systemName: row.isCalculation ? "doc.on.doc" : row.isApp || row.isMicro || row.isLowkeySite || row.isSettingsPane || row.isShortcut ? "arrow.right" : "arrow.up.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .scaledFont(size: 10, weight: .semibold)
                         .foregroundStyle(Color.tingAmber)
                         .accessibilityHidden(true)
                 }
@@ -405,11 +409,13 @@ private struct ResultRow: View {
 
 /// A calculation: an equals sign in the amber of Ting.
 private struct CalculationRowIcon: View {
+    @Environment(\.panelTextScale) private var scale
+
     var body: some View {
         Image(systemName: "equal")
-            .font(.system(size: 13, weight: .bold))
+            .scaledFont(size: 13, weight: .bold)
             .foregroundStyle(Color.tingAmber)
-            .frame(width: 24, height: 24)
+            .frame(width: 24 * scale, height: 24 * scale)
             .background(RoundedRectangle(cornerRadius: 5).fill(Color.tingAmber.opacity(0.14)))
             .accessibilityHidden(true)
     }
@@ -419,6 +425,7 @@ private struct CalculationRowIcon: View {
 private struct MicroRowIcon: View {
     let isWorking: Bool
     let icon: MicroIcon?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         Group {
@@ -426,11 +433,11 @@ private struct MicroRowIcon: View {
                 MicroIconView(icon: icon, size: 16)
             } else {
                 Image(systemName: isWorking ? MicroIcon.defaultSymbol : "exclamationmark.triangle")
-                    .font(.system(size: 13, weight: .medium))
+                    .scaledFont(size: 13, weight: .medium)
             }
         }
             .foregroundStyle(isWorking ? Color.tingInk.opacity(0.75) : Color.tingAmber)
-            .frame(width: 24, height: 24)
+            .frame(width: 24 * scale, height: 24 * scale)
             .background(RoundedRectangle(cornerRadius: 5).fill(Color.tingInk.opacity(0.06)))
             .accessibilityHidden(true)
     }
@@ -438,8 +445,10 @@ private struct MicroRowIcon: View {
 
 /// Below the 24-point icon, inside the 40-point row, so it costs no layout.
 private struct RunningDot: View {
+    @Environment(\.panelTextScale) private var scale
+
     var body: some View {
-        Circle().fill(Color.tingMuted).frame(width: 2.5, height: 2.5).offset(y: 4.5).accessibilityHidden(true)
+        Circle().fill(Color.tingMuted).frame(width: 2.5 * scale, height: 2.5 * scale).offset(y: 4.5 * scale).accessibilityHidden(true)
     }
 }
 
@@ -447,6 +456,7 @@ private struct RowIcon: View {
     let url: URL
     let icons: LaunchaIconCache
     @State private var image: NSImage?
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         Group {
@@ -456,7 +466,7 @@ private struct RowIcon: View {
                 RoundedRectangle(cornerRadius: 5).fill(Color.tingInk.opacity(0.06))
             }
         }
-        .frame(width: 24, height: 24)
+        .frame(width: 24 * scale, height: 24 * scale)
         .accessibilityHidden(true)
         .task(id: url) { image = await icons.icon(for: url) }
     }

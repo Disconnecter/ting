@@ -16,6 +16,7 @@ struct ScheduleView: View {
                      onOpenPrivacy: onOpenPrivacy, onSelect: onSelect, onJoin: onJoin,
                      onOpenSettings: onOpenSettings)
             .padding(.top, 8)
+            .tingPanelTextScale()
     }
 }
 
@@ -27,6 +28,7 @@ private struct ScheduleCard: View {
     let onSelect: (String) -> Void
     let onJoin: (String) -> Void
     let onOpenSettings: () -> Void
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -61,7 +63,7 @@ private struct ScheduleCard: View {
         .padding(.horizontal, 20)
         .padding(.top, model.showHeader ? 20 : 18)
         .padding(.bottom, 16)
-        .frame(width: SchedulePanel.width - 40)
+        .frame(width: min((SchedulePanel.width - 40) * scale, model.maxCardWidth))
         .pickerPanel(palette: TingPickerStyle.palette)
         .background {
             RoundedRectangle(cornerRadius: PickerMetrics.panelRadius, style: .continuous)
@@ -102,14 +104,15 @@ private struct ScheduleMessage: View {
     let detail: String
     let button: String
     let action: () -> Void
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 28, weight: .light)).foregroundStyle(Color.tingAmber)
+            Image(systemName: symbol).scaledFont(size: 28, weight: .light).foregroundStyle(Color.tingAmber)
                 .accessibilityHidden(true)
-            Text(title).font(.system(size: 16, weight: .semibold))
-            Text(detail).font(.system(size: 12)).foregroundStyle(Color.tingMuted).multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
+            Text(title).scaledFont(size: 16, weight: .semibold)
+            Text(detail).scaledFont(size: 12).foregroundStyle(Color.tingMuted).multilineTextAlignment(.center)
+                .frame(maxWidth: 380 * scale)
             Button(button, action: action).buttonStyle(.tingQuiet(prominent: true))
         }
         .frame(maxWidth: .infinity, minHeight: 300)
@@ -137,17 +140,17 @@ private struct ScheduleContent: View {
             AvailabilityCard(availability: plan.availability, now: now)
             if let message {
                 Label(message, systemImage: "exclamationmark.circle")
-                    .font(.system(size: 11.5)).foregroundStyle(Color.tingAmber)
+                    .scaledFont(size: 11.5).foregroundStyle(Color.tingAmber)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
             }
             if !hasCalendars {
                 Text("No calendars are available in macOS Calendar.")
-                    .font(.system(size: 12)).foregroundStyle(Color.tingMuted)
+                    .scaledFont(size: 12).foregroundStyle(Color.tingMuted)
                     .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
             } else if !hasSelection {
                 Text("No calendars are selected. Choose calendars in Settings › My Schedule.")
-                    .font(.system(size: 12)).foregroundStyle(Color.tingMuted)
+                    .scaledFont(size: 12).foregroundStyle(Color.tingMuted)
                     .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
             } else {
                 ScrollViewReader { proxy in
@@ -176,14 +179,15 @@ private struct ScheduleContent: View {
 private struct AvailabilityCard: View {
     let availability: ScheduleAvailability
     let now: Date
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         HStack(spacing: 12) {
-            Circle().fill(isBusy ? Color.tingAmber : Color.green.opacity(0.8)).frame(width: 9, height: 9)
+            Circle().fill(isBusy ? Color.tingAmber : Color.green.opacity(0.8)).frame(width: 9 * scale, height: 9 * scale)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold))
-                Text(detail).font(.system(size: 11)).foregroundStyle(Color.tingMuted)
+                Text(title).scaledFont(size: 15, weight: .semibold)
+                Text(detail).scaledFont(size: 11).foregroundStyle(Color.tingMuted)
             }
             Spacer(minLength: 0)
         }
@@ -226,12 +230,12 @@ private struct ScheduleDayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(ScheduleFormat.day(day.date, now: now)).font(.system(size: 12, weight: .semibold))
+                Text(ScheduleFormat.day(day.date, now: now)).scaledFont(size: 12, weight: .semibold)
                 Rectangle().fill(Color.tingStroke.opacity(0.45)).frame(height: 0.75)
             }
             let rows = day.rows
             if rows.isEmpty {
-                Text("No events").font(.system(size: 11)).foregroundStyle(Color.tingMuted).padding(.leading, 94)
+                Text("No events").scaledFont(size: 11).foregroundStyle(Color.tingMuted).padding(.leading, 94)
             } else {
                 ForEach(rows) { row in
                     switch row {
@@ -254,30 +258,31 @@ private struct ScheduleEventRow: View {
     let selected: Bool
     let onSelect: () -> Void
     let onJoin: () -> Void
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         Button(action: onSelect) {
             PickerRow(selected: selected, palette: TingPickerStyle.palette) {
                 HStack(alignment: .top, spacing: 10) {
                     Text(event.isAllDay ? "all day" : ScheduleFormat.range(event.start, event.end))
-                        .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.tingMuted)
-                        .frame(width: 84, alignment: .trailing)
+                        .scaledFont(size: 10.5, design: .monospaced).foregroundStyle(Color.tingMuted)
+                        .frame(width: 84 * scale, alignment: .trailing)
                     RoundedRectangle(cornerRadius: 2).fill(ScheduleFormat.color(event.calendarColorHex))
-                        .frame(width: 4, height: 30).accessibilityHidden(true)
+                        .frame(width: 4, height: 30 * scale).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(event.title).font(.system(size: 12.5, weight: isCurrent ? .semibold : .medium)).lineLimit(2)
+                            Text(event.title).scaledFont(size: 12.5, weight: isCurrent ? .semibold : .medium).lineLimit(2)
                             if let response = event.rsvp {
-                                ScheduleRSVPBadge(response: response).font(.system(size: 10, weight: .medium))
+                                ScheduleRSVPBadge(response: response).scaledFont(size: 10, weight: .medium)
                             }
                             if !event.isBusy {
-                                Text("free").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.tingMuted)
+                                Text("free").scaledFont(size: 9, weight: .semibold).foregroundStyle(Color.tingMuted)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                     .background(Capsule().fill(Color.tingInk.opacity(0.06)))
                             }
                         }
                         Text([event.calendarTitle, event.location].compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(size: 10.5)).foregroundStyle(Color.tingMuted).lineLimit(1)
+                            .scaledFont(size: 10.5).foregroundStyle(Color.tingMuted).lineLimit(1)
                     }
                     Spacer(minLength: 6)
                     if let meeting = event.meeting {
@@ -285,13 +290,13 @@ private struct ScheduleEventRow: View {
                             Image(systemName: "video.fill").accessibilityHidden(true)
                             Text(meeting.platform.title)
                         }
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .scaledFont(size: 9.5, weight: .semibold)
                         .foregroundStyle(Color.tingAmber)
                         .lineLimit(1)
                     }
                     if selected {
                         Image(systemName: event.meeting == nil ? "checkmark" : "arrow.up.right")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.tingAmber)
+                            .scaledFont(size: 10, weight: .semibold).foregroundStyle(Color.tingAmber)
                             .accessibilityHidden(true)
                     }
                 }
@@ -317,16 +322,17 @@ private struct ScheduleEventRow: View {
 
 private struct ScheduleFreeRow: View {
     let slot: ScheduleFreeSlot
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         HStack(spacing: 10) {
             Text(ScheduleFormat.range(slot.start, slot.end))
-                .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.tingMuted)
-                .frame(width: 84, alignment: .trailing)
-            Image(systemName: "circle.dotted").font(.system(size: 11)).foregroundStyle(Color.green.opacity(0.8))
+                .scaledFont(size: 10.5, design: .monospaced).foregroundStyle(Color.tingMuted)
+                .frame(width: 84 * scale, alignment: .trailing)
+            Image(systemName: "circle.dotted").scaledFont(size: 11).foregroundStyle(Color.green.opacity(0.8))
                 .frame(width: 4).accessibilityHidden(true)
             Text("Free · \(ScheduleFormat.duration(from: slot.start, to: slot.end))")
-                .font(.system(size: 11.5)).foregroundStyle(Color.tingMuted)
+                .scaledFont(size: 11.5).foregroundStyle(Color.tingMuted)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 3)

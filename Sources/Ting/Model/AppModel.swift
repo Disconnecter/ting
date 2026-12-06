@@ -168,6 +168,10 @@ final class AppModel {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.syncConfigFromTheme() }
         }
+        // ⌘+ / ⌘− / ⌘0 in a panel save `textScale`; tests (no windows) never share the hook.
+        if presentsWindows {
+            PanelTextScale.save = { [weak self] scale in self?.update { $0.textScale = scale } }
+        }
     }
 
     deinit {
@@ -848,6 +852,7 @@ final class AppModel {
             leader.setMicroApps(catalog)
             launchaModel.setMicroApps(catalog.launchaCandidates(bindings: next.items), folder: microStore.folderURL)
         }
+        PanelTextScale.ting.value = CGFloat(next.textScale)
         syncingTheme = true
         theme.appearance = next.appearance.choice
         theme.palette = next.theme

@@ -95,7 +95,7 @@ struct LaunchaShortcutEditorView: View {
             Text("Global shortcut for \(editor.row.name)").font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             Text(editor.preview.isEmpty ? "Press a shortcut…" : editor.preview)
-                .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                .scaledFont(size: 20, weight: .semibold, design: .monospaced)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .padding(.horizontal, 12)
                 .background(Color.tingInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))

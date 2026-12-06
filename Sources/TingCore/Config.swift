@@ -661,7 +661,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 
 /// The whole config file (`~/.config/ting/config.json`).
 /// JSON keys: "version", "leader" and "alternateLeader" (Hotkey strings or null), "showDelay", "unknownKey",
-/// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "playSound", "extendedKeys",
+/// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "textScale", "playSound", "extendedKeys",
 /// "sound", "soundVolume", "wakeSoundOutput", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
 /// "microApps" (`MicroAppsSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
 /// "emojja" (`EmojjaSettings`), "windowManagement" (`WindowManagementSettings`), "appHotkeys", "appHotkeysToggle", "microHotkeys", "microIcons", "items".
@@ -692,6 +692,8 @@ public struct Config: Equatable, Sendable, Codable {
     public var showMenuBarIcon: Bool = true
     /// Show the title row above selecta and launcha panels.
     public var showPanelHeader: Bool = true
+    /// Text size of selecta, launcha, Clipbawd and My Schedule, 0.8 to 2.0 (`ChatTextScale`); their width follows it.
+    public var textScale: Double = ChatTextScale.standard
     public var playSound: Bool = true
     /// Extended key capture: read keys that macOS never reports (Stop, Again, Undo, F21…) straight
     /// from the keyboards through HID, so they can be leaders, hotkeys and menu keys. Needs Input
@@ -750,7 +752,7 @@ public struct Config: Equatable, Sendable, Codable {
 
     private enum ConfigCodingKeys: String, CodingKey {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
-        case launchAtLogin, showMenuBarIcon, showPanelHeader, playSound, sound, soundVolume, wakeSoundOutput, extendedKeys
+        case launchAtLogin, showMenuBarIcon, showPanelHeader, textScale, playSound, sound, soundVolume, wakeSoundOutput, extendedKeys
         case launcha, clipbawd, microApps, schedule, chatta, emojja, windowManagement
         case appHotkeys, appHotkeysToggle, microHotkeys, microIcons, items
     }
@@ -769,6 +771,7 @@ public struct Config: Equatable, Sendable, Codable {
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? defaults.showMenuBarIcon
         showPanelHeader = try container.decodeIfPresent(Bool.self, forKey: .showPanelHeader) ?? defaults.showPanelHeader
+        textScale = ChatTextScale.clamped(try container.decodeIfPresent(Double.self, forKey: .textScale) ?? defaults.textScale)
         playSound = try container.decodeIfPresent(Bool.self, forKey: .playSound) ?? defaults.playSound
         extendedKeys = try container.decodeIfPresent(Bool.self, forKey: .extendedKeys) ?? defaults.extendedKeys
         sound = try container.decodeIfPresent(String.self, forKey: .sound) ?? defaults.sound
@@ -806,6 +809,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(launchAtLogin, forKey: .launchAtLogin)
         try container.encode(showMenuBarIcon, forKey: .showMenuBarIcon)
         try container.encode(showPanelHeader, forKey: .showPanelHeader)
+        if textScale != ChatTextScale.standard { try container.encode(textScale, forKey: .textScale) }
         try container.encode(playSound, forKey: .playSound)
         try container.encode(sound, forKey: .sound)
         try container.encode(soundVolume, forKey: .soundVolume)

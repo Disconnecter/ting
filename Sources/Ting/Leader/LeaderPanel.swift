@@ -7,6 +7,8 @@ import TingCore
 import BobukSystem
 
 final class LeaderPanel: BobukPanel {
+    /// ⌘+ / ⌘− (1 or -1) and ⌘0 (0): the panel text scale.
+    var onTextZoom: ((Int) -> Void)?
     /// Every keyDown goes here instead of the responder chain.
     var onKeyDown: ((NSEvent) -> Void)?
     /// Key releases, a second source for the leader release next to Carbon.
@@ -42,6 +44,7 @@ final class LeaderPanel: BobukPanel {
     /// swallows the rest, so ⌘Q does not quit Ting while the menu is up).
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
+        if let steps = PanelTextScale.zoomSteps(event), let onTextZoom { onTextZoom(steps); return true }
         if SettingsOpener.isShortcut(latin: KeyEquivalent.latin(of: event), flags: event.modifierFlags) {
             if !event.isARepeat { onOpenSettings?() }
             return true
@@ -144,6 +147,8 @@ final class LeaderSession {
 /// Drives the leader panel with `LeaderMachine`.
 @MainActor
 final class LeaderController: NSObject {
+    /// The menu's width at the standard text size; `textScale` widens it.
+    static let width: CGFloat = 340
     let session = LeaderSession()
     /// Called after the panel closed for an action.
     var onRun: ((Item) -> Void)?
@@ -545,8 +550,9 @@ extension LeaderController {
         guard let panel, !correcting || machine.isOpen else { return }
         panel.contentView?.layoutSubtreeIfNeeded()
         guard let visible = Screens.underPointer?.visibleFrame else { return }
-        let fitting = panel.contentView?.fittingSize ?? NSSize(width: 340, height: 640)
-        let size = NSSize(width: 340, height: min(max(100, fitting.height), visible.height))
+        let width = min(Self.width * PanelTextScale.ting.value, visible.width - 40)
+        let fitting = panel.contentView?.fittingSize ?? NSSize(width: width, height: 640)
+        let size = NSSize(width: width, height: min(max(100, fitting.height), visible.height))
         if correcting {
             guard abs(panel.frame.height - size.height) > 0.5 else { return }
             TingLog.windows.notice("leader menu height corrected from \(panel.frame.height, privacy: .public) to \(size.height, privacy: .public)")
@@ -570,6 +576,10 @@ extension LeaderController {
     private func makePanel() -> LeaderPanel {
         let panel = LeaderPanel()
         panel.bindTheme(.ting)
+        panel.onTextZoom = { [weak self] steps in
+            PanelTextScale.ting.zoom(steps)
+            self?.resizePanel()
+        }
         panel.scheduleShortcuts = [session.openScheduleShortcut, session.joinScheduleShortcut]
         // Focus loss closes the open menu; Esc and other keys arrive through `onKeyDown`.
         panel.onDismiss = { [weak self] _ in

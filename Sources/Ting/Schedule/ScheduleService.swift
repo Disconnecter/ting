@@ -116,6 +116,8 @@ struct ScheduleUnavailableService: ScheduleServing {
 @MainActor
 @Observable
 final class ScheduleModel {
+    /// The panel's width less its margins: a large `textScale` widens the card only this far.
+    var maxCardWidth: CGFloat = .infinity
     private(set) var access: ScheduleAccess = .notDetermined
     private(set) var calendars: [ScheduleCalendarInfo] = []
     private(set) var events: [ScheduleEvent] = []

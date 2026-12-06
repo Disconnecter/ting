@@ -79,6 +79,9 @@ nothing needs a restart. **Never** write the approvals and remembered values in
   0–2, default 0 for immediate display), `unknownKey` (`shake` or `close`), `appearance` (`dark` or `light`),
   `launchAtLogin`, `showMenuBarIcon`, `showPanelHeader`, `playSound`, `extendedKeys` (booleans, see
   [Extended key capture](#extended-key-capture)),
+  `textScale` (0.8–2.0 in steps of 0.1, default 1; the text size of selecta, launcha, Clipbawd and
+  My Schedule, whose panels widen with it; ⌘+, ⌘− and ⌘0 in those panels change it and save it here;
+  Chatta has its own `chatta.textScale`),
   `sound` (a system sound name from `/System/Library/Sounds` without extension,
   default `Purr`; an unknown name plays `Purr`), `soundVolume` (0–1, default 0.5),
   `wakeSoundOutput` (default false; keeps the audio output awake while selecta or launcha is

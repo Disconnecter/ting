@@ -10,6 +10,7 @@ struct LeaderScheduleRowView: View {
     let joinShortcut: Hotkey
     let selected: Bool
     let action: () -> Void
+    @Environment(\.panelTextScale) private var scale
 
     var body: some View {
         Button(action: action) {
@@ -17,19 +18,19 @@ struct LeaderScheduleRowView: View {
                 HStack(spacing: PickerMetrics.columnSpacing) {
                     statusIcon
                     Text(title)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(relativeTime)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .scaledFont(size: 10, weight: .semibold, design: .monospaced)
                         .foregroundStyle(timeColor)
                         .fixedSize()
                     if row.event.selectaJoinURL != nil {
                         Image(systemName: row.event.meeting == nil ? "link" : "video.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                            .scaledFont(size: 11, weight: .semibold)
                             .foregroundStyle(Color.tingAmber)
-                            .frame(width: 16)
+                            .frame(width: 16 * scale)
                     }
                 }
             }
@@ -56,11 +57,11 @@ struct LeaderScheduleRowView: View {
             if current { Circle().fill(color) } else { Circle().strokeBorder(color, lineWidth: 1.5) }
             if let response = row.event.rsvp {
                 Image(systemName: response == .accepted ? "checkmark" : "questionmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .scaledFont(size: 8, weight: .bold)
                     .foregroundStyle(glyphColor)
             }
         }
-        .frame(width: 18, height: 18)
+        .frame(width: 18 * scale, height: 18 * scale)
     }
 
     private var relativeTime: String {

@@ -14,6 +14,16 @@ extension Notification.Name {
 /// A `BobukPanel`: it closes on focus loss, Esc and ⌘W, sends ⌘C/⌘V/⌘X/⌘A/⌘Z to the field by
 /// the Latin layout and swallows other ⌘ shortcuts (⌘Q). launcha adds ⇧⌘K, ⌘↩ and ⌘↓.
 final class LaunchaPanel: BobukPanel {
+    /// ⌘+ / ⌘− (1 or -1) and ⌘0 (0): the panel text scale.
+    var onTextZoom: ((Int) -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // The inline recorder takes ⌘+ as a shortcut (`handleCommand`), not as a text size.
+        if onRecordShortcut?(event) == true { return true }
+        if let steps = PanelTextScale.zoomSteps(event), let onTextZoom { onTextZoom(steps); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     /// ⌘↩: show the selected result in Finder.
     var onReveal: (() -> Void)?
     /// List navigation must keep working when Tab moves focus away from the search field.
@@ -123,6 +133,8 @@ final class LaunchaChrome {
 /// Shows and hides the launcha panel for `LaunchaModel`.
 @MainActor
 final class LaunchaController: NSObject {
+    /// The card's width at the standard text size; `textScale` widens it.
+    static let cardWidth: CGFloat = 460
     let model: LaunchaModel
     let chrome = LaunchaChrome()
     private var panel: LaunchaPanel?
@@ -200,15 +212,7 @@ final class LaunchaController: NSObject {
             return
         }
         let panel = BobukPanel.onActiveSpace(self.panel, name: "launcha") ?? makePanel()
-        if let visible = Screens.underPointer?.visibleFrame {
-            // Card near the upper third, so it does not jump while the list grows.
-            let top = PanelPlacement.top(in: visible, anchor: .upper())
-            let height = max(240, min(640, top - visible.minY - 20))
-            let width: CGFloat = 520
-            panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
-            // Header, input, footer and notices take about 200 points.
-            chrome.maxListHeight = max(120, min(420, height - 220))
-        }
+        place(panel, in: Screens.underPointer?.visibleFrame)
         model.open()
         chrome.focusToken += 1
         panel.alphaValue = 1
@@ -287,9 +291,28 @@ final class LaunchaController: NSObject {
             })
     }
 
+    /// Size and place the panel for the panel text scale: on open, on the screen under the pointer,
+    /// and again on its own screen after ⌘+ / ⌘− / ⌘0.
+    private func place(_ panel: LaunchaPanel, in visible: NSRect?) {
+        guard let visible else { return }
+        // Card near the upper third, so it does not jump while the list grows.
+        let top = PanelPlacement.top(in: visible, anchor: .upper())
+        let scale = PanelTextScale.ting.value
+        let height = max(240, min(640 * scale, top - visible.minY - 20))
+        // The card and 30 points on each side for its shadow.
+        let width = min(Self.cardWidth * scale + 60, visible.width)
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
+        // Header, input, footer and notices take about 200 points.
+        chrome.maxListHeight = max(120, min(420 * scale, height - 220 * scale))
+    }
+
     private func makePanel() -> LaunchaPanel {
         let panel = LaunchaPanel()
         panel.bindTheme(.ting)
+        panel.onTextZoom = { [weak self, weak panel] steps in
+            PanelTextScale.ting.zoom(steps)
+            if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
+        }
         // Focus loss, Esc and ⌘W close the open launcher (not while a menu tracks over it).
         panel.onDismiss = { [weak self] _ in
             guard let self, self.isOpen else { return }

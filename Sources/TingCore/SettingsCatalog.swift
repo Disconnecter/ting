@@ -43,7 +43,7 @@ public struct SettingsSearchItem: Identifiable, Equatable, Sendable {
 
 public enum SettingsCatalog {
     public static let items: [SettingsSearchItem] = [
-        .init(id: "appearance", page: .general, title: "Appearance and theme", keywords: "system light dark theme preset palette color accent panel header selecta"),
+        .init(id: "appearance", page: .general, title: "Appearance and theme", keywords: "system light dark theme preset palette color accent panel header selecta text size scale font bigger larger smaller zoom"),
         .init(id: "system", page: .general, title: "Login and menu bar", keywords: "launch startup icon system"),
         .init(id: "sound", page: .general, title: "Sound and volume", keywords: "ting audio mute play wake output bluetooth airpods headphones late delay"),
         .init(id: "updates", page: .general, title: "Updates and version", keywords: "automatic check homebrew sparkle"),

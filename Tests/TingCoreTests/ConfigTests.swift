@@ -116,6 +116,18 @@ import Testing
         #expect(ConfigValidator.validate(decoded).allSatisfy { $0.sequence.isEmpty }, "No issue with the binding")
     }
 
+    @Test func panelTextScaleIsClampedAndWrittenOnlyWhenChanged() throws {
+        #expect(try decode(#"{"leader":"f13"}"#).textScale == 1)
+        #expect(try decode(#"{"textScale":1.5}"#).textScale == 1.5)
+        #expect(try decode(#"{"textScale":5}"#).textScale == 2)
+        #expect(try decode(#"{"textScale":0.1}"#).textScale == 0.8)
+        let root = try #require(try JSONSerialization.jsonObject(with: ConfigCodec.encode(Config())) as? [String: Any])
+        #expect(root["textScale"] == nil)
+        var large = Config()
+        large.textScale = 1.3
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(large)).textScale == 1.3)
+    }
+
     @Test func pauseLeaderAlias() throws {
         let c = try decode(#"{"leader":"pause"}"#)
         #expect(c.leader == .combo(keyCode: 113, modifiers: []))

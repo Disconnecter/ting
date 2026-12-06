@@ -6,6 +6,14 @@ import SwiftUI
 import TingCore
 
 final class SchedulePanel: BobukPanel {
+    /// ⌘+ / ⌘− (1 or -1) and ⌘0 (0): the panel text scale.
+    var onTextZoom: ((Int) -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let steps = PanelTextScale.zoomSteps(event), let onTextZoom { onTextZoom(steps); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     static let width: CGFloat = 640
 
     var onMove: ((Int) -> Void)?
@@ -212,12 +220,7 @@ final class ScheduleController: NSObject {
         }
         guard presentsWindow else { return }
         let panel = self.panel ?? makePanel()
-        if let visible = Screens.underPointer?.visibleFrame {
-            let top = PanelPlacement.top(in: visible, anchor: .upper())
-            let height = max(400, min(680, top - visible.minY - 20))
-            let width = min(SchedulePanel.width, visible.width - 40)
-            panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
-        }
+        place(panel, in: Screens.underPointer?.visibleFrame)
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
@@ -265,9 +268,25 @@ final class ScheduleController: NSObject {
         NSWorkspace.shared.open(url)
     }
 
+    /// Size and place the panel for the panel text scale: on open, on the screen under the pointer,
+    /// and again on its own screen after ⌘+ / ⌘− / ⌘0.
+    private func place(_ panel: SchedulePanel, in visible: NSRect?) {
+        guard let visible else { return }
+        let top = PanelPlacement.top(in: visible, anchor: .upper())
+        let scale = PanelTextScale.ting.value
+        let height = max(400, min(680 * scale, top - visible.minY - 20))
+        let width = min(SchedulePanel.width * scale, visible.width - 40)
+        model.maxCardWidth = width - 40
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
+    }
+
     private func makePanel() -> SchedulePanel {
         let panel = SchedulePanel()
         panel.bindTheme(.ting)
+        panel.onTextZoom = { [weak self, weak panel] steps in
+            PanelTextScale.ting.zoom(steps)
+            if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
+        }
         panel.onDismiss = { [weak self] _ in self?.close() }
         panel.onMove = { [weak self] delta in self?.model.moveSelection(by: delta) }
         panel.onJoin = { [weak self] in self?.join() }
