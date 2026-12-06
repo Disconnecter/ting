@@ -199,7 +199,7 @@ final class LaunchaController: NSObject {
             model.open()
             return
         }
-        let panel = panelForPresentation()
+        let panel = BobukPanel.onActiveSpace(self.panel, name: "launcha") ?? makePanel()
         if let visible = Screens.underPointer?.visibleFrame {
             // Card near the upper third, so it does not jump while the list grows.
             let top = PanelPlacement.top(in: visible, anchor: .upper())
@@ -262,20 +262,6 @@ final class LaunchaController: NSObject {
         }
         chrome.shortcutEditor = editor
         onBeginShortcutRecording?(editor)
-    }
-
-    /// For an ordered-out window, `isOnActiveSpace` tells whether ordering it front puts it on the
-    /// active Space. A cached panel can stay with a previous full-screen Space: it then opens key
-    /// but out of sight until Ting restarts. Make a new one instead, as the leader menu does.
-    private func panelForPresentation() -> LaunchaPanel {
-        guard let panel else { return makePanel() }
-        guard !panel.isOnActiveSpace else { return panel }
-        TingLog.windows.notice("launcha panel was on another space, replaced")
-        // Dropping the old panel must not close the launcha that is opening now.
-        panel.onDismiss = nil
-        panel.orderOut(nil)
-        self.panel = nil
-        return makePanel()
     }
 
     /// The row menu's Edit and Remove Shortcut, once: a replaced panel must not add them again.

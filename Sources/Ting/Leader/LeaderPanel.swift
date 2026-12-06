@@ -509,7 +509,7 @@ extension LeaderController {
         updateScheduleGlance(resize: false)
         refreshScheduleGlance?()
         guard presentsWindow else { return }
-        let panel = panelForPresentation()
+        let panel = BobukPanel.onActiveSpace(self.panel, name: "leader menu") ?? makePanel()
         resizePanel()
         // Key at once, visible only after the delay: fast typing never shows the menu.
         let showNow = showDelay <= 0
@@ -528,17 +528,6 @@ extension LeaderController {
         }
         reveal = work
         if !showNow { DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: work) }
-    }
-
-    private func panelForPresentation() -> LeaderPanel {
-        guard let panel else { return makePanel() }
-        // For an ordered-out window this tells us whether ordering it front would put it
-        // on the active Space. A cached panel can still belong to a previous full-screen Space.
-        guard !panel.isOnActiveSpace else { return panel }
-        // Closing the old panel must not dismiss the new leader session on a key-resign callback.
-        panel.dismissesOnResignKey = false
-        panel.close()
-        return makePanel()
     }
 
     private func resizePanel() {
