@@ -61,7 +61,8 @@ private struct LaunchaCard: View {
             }
             notices
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↩", "open"), .init("⌘↩", "reveal")]
+            ShortcutFooter([.init("↩", "open")]
+                            + (model.selectedRow?.revealURL == nil ? [] : [.init("⌘↩", "reveal")])
                             + (model.canJumpToFiles ? [.init("⌘↓", "files")] : [])
                             + (model.selectedRow?.shortcutTarget == nil ? [] : [.init("⌘⇧K", "shortcut")])
                             + [.init("esc", "pull up")],

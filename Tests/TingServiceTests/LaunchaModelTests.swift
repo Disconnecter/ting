@@ -636,15 +636,18 @@ extension LaunchaModelTests {
         XCTAssertEqual(closed, 1)
         XCTAssertTrue(fixture.opener.opened.isEmpty && fixture.opener.files.isEmpty && fixture.opener.revealed.isEmpty)
 
-        // Command-Return copies too: a value has nothing to reveal.
+        // A value has nothing to reveal. Command-Return leaves it selected without copying.
         model.open()
         model.query = "10/4"
-        _ = await model.activateSelection(reveal: true)
-        XCTAssertEqual(copied, ["6", "2.5"])
+        let reveal = await model.activateSelection(reveal: true)
+        XCTAssertNil(reveal)
+        XCTAssertEqual(copied, ["6"])
+        XCTAssertEqual(closed, 1)
+        XCTAssertTrue(model.isOpen)
+        XCTAssertEqual(model.selectedRow?.kind, .calculation(value: "2.5"))
         XCTAssertTrue(fixture.opener.revealed.isEmpty)
 
         // Turned off in Settings: no value, at once.
-        model.open()
         model.query = "2+2"
         XCTAssertTrue(model.rows.first?.isCalculation == true)
         model.calculator = false

@@ -42,6 +42,14 @@ struct LaunchaRow: Identifiable, Equatable {
         case .clipbawd, .schedule, .chatta, .emojja, .calculation, .settingsPane, .shortcut: nil
         }
     }
+    /// Only local apps, files and micro-apps can be revealed in Finder.
+    var revealURL: URL? {
+        switch kind {
+        case .app(let url), .file(let url), .micro(let url, _, _): url
+        case .clipbawd, .schedule, .chatta, .emojja, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
+        }
+    }
+
     var isFile: Bool { if case .file = kind { true } else { false } }
     /// Secondary text: the folder of a file, with `~` for the home folder, or the
     /// description of a micro-app, or why a micro-app file does not work.
@@ -459,42 +467,39 @@ final class LaunchaModel {
     @discardableResult
     func activateSelection(reveal: Bool = false) async -> LaunchOutcome? {
         guard isOpen, let row = selectedRow else { return nil }
+        let revealURL = row.revealURL
+        if reveal, revealURL == nil { return nil }
         onRequestClose?()
         close()
+        if reveal, let revealURL { return opener.reveal(revealURL) }
         let outcome: LaunchOutcome
         switch row.kind {
         case .calculation(let value):
             onCopyValue?(value)
             return nil
         case .clipbawd:
-            if !reveal { onOpenClipbawd?() }
+            onOpenClipbawd?()
             return nil
         case .schedule:
-            if !reveal { onOpenSchedule?() }
+            onOpenSchedule?()
             return nil
         case .chatta:
-            if !reveal { onOpenChatta?() }
+            onOpenChatta?()
             return nil
         case .emojja:
-            if !reveal { onOpenEmojja?() }
+            onOpenEmojja?()
             return nil
         case .lowkeySite(let url):
-            guard !reveal else { return nil }
             outcome = await opener.openLowkeySite(url, name: row.name)
         case .settingsPane(let url):
-            guard !reveal else { return nil }
             outcome = await opener.openSettingsPane(url, name: row.name)
         case .shortcut(let id):
-            guard !reveal else { return nil }
             outcome = await opener.runShortcut(id: id, name: row.name)
         case .app(let url):
-            if reveal { return opener.reveal(url) }
             outcome = await opener.openApp(at: url, name: row.name)
         case .file(let url):
-            if reveal { return opener.reveal(url) }
             return await opener.openFile(url, name: row.name)
-        case .micro(let file, let start, let isWorking):
-            if reveal { return opener.reveal(file) }
+        case .micro(_, let start, let isWorking):
             onStartMicro?(start)
             guard isWorking else { return .failed }
             outcome = .opened
