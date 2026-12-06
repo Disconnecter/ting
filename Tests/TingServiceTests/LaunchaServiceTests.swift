@@ -507,11 +507,11 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertFalse(LaunchaSpotlight.nameContains("my-old-scripts", "my scripts"), "words are adjacent")
         XCTAssertFalse(LaunchaSpotlight.nameContains("img-other", "img_"), "typed punctuation stays literal")
         // NSMetadataQuery throws on an AND of one predicate: start real queries.
-        for text in ["scripts", "my scripts"] {
+        for texts in [["scripts"], ["my scripts"], ["фдищь", "albom"], ["my scripts", "ьн ыскшзеы"]] {
             let query = NSMetadataQuery()
-            query.predicate = LaunchaSpotlight.predicate(text)
+            query.predicate = LaunchaSpotlight.predicate(texts)
             query.searchScopes = [try temporary()]
-            XCTAssertTrue(query.start(), text)
+            XCTAssertTrue(query.start(), texts.description)
             query.stop()
         }
         let home = try temporary()
@@ -528,13 +528,50 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertEqual(texts.all, ["my scripts"])
     }
 
+    @MainActor
+    func testSpotlightFindsNamesTypedOnTheOtherKeyboardLayoutWhenAsked() async throws {
+        let swapped = { LaunchaSpotlight.layouts(of: $0, swap: true) }
+        XCTAssertEqual(LaunchaSpotlight.layouts(of: "фдищь", swap: false), ["фдищь"])
+        XCTAssertTrue(LaunchaSpotlight.nameContains("Albom Wroclaw.pdf", swapped("фдищь")))
+        XCTAssertTrue(LaunchaSpotlight.nameContains("Телеграм.txt", swapped("ntktuhfv")))
+        XCTAssertTrue(LaunchaSpotlight.nameContains("my-scripts", swapped("ьн ыскшзеы")))
+        XCTAssertFalse(LaunchaSpotlight.nameContains("notes.txt", swapped("фдищь")))
+        XCTAssertEqual(LaunchaRow.literalPositions(of: swapped("фдищ"), in: "x Albom"), [2, 3, 4, 5])
+        let home = try temporary()
+        let names = ["Albom Wroclaw.pdf", "notes.txt"]
+        for name in names { try Data().write(to: home.appendingPathComponent(name)) }
+        let files = names.map { home.appendingPathComponent($0) }
+        let texts = SpotlightTexts()
+        // Stands in for Spotlight, which gets one alternative per layout when the swap is on.
+        let spotlight = { (swap: Bool) -> LaunchaSpotlight.Provider in { text in
+            texts.add(text)
+            return files.filter { LaunchaSpotlight.nameContains($0.lastPathComponent, LaunchaSpotlight.layouts(of: text, swap: swap)) }
+        } }
+        let off = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero, provider: spotlight(false))
+        off.search("фдищь")
+        try await finished(off)
+        XCTAssertEqual(off.state.status, .empty, "off by default")
+
+        let service = LaunchaSpotlight(home: home, protectedFolders: .allowed, debounce: .zero, provider: spotlight(true))
+        service.layoutSwap = true
+        service.search("фдищ")
+        try await finished(service)
+        XCTAssertEqual(service.state.files.map(\.name), ["Albom Wroclaw.pdf"])
+        // More text on either layout is answered from the remembered search.
+        service.search("фдищь")
+        XCTAssertEqual(service.state.files.map(\.name), ["Albom Wroclaw.pdf"])
+        service.search("albom")
+        XCTAssertEqual(service.state.files.map(\.name), ["Albom Wroclaw.pdf"])
+        XCTAssertEqual(texts.all, ["фдищь", "фдищ"])
+    }
+
     func testFileRowsHighlightTheTypedTextWithPunctuation() {
-        XCTAssertEqual(LaunchaRow.literalPositions(of: "img_", in: "k_IMG_0548.png"), [2, 3, 4, 5])
-        XCTAssertEqual(LaunchaRow.literalPositions(of: "_0548.", in: "k_IMG_0548.png"), [5, 6, 7, 8, 9, 10])
-        XCTAssertEqual(LaunchaRow.literalPositions(of: "cafe", in: "Café menu.pdf"), [0, 1, 2, 3])
-        XCTAssertNil(LaunchaRow.literalPositions(of: "png", in: "k_IMG_0548"), "a hidden extension falls back to fuzzy")
-        XCTAssertNil(LaunchaRow.literalPositions(of: "", in: "k_IMG_0548.png"))
-        XCTAssertEqual(LaunchaRow.literalPositions(of: "my scripts", in: "a my-scripts"), Array(2...11))
+        XCTAssertEqual(LaunchaRow.literalPositions(of: ["img_"], in: "k_IMG_0548.png"), [2, 3, 4, 5])
+        XCTAssertEqual(LaunchaRow.literalPositions(of: ["_0548."], in: "k_IMG_0548.png"), [5, 6, 7, 8, 9, 10])
+        XCTAssertEqual(LaunchaRow.literalPositions(of: ["cafe"], in: "Café menu.pdf"), [0, 1, 2, 3])
+        XCTAssertNil(LaunchaRow.literalPositions(of: ["png"], in: "k_IMG_0548"), "a hidden extension falls back to fuzzy")
+        XCTAssertNil(LaunchaRow.literalPositions(of: [""], in: "k_IMG_0548.png"))
+        XCTAssertEqual(LaunchaRow.literalPositions(of: ["my scripts"], in: "a my-scripts"), Array(2...11))
     }
 
     @MainActor

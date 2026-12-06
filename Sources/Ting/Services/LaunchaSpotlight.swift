@@ -49,6 +49,14 @@ final class LaunchaSpotlight {
             forget()
         }
     }
+    /// File names typed on the other keyboard layout are found too (`launcha.fileLayoutSwap`).
+    /// Changing it forgets the remembered searches.
+    var layoutSwap = false {
+        didSet {
+            guard layoutSwap != oldValue else { return }
+            forget()
+        }
+    }
     /// Changing it forgets the remembered searches.
     var ignore = LaunchaFileIgnore() {
         didSet {
@@ -123,6 +131,20 @@ final class LaunchaSpotlight {
     /// Characters a space in the typed text stands for in a name.
     nonisolated static let nameSeparators = CharacterSet(charactersIn: "-_.").union(.whitespaces)
 
+    /// The texts file search looks for: `text`, and with `swap` the same keys on the other
+    /// keyboard layouts (`KeyboardLayoutSwap`), so `фдищь` also finds `Albom.pdf`.
+    nonisolated static func layouts(of text: String, swap: Bool) -> [String] {
+        swap ? KeyboardLayoutSwap.variants(of: text) : [text]
+    }
+
+    /// Where the first of `layouts` that is in `name` is. See `nameRange(of:in:)` for one text.
+    nonisolated static func nameRange(of layouts: [String], in name: String) -> Range<String.Index>? {
+        for text in layouts {
+            if let range = nameRange(of: text, in: name) { return range }
+        }
+        return nil
+    }
+
     /// Where `text` is in `name`, ignoring case and diacritics. A space in `text` stands for any
     /// run of spaces, `-`, `_` and `.` in the name, or none: `my scripts` finds `my-scripts`,
     /// `my_scripts` and `MyScripts`.
@@ -158,14 +180,21 @@ final class LaunchaSpotlight {
         nameRange(of: text, in: name) != nil
     }
 
+    nonisolated static func nameContains(_ name: String, _ layouts: [String]) -> Bool {
+        nameRange(of: layouts, in: name) != nil
+    }
+
     /// The answer of a remembered search: the same text, or more text than a complete one,
     /// whose matches are all in it (`054` answers `0549`).
     private func rememberedAnswer(for text: String) -> (files: [LaunchaFileResult], issues: [LaunchaServiceIssue])? {
         if let same = remembered.last(where: { $0.text.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) {
             return (same.files, same.issues)
         }
-        guard let wider = remembered.last(where: { $0.complete && Self.nameContains(text, $0.text) }) else { return nil }
-        return (wider.files.filter { Self.nameContains($0.url.lastPathComponent, text) }, wider.issues)
+        guard let wider = remembered.last(where: {
+            $0.complete && Self.nameContains(text, Self.layouts(of: $0.text, swap: layoutSwap))
+        }) else { return nil }
+        let layouts = Self.layouts(of: text, swap: layoutSwap)
+        return (wider.files.filter { Self.nameContains($0.url.lastPathComponent, layouts) }, wider.issues)
     }
 
     private func remember(_ text: String, files: [LaunchaFileResult], issues: [LaunchaServiceIssue]) {
@@ -188,10 +217,11 @@ final class LaunchaSpotlight {
             LaunchaServiceIssue(kind: .needsConsent, url: $0, message: "Protected-folder search needs a user action.")
         } : []
         let spotlightText = Self.spotlightText(text)
-        // One word as typed: Spotlight's matches need no local check.
-        let exact = spotlightText == text && !text.contains(" ")
         // Only punctuation: nothing Spotlight can match.
         guard !spotlightText.isEmpty else { return publish(State(status: .empty, issues: issues)) }
+        let layouts = Self.layouts(of: text, swap: layoutSwap)
+        // One word as typed on every layout: Spotlight's matches need no local check.
+        let exact = layouts.allSatisfy { Self.spotlightText($0) == $0 && !$0.contains(" ") }
         if let answer = rememberedAnswer(for: text) {
             return publish(State(status: answer.files.isEmpty ? .empty : .results, files: answer.files, issues: answer.issues))
         }
@@ -207,7 +237,7 @@ final class LaunchaSpotlight {
             if let provider = self.provider {
                 do {
                     let urls = try await provider(spotlightText).filter {
-                        exact || Self.nameContains($0.lastPathComponent, text)
+                        exact || Self.nameContains($0.lastPathComponent, layouts)
                     }
                     guard !Task.isCancelled, self.generation == token else { return }
                     await self.complete(Array(urls.prefix(Self.inspectionLimit)), text: text, token: token,
@@ -216,18 +246,23 @@ final class LaunchaSpotlight {
                     guard !Task.isCancelled else { return }
                     self.fail(error.localizedDescription, token: token, issue: .access(error, at: self.policy.home))
                 }
-            } else { self.startQuery(text, spotlightText: spotlightText, exact: exact, token: token) }
+            } else { self.startQuery(text, layouts: layouts, exact: exact, token: token) }
         }
     }
 
-    /// Names that contain every word of `spotlightText`. Wildcards in the user's input are literal,
-    /// not Spotlight pattern operators. Each word on its own: `my scripts` must find `my-scripts`.
-    nonisolated static func predicate(_ spotlightText: String) -> NSPredicate {
-        let words = spotlightText.split(separator: " ").map {
-            NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, String($0))
+    /// Names that contain every word of one of `spotlightTexts`, the layouts of the typed text.
+    /// Each extra layout costs ~40 ms a search, measured on a home folder: `layoutSwap` is opt-in. Wildcards in the
+    /// user's input are literal, not Spotlight pattern operators. Each word on its own:
+    /// `my scripts` must find `my-scripts`.
+    nonisolated static func predicate(_ spotlightTexts: [String]) -> NSPredicate {
+        let layouts = spotlightTexts.map { text in
+            let words = text.split(separator: " ").map {
+                NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemFSNameKey, String($0))
+            }
+            // NSMetadataQuery throws on an AND or OR of a single predicate.
+            return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
         }
-        // NSMetadataQuery throws on an AND of a single predicate.
-        return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
+        return layouts.count == 1 ? layouts[0] : NSCompoundPredicate(orPredicateWithSubpredicates: layouts)
     }
 
     /// Visible top-level folders of home that the policy allows, and iCloud Drive when it is on.
@@ -243,7 +278,10 @@ final class LaunchaSpotlight {
         }.sorted { $0.path < $1.path }
     }
 
-    private func startQuery(_ text: String, spotlightText: String, exact: Bool, token: UUID) {
+    private func startQuery(_ text: String, layouts: [String], exact: Bool, token: UUID) {
+        // A layout that is only punctuation (`б` is `,`) matches nothing.
+        let spotlightTexts = layouts.map(Self.spotlightText).filter { !$0.isEmpty }
+        let severalWords = spotlightTexts.contains { $0.contains(" ") }
         let scopes = Self.searchScopes(policy)
         // An empty scope list would search the whole Mac.
         guard !scopes.isEmpty else {
@@ -251,7 +289,7 @@ final class LaunchaSpotlight {
             return
         }
         let query = NSMetadataQuery()
-        query.predicate = Self.predicate(spotlightText)
+        query.predicate = Self.predicate(spotlightTexts)
         query.searchScopes = scopes
         // Recently changed files first, so the inspection limit drops old files, not late names.
         query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
@@ -267,10 +305,10 @@ final class LaunchaSpotlight {
                 var truncated = false
                 for index in 0..<query.resultCount {
                     // Short words (`a e`) match most names, and each read costs ~4 µs on the main thread.
-                    guard !spotlightText.contains(" ") || index < Self.readLimit else { truncated = true; break }
+                    guard !severalWords || index < Self.readLimit else { truncated = true; break }
                     guard let item = query.result(at: index) as? NSMetadataItem,
                           let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
-                    guard exact || Self.nameContains((path as NSString).lastPathComponent, text) else { continue }
+                    guard exact || Self.nameContains((path as NSString).lastPathComponent, layouts) else { continue }
                     guard urls.count < Self.inspectionLimit else {
                         truncated = true
                         break

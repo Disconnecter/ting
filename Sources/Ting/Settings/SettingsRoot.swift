@@ -454,6 +454,9 @@ private struct LaunchaSettingsSection: View {
                     if allowed { confirmingICloudDrive = true } else { model.setICloudDriveAllowed(false) }
                 }))
             .help("Ting saves this consent separately from config.json.")
+            SettingsToggle("Find files typed on the other keyboard layout",
+                           detail: "As apps and micro-apps do: фдищь finds Albom.pdf. Each file search takes about 40 ms longer.",
+                           isOn: model.binding(\.launcha.fileLayoutSwap))
             if let error = model.launchaConsentError {
                 Text(error).font(.caption).foregroundStyle(Color.tingAmber)
             }

@@ -181,9 +181,11 @@ private func memoryFileSystem(files: [String: String], folders: Set<String> = []
         let old = try JSONDecoder().decode(LaunchaSettings.self, from: Data(#"{"calculator": false}"#.utf8))
         #expect(old.ignore.isEmpty)
         #expect(!old.respectGitignore)
+        #expect(!old.fileLayoutSwap)
         var settings = LaunchaSettings()
         settings.ignore = ["# deps", "node_modules", "**/tmp/**"]
         settings.respectGitignore = true
+        settings.fileLayoutSwap = true
         let decoded = try JSONDecoder().decode(LaunchaSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)
     }
