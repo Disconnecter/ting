@@ -16,6 +16,7 @@ struct ScheduleHotkeyField: View {
 
     var body: some View {
         let isRecording = recording.isRecording
+        let preview = isRecording ? recording.preview : ""
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button {
@@ -28,7 +29,6 @@ struct ScheduleHotkeyField: View {
                     HStack(spacing: 10) {
                         if isRecording {
                             Circle().fill(Color.tingAmber).frame(width: 7, height: 7)
-                            let preview = recording.preview
                             Text(preview.isEmpty ? "Press a shortcut…" : preview)
                                 .foregroundStyle(preview.isEmpty ? Color.tingMuted : Color.tingInk)
                         } else {
@@ -48,7 +48,9 @@ struct ScheduleHotkeyField: View {
                                                          dash: isRecording ? [4, 3] : [])))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(action.title) shortcut \(hotkey.display). Click to change.")
+                .accessibilityLabel("\(action.title) shortcut")
+                .accessibilityValue(isRecording ? (preview.isEmpty ? "Recording" : "Recording: \(preview)") : hotkey.display)
+                .accessibilityHint(isRecording ? "Activate again to cancel recording." : "Activate to change the shortcut.")
                 if hotkey != defaultHotkey, !isRecording {
                     Button("Reset") { model.resetScheduleShortcut(action) }
                         .accessibilityLabel("Reset the \(action.title.lowercased()) shortcut")
