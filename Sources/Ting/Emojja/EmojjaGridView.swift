@@ -21,12 +21,15 @@ struct EmojjaGridView: NSViewRepresentable {
     let selected: EmojjaGrid.Position?
     /// Show the selected item's group title at the top instead of scrolling only as far as needed.
     let revealsTitle: Bool
+    let groupJumpRevision: Int
     let colors: EmojjaGridColors
     let onChoose: (EmojjaGrid.Position) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSScrollView { makeScrollView(coordinator: context.coordinator) }
+
+    func makeScrollView(coordinator: Coordinator) -> NSScrollView {
         let layout = NSCollectionViewFlowLayout()
         layout.itemSize = EmojjaLayout.cell
         layout.minimumInteritemSpacing = EmojjaLayout.spacing
@@ -38,7 +41,7 @@ struct EmojjaGridView: NSViewRepresentable {
         collection.collectionViewLayout = layout
         collection.isSelectable = false
         collection.backgroundColors = [.clear]
-        collection.dataSource = context.coordinator
+        collection.dataSource = coordinator
         collection.register(EmojjaCellItem.self, forItemWithIdentifier: EmojjaCellItem.identifier)
         collection.register(EmojjaHeaderView.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
                             withIdentifier: EmojjaHeaderView.identifier)
@@ -50,13 +53,16 @@ struct EmojjaGridView: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.verticalScrollElasticity = .allowed
-        context.coordinator.collection = collection
+        coordinator.collection = collection
         return scroll
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        let coordinator = context.coordinator
+    func updateNSView(_ scroll: NSScrollView, context: Context) { update(scroll, coordinator: context.coordinator) }
+
+    func update(_ scroll: NSScrollView, coordinator: Coordinator) {
         coordinator.onChoose = onChoose
+        let groupJump = coordinator.groupJumpRevision != groupJumpRevision
+        coordinator.groupJumpRevision = groupJumpRevision
         let reload = coordinator.revision != revision || coordinator.tone != tone || coordinator.colors != colors
         let previous = coordinator.selected
         coordinator.sections = sections
@@ -70,7 +76,7 @@ struct EmojjaGridView: NSViewRepresentable {
         } else if previous != selected {
             coordinator.refresh([previous, selected].compactMap { $0 })
         }
-        guard let selected, reload || previous != selected else { return }
+        guard let selected, reload || previous != selected || groupJump else { return }
         coordinator.reveal(selected, title: revealsTitle, in: scroll)
     }
 
@@ -79,6 +85,7 @@ struct EmojjaGridView: NSViewRepresentable {
         weak var collection: NSCollectionView?
         var sections: [EmojjaSection] = []
         var revision = -1
+        var groupJumpRevision = 0
         var tone: EmojjaSkinTone = .none
         var selected: EmojjaGrid.Position?
         var colors = EmojjaGridColors(ink: .labelColor, muted: .secondaryLabelColor, selection: .selectedContentBackgroundColor, accent: .controlAccentColor)

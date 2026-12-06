@@ -56,6 +56,39 @@ final class EmojjaServiceTests: XCTestCase {
         XCTAssertTrue(state.revealsTitle)
     }
 
+    func testClickingCurrentGroupRevealsItsTitleAfterScrollingAway() {
+        _ = NSApplication.shared
+        let filler = (0..<80).map { "\(UnicodeScalar(0x2500 + $0)!)|symbol \($0)||" }.joined(separator: "\n")
+        let state = EmojjaState(catalog: EmojjaCatalog(data: "|One\na|a||\n|Two\n" + filler))
+        let colors = EmojjaGridColors(ink: .labelColor, muted: .secondaryLabelColor,
+                                     selection: .selectedContentBackgroundColor, accent: .controlAccentColor)
+        func gridView() -> EmojjaGridView {
+            EmojjaGridView(sections: state.sections, revision: state.revision, tone: state.tone,
+                           selected: state.position, revealsTitle: state.revealsTitle,
+                           groupJumpRevision: state.groupJumpRevision, colors: colors, onChoose: { _ in })
+        }
+        let coordinator = gridView().makeCoordinator()
+        let scroll = gridView().makeScrollView(coordinator: coordinator)
+        scroll.frame.size = NSSize(width: EmojjaLayout.contentWidth, height: 120)
+        gridView().update(scroll, coordinator: coordinator)
+        scroll.layoutSubtreeIfNeeded()
+        let selected = state.position
+        XCTAssertEqual(state.currentTitle, "One")
+        let groupTop = scroll.contentView.bounds.minY
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 120))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let scrolledY = scroll.contentView.bounds.minY
+        XCTAssertGreaterThan(scrolledY, groupTop)
+        gridView().update(scroll, coordinator: coordinator)
+        XCTAssertEqual(scroll.contentView.bounds.minY, scrolledY)
+
+        state.jump(to: "One")
+        XCTAssertEqual(state.position, selected)
+        gridView().update(scroll, coordinator: coordinator)
+        XCTAssertEqual(scroll.contentView.bounds.minY, groupTop, accuracy: 0.5)
+    }
+
     func testOptionReturnPastesAndKeepsOpen() {
         XCTAssertTrue(EmojjaPanel.isPasteKeepOpen(keyCode: VirtualKey.returnKey, flags: [.option], composing: false))
         XCTAssertTrue(EmojjaPanel.isPasteKeepOpen(keyCode: VirtualKey.keypadEnter, flags: [.option], composing: false))

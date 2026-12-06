@@ -138,7 +138,8 @@ private struct EmojjaCard: View {
                 .accessibilityAddTraits(.updatesFrequently)
         } else {
             let tokens = ThemeStore.ting.tokens
-            EmojjaGridView(sections: state.sections, revision: state.revision, tone: state.tone, selected: state.position, revealsTitle: state.revealsTitle,
+            EmojjaGridView(sections: state.sections, revision: state.revision, tone: state.tone,
+                           selected: state.position, revealsTitle: state.revealsTitle, groupJumpRevision: state.groupJumpRevision,
                            colors: EmojjaGridColors(ink: tokens.inkNSColor, muted: tokens.mutedNSColor,
                                                     selection: tokens.selectionNSColor, accent: tokens.accentNSColor),
                            onChoose: { onChoose($0) })
