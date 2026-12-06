@@ -58,6 +58,7 @@ public enum SettingsCatalog {
         .init(id: "schedule-selecta", page: .schedule, title: "Now and Next in Selecta",
               keywords: "schedule calendar leader meeting join open shortcut hotkey record show hide event titles privacy " +
                   "position top bottom target keep current visible duration percentage"),
+        .init(id: "schedule-servers", page: .schedule, title: "Meeting servers", keywords: "schedule calendar meeting self-hosted custom server host domain conference jitsi trueconf zoom webex teams"),
         .init(id: "clipbawd", page: .clipbawd, title: "Clipboard and hotkey", keywords: "clipbawd enable recording copy paste plain text rich formatting image video markdown"),
         .init(id: "storage", page: .clipbawd, title: "Clipboard history storage", keywords: "persistent persistence disk memory count size megabytes mib mb days age retention clear limit"),
         .init(id: "privacy", page: .clipbawd, title: "Clipboard privacy and exclusions", keywords: "never keep apps prefixes passwords private windows incognito browser automation permission"),

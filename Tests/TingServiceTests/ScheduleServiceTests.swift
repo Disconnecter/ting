@@ -10,6 +10,7 @@ private actor FakeScheduleService: ScheduleServing {
     var data: ScheduleData
     var requestedAccess: ScheduleAccess
     var loads: [[String]?] = []
+    var meetingHostLoads: [[ScheduleMeetingHost]] = []
     private(set) var ranges: [Range<Date>] = []
     var requests = 0
 
@@ -18,8 +19,9 @@ private actor FakeScheduleService: ScheduleServing {
         self.requestedAccess = requestedAccess
     }
 
-    func load(from start: Date, to end: Date, calendarIDs: [String]?) async throws -> ScheduleData {
+    func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData {
         loads.append(calendarIDs)
+        meetingHostLoads.append(meetingHosts)
         ranges.append(start..<end)
         return data
     }
@@ -31,6 +33,7 @@ private actor FakeScheduleService: ScheduleServing {
     }
 
     func recordedLoads() -> [[String]?] { loads }
+    func recordedMeetingHosts() -> [[ScheduleMeetingHost]] { meetingHostLoads }
     func clearLoads() { loads.removeAll() }
     func replaceEvents(_ events: [ScheduleEvent]) { data.events = events }
     func requestCount() -> Int { requests }
@@ -47,19 +50,24 @@ final class ScheduleServiceTests: XCTestCase {
                              end: start.addingTimeInterval(1_800))
     }
 
-    func testModelLoadsSelectedCalendarsAndBuildsPlan() async {
+    func testModelLoadsSelectedCalendarsAndBuildsPlan() async throws {
+        let host = try XCTUnwrap(ScheduleMeetingHost(host: "https://VC.Company.com/c/123", platform: .trueConf))
+        let expectedHost = try XCTUnwrap(ScheduleMeetingHost(host: "vc.company.com", platform: .trueConf))
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event()]))
         let model = ScheduleModel(service: service)
         var config = Config()
         config.schedule.calendars = ["work"]
+        config.schedule.meetingHosts = [host]
         model.configure(config)
         await model.refresh()
 
         let loads = await service.recordedLoads()
+        let hostLoads = await service.recordedMeetingHosts()
         XCTAssertEqual(model.access, .fullAccess)
         XCTAssertEqual(model.calendars, [calendar])
         XCTAssertEqual(model.events.map(\.id), ["meeting"])
         XCTAssertEqual(loads, [["work"]])
+        XCTAssertEqual(hostLoads, [[expectedHost]])
         XCTAssertTrue(model.calendarIsSelected("work"))
         XCTAssertFalse(model.calendarIsSelected("home"))
     }
@@ -120,7 +128,7 @@ final class ScheduleServiceTests: XCTestCase {
     }
 
     func testNavigationStartsAtNextEventAndMovesWithinBounds() async {
-        let now = Date()
+        let now = Calendar.autoupdatingCurrent.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
         let events = [
             ScheduleEvent(id: "past", calendarID: "work", calendarTitle: "Work", title: "Past",
                           start: now.addingTimeInterval(-3_600), end: now.addingTimeInterval(-1_800)),
@@ -150,9 +158,9 @@ final class ScheduleServiceTests: XCTestCase {
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [current, upcoming]))
         let model = ScheduleModel(service: service)
         await model.refresh(at: now)
-        let controller = ScheduleController(model: model, presentsWindow: false) { _ in
+        let controller = ScheduleController(model: model, presentsWindow: false, openURL: { _ in
             XCTFail("should not open Calendar"); return false
-        }
+        })
         var config = Config()
         config.schedule.showInSelecta = true
         controller.configure(config)
@@ -179,7 +187,7 @@ final class ScheduleServiceTests: XCTestCase {
         await model.refresh()
         var opened: [URL] = []
         var result = true
-        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return result }
+        let controller = ScheduleController(model: model, presentsWindow: false, openURL: { opened.append($0); return result })
         var config = Config()
         config.schedule.showInSelecta = true
         config.schedule.openTarget = .calendar
@@ -230,7 +238,7 @@ final class ScheduleServiceTests: XCTestCase {
         let model = ScheduleModel(service: service)
         await model.refresh()
         var opened: [URL] = []
-        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return true }
+        let controller = ScheduleController(model: model, presentsWindow: false, openURL: { opened.append($0); return true })
         model.setOpen(true)
         controller.join()
         XCTAssertEqual(opened, [url])
@@ -241,11 +249,209 @@ final class ScheduleServiceTests: XCTestCase {
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event()]))
         let model = ScheduleModel(service: service)
         await model.refresh()
-        let controller = ScheduleController(model: model, presentsWindow: false) { _ in XCTFail("should not open"); return false }
+        let controller = ScheduleController(model: model, presentsWindow: false, openURL: { _ in XCTFail("should not open"); return false })
         model.setOpen(true)
         controller.join()
         XCTAssertTrue(controller.isOpen)
         XCTAssertEqual(model.message, "No meeting link found in Planning.")
+    }
+
+    func testJoinTrueConfPrefersAppAndFallsBackToBrowser() async throws {
+        let webURL = try XCTUnwrap(URL(string: "https://tc3.vc.company.com/c/4159093693"))
+        let expectedAppURL = try XCTUnwrap(ScheduleMeetingPlatform.trueConf.appURL(for: webURL))
+        let start = Date().addingTimeInterval(1_800)
+        let meetingEvent = ScheduleEvent(
+            id: "trueconf", calendarID: "work", calendarTitle: "Work", title: "Weekly Sync",
+            meeting: ScheduleMeetingLink(url: webURL, platform: .trueConf),
+            start: start, end: start.addingTimeInterval(1_800))
+
+        func runJoin(for event: ScheduleEvent,
+                     canOpen: @escaping ScheduleController.CanOpenAppURL,
+                     open: @escaping ScheduleController.OpenURL) async -> Bool {
+            let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
+            let model = ScheduleModel(service: service)
+            await model.refresh()
+            let controller = ScheduleController(model: model, presentsWindow: false,
+                                                canOpenAppURL: canOpen, openURL: open)
+            model.setOpen(true)
+            controller.join()
+            return controller.isOpen
+        }
+
+        // 1. Opens deep link when TrueConf client handles trueconf: URLs.
+        var checked: [URL] = []
+        var opened: [URL] = []
+        var stillOpen = await runJoin(for: meetingEvent,
+                                      canOpen: { checked.append($0); return true },
+                                      open: { opened.append($0); return true })
+        XCTAssertEqual(checked, [expectedAppURL])
+        XCTAssertEqual(opened, [expectedAppURL])
+        XCTAssertFalse(stillOpen)
+
+        // 2. Opens original web URL when TrueConf client is not installed.
+        opened = []
+        stillOpen = await runJoin(for: meetingEvent,
+                                  canOpen: { _ in false },
+                                  open: { opened.append($0); return true })
+        XCTAssertEqual(opened, [webURL])
+        XCTAssertFalse(stillOpen)
+
+        // 3. Falls back to web URL when opening deep link fails.
+        opened = []
+        stillOpen = await runJoin(for: meetingEvent,
+                                  canOpen: { _ in true },
+                                  open: { url in
+                                      opened.append(url)
+                                      return url == webURL
+                                  })
+        XCTAssertEqual(opened, [expectedAppURL, webURL])
+        XCTAssertFalse(stillOpen)
+
+        // 4. Opens /webrtc/<id> links directly in browser without checking app handler.
+        let webrtcURL = try XCTUnwrap(URL(string: "https://tc3.vc.company.com/webrtc/4159093693"))
+        let webrtcEvent = ScheduleEvent(
+            id: "webrtc", calendarID: "work", calendarTitle: "Work", title: "WebRTC Sync",
+            meeting: ScheduleMeetingLink(url: webrtcURL, platform: .trueConf),
+            start: start, end: start.addingTimeInterval(1_800))
+        opened = []
+        stillOpen = await runJoin(for: webrtcEvent,
+                                  canOpen: { _ in
+                                      XCTFail("should not check app handler for webrtc links")
+                                      return false
+                                  },
+                                  open: { opened.append($0); return true })
+        XCTAssertEqual(opened, [webrtcURL])
+        XCTAssertFalse(stillOpen)
+    }
+
+    func testJoinFromSelectaPrefersNativeAppAndFallsBackToBrowser() async throws {
+        let now = Date()
+        let webURL = try XCTUnwrap(URL(string: "https://vc.company.com/c/4159093693"))
+        let expectedAppURL = try XCTUnwrap(ScheduleMeetingPlatform.trueConf.appURL(for: webURL))
+        let tcEvent = ScheduleEvent(
+            id: "trueconf", calendarID: "work", calendarTitle: "Work", title: "Weekly Sync",
+            meeting: ScheduleMeetingLink(url: webURL, platform: .trueConf),
+            start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+
+        func runSelectaJoin(for event: ScheduleEvent,
+                            canOpen: @escaping ScheduleController.CanOpenAppURL,
+                            open: @escaping ScheduleController.OpenURL) async throws -> Bool {
+            let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
+            let model = ScheduleModel(service: service)
+            await model.refresh(at: now)
+            let controller = ScheduleController(model: model, presentsWindow: false,
+                                                canOpenAppURL: canOpen, openURL: open)
+            var config = Config()
+            config.schedule.showInSelecta = true
+            controller.configure(config)
+            let target = try XCTUnwrap(controller.glance(at: now)?.join)
+            return controller.joinFromSelecta(target, at: now)
+        }
+
+        // 1. Opens native app deep link when registered.
+        var checked: [URL] = []
+        var opened: [URL] = []
+        var ok = try await runSelectaJoin(for: tcEvent,
+                                          canOpen: { checked.append($0); return true },
+                                          open: { opened.append($0); return true })
+        XCTAssertTrue(ok)
+        XCTAssertEqual(checked, [expectedAppURL])
+        XCTAssertEqual(opened, [expectedAppURL])
+
+        // 2. Falls back to web URL when app is not installed.
+        opened = []
+        ok = try await runSelectaJoin(for: tcEvent,
+                                      canOpen: { _ in false },
+                                      open: { opened.append($0); return true })
+        XCTAssertTrue(ok)
+        XCTAssertEqual(opened, [webURL])
+
+        // 3. Falls back to web URL when launching native app fails.
+        opened = []
+        ok = try await runSelectaJoin(for: tcEvent,
+                                      canOpen: { _ in true },
+                                      open: { url in
+                                          opened.append(url)
+                                          return url == webURL
+                                      })
+        XCTAssertTrue(ok)
+        XCTAssertEqual(opened, [expectedAppURL, webURL])
+
+        // 4. Fallback web URL and /webrtc/<id> do not check app handler.
+        let webrtcURL = try XCTUnwrap(URL(string: "https://vc.company.com/webrtc/4159093693"))
+        let webrtcEvent = ScheduleEvent(
+            id: "webrtc", calendarID: "work", calendarTitle: "Work", title: "WebRTC Sync",
+            meeting: ScheduleMeetingLink(url: webrtcURL, platform: .trueConf),
+            start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        opened = []
+        ok = try await runSelectaJoin(for: webrtcEvent,
+                                      canOpen: { _ in XCTFail("should not check app handler for webrtc"); return false },
+                                      open: { opened.append($0); return true })
+        XCTAssertTrue(ok)
+        XCTAssertEqual(opened, [webrtcURL])
+
+        let fallbackURL = try XCTUnwrap(URL(string: "https://example.test/room"))
+        let fallbackEvent = ScheduleEvent(
+            id: "fallback", calendarID: "work", calendarTitle: "Work", title: "External",
+            start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600), eventURL: fallbackURL)
+        opened = []
+        ok = try await runSelectaJoin(for: fallbackEvent,
+                                      canOpen: { _ in XCTFail("should not check app handler for fallback web link"); return false },
+                                      open: { opened.append($0); return true })
+        XCTAssertTrue(ok)
+        XCTAssertEqual(opened, [fallbackURL])
+
+        // 5. Stale snapshot refuses Selecta join without calling app handler or opener.
+        // 6. Changing meetingHosts invalidates the Selecta glance cache.
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [tcEvent]))
+        let model = ScheduleModel(service: service)
+        await model.refresh(at: now)
+        let controller = ScheduleController(
+            model: model, presentsWindow: false,
+            canOpenAppURL: { _ in XCTFail("should not check app handler while stale"); return false },
+            openURL: { _ in XCTFail("should not open while stale"); return false })
+        var config = Config()
+        config.schedule.showInSelecta = true
+        controller.configure(config)
+        let target = try XCTUnwrap(controller.glance(at: now)?.join)
+        NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil)
+        XCTAssertFalse(controller.joinFromSelecta(target, at: now))
+
+        await model.refresh(at: now)
+        XCTAssertNotNil(controller.glance(at: now))
+        config.schedule.meetingHosts = [try XCTUnwrap(ScheduleMeetingHost(host: "vc.company.com", platform: .trueConf))]
+        controller.configure(config)
+        XCTAssertNil(controller.glance(at: now))
+    }
+
+    func testAppModelAddsAndRemovesMeetingHosts() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ting-schedule-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(url: dir.appendingPathComponent("config.json"))
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar]))
+        let model = AppModel(presentsWindows: false, store: store, scheduleService: service)
+
+        XCTAssertTrue(model.addScheduleMeetingHost("https://VC.Company.com:8443/c/123", platform: .trueConf))
+        XCTAssertTrue(model.addScheduleMeetingHost("*.vc.company.com", platform: .trueConf))
+        XCTAssertTrue(model.addScheduleMeetingHost("meet.company.com", platform: .jitsi))
+        XCTAssertFalse(model.addScheduleMeetingHost("not a host", platform: .trueConf))
+        let expectedVC = try XCTUnwrap(ScheduleMeetingHost(host: "vc.company.com", platform: .trueConf))
+        let expectedVCWildcard = try XCTUnwrap(ScheduleMeetingHost(host: "*.vc.company.com", platform: .trueConf))
+        let expectedJitsi = try XCTUnwrap(ScheduleMeetingHost(host: "meet.company.com", platform: .jitsi))
+        XCTAssertEqual(model.config.schedule.meetingHosts, [expectedVCWildcard, expectedJitsi, expectedVC])
+        XCTAssertEqual(model.schedule.model.meetingHosts, [expectedVCWildcard, expectedJitsi, expectedVC])
+
+        // Re-adding an existing host updates its mapped platform instead of duplicating it.
+        XCTAssertTrue(model.addScheduleMeetingHost("meet.company.com", platform: .webex))
+        let updatedMeet = try XCTUnwrap(ScheduleMeetingHost(host: "meet.company.com", platform: .webex))
+        XCTAssertEqual(model.config.schedule.meetingHosts, [expectedVCWildcard, updatedMeet, expectedVC])
+
+        model.removeScheduleMeetingHost("vc.company.com")
+        model.removeScheduleMeetingHost("*.vc.company.com")
+        model.removeScheduleMeetingHost("meet.company.com")
+        XCTAssertTrue(model.config.schedule.meetingHosts.isEmpty)
+        XCTAssertTrue(model.schedule.model.meetingHosts.isEmpty)
     }
 
     func testSelectaGlanceUsesOptedInFreshSelectedDataAndRevalidatesJoin() async throws {
@@ -257,7 +463,7 @@ final class ScheduleServiceTests: XCTestCase {
         let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar], events: [event]))
         let model = ScheduleModel(service: service)
         var opened: [URL] = []
-        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return true }
+        let controller = ScheduleController(model: model, presentsWindow: false, openURL: { opened.append($0); return true })
         var config = Config()
         await model.refresh(at: now)
         XCTAssertNil(controller.glance(at: now))
@@ -292,7 +498,7 @@ final class ScheduleServiceTests: XCTestCase {
         let model = ScheduleModel(service: service)
         await model.refresh(at: now)
         var opened: [URL] = []
-        let controller = ScheduleController(model: model, presentsWindow: false) { opened.append($0); return true }
+        let controller = ScheduleController(model: model, presentsWindow: false, openURL: { opened.append($0); return true })
         var config = Config()
         config.schedule.showInSelecta = true
         config.schedule.openTarget = .calendar

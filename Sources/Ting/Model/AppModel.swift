@@ -137,6 +137,7 @@ final class AppModel {
         let resolvedScheduleService = scheduleService ?? previewSchedule
             ?? (presentsWindows ? EventKitScheduleService() : ScheduleUnavailableService())
         schedule = ScheduleController(model: ScheduleModel(service: resolvedScheduleService), presentsWindow: presentsWindows,
+                                      canOpenAppURL: previewSchedule == nil ? nil : { _ in false },
                                       openURL: previewSchedule == nil ? nil : SchedulePreview.simulateOpen)
         self.hotkeys = hotkeys ?? HotkeyService()
         leader = LeaderController(presentsWindow: presentsWindows)
@@ -746,6 +747,25 @@ final class AppModel {
 
     func selectNoScheduleCalendars() {
         update { $0.schedule.calendars = [] }
+        schedule.refresh()
+    }
+
+    @discardableResult
+    func addScheduleMeetingHost(_ raw: String, platform: ScheduleMeetingPlatform) -> Bool {
+        guard let entry = ScheduleMeetingHost(host: raw, platform: platform) else { return false }
+        update { config in
+            var hosts = config.schedule.meetingHosts
+            hosts.append(entry)
+            config.schedule.meetingHosts = hosts
+        }
+        schedule.refresh()
+        return true
+    }
+
+    func removeScheduleMeetingHost(_ host: String) {
+        update { config in
+            config.schedule.meetingHosts = config.schedule.meetingHosts.filter { $0.host != host }
+        }
         schedule.refresh()
     }
 

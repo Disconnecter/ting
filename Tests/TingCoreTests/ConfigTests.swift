@@ -270,14 +270,47 @@ import Testing
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())
         #expect(try decode(#"{"schedule":{"calendars":null}}"#).schedule.calendars == nil)
+        #expect(try decode(#"{"schedule":{"calendars":null}}"#).schedule.meetingHosts.isEmpty)
         let selected = try decode(#"""
         {"schedule": {
-          "calendars": ["work", "home", "work"], "showInSelecta": true, "hideEventTitles": true,
+          "calendars": ["work", "home", "work"],
+          "meetingHosts": [
+            {"host": "https://VC.Company.com:8443/c/123", "platform": "jitsi"},
+            {"host": "vcs.corp.ru.", "platform": "trueConf"},
+            {"host": "*.corp.example", "platform": "jitsi"},
+            {"host": "https://*.Sub.Example:8443/meet", "platform": "jitsi"},
+            {"host": "vc.company.com", "platform": "trueConf"},
+            {"host": "*..corp.example", "platform": "jitsi"},
+            {"host": "*.", "platform": "jitsi"},
+            {"host": ".corp.example", "platform": "jitsi"},
+            {"host": "tc*.corp.example", "platform": "trueConf"},
+            {"host": "not a host", "platform": "trueConf"},
+            {"host": "meet.company.com", "platform": "unknownPlatform"},
+            "wrong-shape"
+          ],
+          "showInSelecta": true, "hideEventTitles": true,
           "selectaPosition": "top", "openTarget": "calendar",
           "openShortcut": "ctrl+o", "joinShortcut": "ctrl+shift+j"
         }}
         """#)
         #expect(selected.schedule.calendars == ["home", "work"])
+        #expect(selected.schedule.meetingHosts == [
+            try #require(ScheduleMeetingHost(host: "*.corp.example", platform: .jitsi)),
+            try #require(ScheduleMeetingHost(host: "*.sub.example", platform: .jitsi)),
+            try #require(ScheduleMeetingHost(host: "vc.company.com", platform: .trueConf)),
+            try #require(ScheduleMeetingHost(host: "vcs.corp.ru", platform: .trueConf)),
+        ])
+        for nonArray in [
+            #""vc.company.com""#,
+            #"{"host":"vc.company.com","platform":"trueConf"}"#,
+            "123",
+            "true",
+            "null",
+        ] {
+            let lenient = try decode(#"{"schedule":{"calendars":["work"],"meetingHosts":\#(nonArray)}}"#)
+            #expect(lenient.schedule.calendars == ["work"])
+            #expect(lenient.schedule.meetingHosts.isEmpty)
+        }
         #expect(selected.schedule.showInSelecta)
         #expect(selected.schedule.hideEventTitles)
         #expect(selected.schedule.selectaPosition == .top)
@@ -289,6 +322,7 @@ import Testing
         #expect(try decode(#"{"schedule":{"openTarget":"ting"}}"#).schedule.openTarget == .mySchedule)
         let defaultText = String(decoding: ConfigCodec.encode(Config()), as: UTF8.self)
         #expect(!defaultText.contains("openTarget"))
+        #expect(!defaultText.contains("meetingHosts"))
         #expect(String(decoding: ConfigCodec.encode(selected), as: UTF8.self).contains(#""openTarget" : "calendar""#))
         let reserved = try decode(#"{"schedule":{"openShortcut":"cmd+up","joinShortcut":"escape"}}"#).schedule
         #expect(reserved.openShortcut == Hotkey(string: "cmd+return"))
@@ -371,6 +405,10 @@ import Testing
         full.launcha.doubleTap = false
         full.launcha.doubleTapWindow = 0.5
         full.schedule.calendars = ["work", "home"]
+        full.schedule.meetingHosts = [
+            try #require(ScheduleMeetingHost(host: "vc.company.com", platform: .trueConf)),
+            try #require(ScheduleMeetingHost(host: "*.meet.company.com", platform: .jitsi)),
+        ]
         full.schedule.selectaPosition = .top
         full.schedule.openTarget = .calendar
         full.items = [.group("w", "Web", [.url("g", "GitHub", "https://github.com")]), .app("t", "Terminal", "com.apple.Terminal")]

@@ -118,7 +118,17 @@ struct ScheduleGlanceTests {
         let file = event("file", 60, 600, eventURL: URL(fileURLWithPath: "/tmp/room"))
         #expect(generic.meeting == nil)
         #expect(ScheduleGlance(events: [generic], now: now).join?.url == web)
+        #expect(ScheduleGlance(events: [generic], now: now).join?.nativeAppURL == nil)
         #expect(ScheduleGlance(events: [generic, recognized], now: now).join?.url == recognized.meeting?.url)
+        #expect(ScheduleGlance(events: [generic, recognized], now: now).join?.nativeAppURL == nil)
         #expect(ScheduleGlance(events: [file], now: now).join == nil)
+
+        let trueConfURL = try #require(URL(string: "https://vc.company.com/c/4159093693"))
+        let trueConfEvent = ScheduleEvent(
+            id: "trueconf", calendarID: "work", calendarTitle: "Work", title: "TrueConf",
+            meeting: ScheduleMeetingLink(url: trueConfURL, platform: .trueConf),
+            start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600))
+        #expect(ScheduleGlance(events: [trueConfEvent], now: now).join?.nativeAppURL ==
+            ScheduleMeetingPlatform.trueConf.appURL(for: trueConfURL))
     }
 }
