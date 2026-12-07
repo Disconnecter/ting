@@ -135,7 +135,9 @@ final class ScheduleModel {
     @ObservationIgnored private var selectaCurrentPercent = SelectaCurrentEventPercent.half
     @ObservationIgnored private let service: any ScheduleServing
     @ObservationIgnored private var refreshSerial = 0
-    @ObservationIgnored private var requestedRange: Range<Date>?
+    @ObservationIgnored private var loadingRange: Range<Date>?
+    // A successful load can report denied access without producing a glance snapshot.
+    @ObservationIgnored private var loadedRange: Range<Date>?
     @ObservationIgnored private var snapshotRange: Range<Date>?
     @ObservationIgnored private var storeRevision = 0
     @ObservationIgnored private(set) var isSnapshotStale = false
@@ -174,6 +176,8 @@ final class ScheduleModel {
     }
 
     private func invalidateGlance() {
+        loadingRange = nil
+        loadedRange = nil
         snapshotRange = nil
         refreshSerial += 1
         isLoading = false
@@ -228,7 +232,8 @@ final class ScheduleModel {
     func showMessage(_ text: String) { message = text }
 
     func needsNewScheduleWindow(at date: Date, calendar: Calendar) -> Bool {
-        requestedRange != Self.scheduleWindow(at: date, calendar: calendar)
+        let range = Self.scheduleWindow(at: date, calendar: calendar)
+        return loadingRange != range && loadedRange != range
     }
 
     private static func scheduleWindow(at date: Date, calendar: Calendar) -> Range<Date> {
@@ -244,13 +249,19 @@ final class ScheduleModel {
         let revision = storeRevision
         updateNow(date)
         isLoading = true
-        defer { if serial == refreshSerial { isLoading = false } }
         let range = Self.scheduleWindow(at: date, calendar: calendar)
-        requestedRange = range
+        loadingRange = range
+        defer {
+            if serial == refreshSerial {
+                loadingRange = nil
+                isLoading = false
+            }
+        }
         do {
             let data = try await service.load(from: range.lowerBound, to: range.upperBound,
                                               calendarIDs: selectedCalendarIDs, meetingHosts: meetingHosts)
-            guard serial == refreshSerial, revision == storeRevision else { return }
+            guard serial == refreshSerial, revision == storeRevision, !Task.isCancelled else { return }
+            loadedRange = range
             if access != data.access { access = data.access }
             if calendars != data.calendars { calendars = data.calendars }
             if events != data.events { events = data.events }
@@ -260,7 +271,8 @@ final class ScheduleModel {
             if message != nil { message = nil }
             if error != nil { error = nil }
         } catch {
-            guard serial == refreshSerial, revision == storeRevision else { return }
+            guard serial == refreshSerial, revision == storeRevision,
+                  !Task.isCancelled, !(error is CancellationError) else { return }
             let description = error.localizedDescription
             if self.error != description { self.error = description }
         }

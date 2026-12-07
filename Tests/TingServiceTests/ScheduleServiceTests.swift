@@ -13,6 +13,7 @@ private actor FakeScheduleService: ScheduleServing {
     var meetingHostLoads: [[ScheduleMeetingHost]] = []
     private(set) var ranges: [Range<Date>] = []
     var requests = 0
+    private var nextLoadError: (any Error)?
 
     init(data: ScheduleData, requestedAccess: ScheduleAccess = .fullAccess) {
         self.data = data
@@ -23,6 +24,10 @@ private actor FakeScheduleService: ScheduleServing {
         loads.append(calendarIDs)
         meetingHostLoads.append(meetingHosts)
         ranges.append(start..<end)
+        if let nextLoadError {
+            self.nextLoadError = nil
+            throw nextLoadError
+        }
         return data
     }
 
@@ -35,6 +40,7 @@ private actor FakeScheduleService: ScheduleServing {
     func recordedLoads() -> [[String]?] { loads }
     func recordedMeetingHosts() -> [[ScheduleMeetingHost]] { meetingHostLoads }
     func clearLoads() { loads.removeAll() }
+    func failNextLoad(with error: any Error) { nextLoadError = error }
     func replaceEvents(_ events: [ScheduleEvent]) { data.events = events }
     func requestCount() -> Int { requests }
 }
@@ -125,6 +131,30 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertEqual(finalRanges.count, 3)
         XCTAssertEqual(finalRanges.last?.lowerBound, midnight.addingTimeInterval(-3_600))
         controller.close()
+    }
+
+    func testOpenScheduleRetriesFailedMidnightRefreshOnNextTick() async {
+        let midnight = Date(timeIntervalSince1970: 86_400)
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        let service = FakeScheduleService(data: ScheduleData(access: .fullAccess, calendars: [calendar]))
+        let model = ScheduleModel(service: service)
+        let controller = ScheduleController(model: model, presentsWindow: false)
+        model.setOpen(true)
+        defer { controller.close() }
+        await model.refresh(at: midnight.addingTimeInterval(-60), calendar: gregorian)
+
+        await service.failNextLoad(with: CocoaError(.fileReadUnknown))
+        await controller.advanceClock(to: midnight, calendar: gregorian)
+        XCTAssertNotNil(model.error)
+        XCTAssertFalse(model.isLoading)
+
+        await controller.advanceClock(to: midnight.addingTimeInterval(60), calendar: gregorian)
+        XCTAssertNil(model.error)
+        await controller.advanceClock(to: midnight.addingTimeInterval(120), calendar: gregorian)
+        let ranges = await service.ranges
+        let newRange = midnight..<midnight.addingTimeInterval(7 * 86_400)
+        XCTAssertEqual(Array(ranges.dropFirst()), [newRange, newRange])
     }
 
     func testNavigationStartsAtNextEventAndMovesWithinBounds() async {
