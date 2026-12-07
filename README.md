@@ -124,7 +124,7 @@ swift test
 ./Scripts/run.sh
 ```
 
-Use `TING_CONFIG=/tmp/ting-test.json` to keep your personal configuration untouched. See [contributing and release scripts](Scripts/). A release is prepared with `Scripts/release/prepare.sh` (version and `docs/releases/v<version>.md`), lands through the train, and the Deploy publishes the GitHub release with `appcast.xml`; the landing site then takes the feed from that release and the [release notes for 0.7.5](docs/releases/v0.7.5.md).
+Use `TING_CONFIG=/tmp/ting-test.json` to keep your personal configuration untouched. See [contributing and release scripts](Scripts/) and the [release notes for 0.7.5](docs/releases/v0.7.5.md) A release is prepared with `Scripts/release/prepare.sh` (version and `docs/releases/v<version>.md`), lands through the train, and the Deploy publishes the GitHub release with `appcast.xml`; the landing site then takes the feed from that release.
 
 ## License
 
