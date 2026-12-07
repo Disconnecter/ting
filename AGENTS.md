@@ -25,18 +25,19 @@
 - Releases use the shared release kit (`Scripts/release/README.md`); app facts live in
   `release.env`.
 - The app's Deploy makes a release: signed with Developer ID, notarized and stapled,
-  signed for Sparkle, published to GitHub Releases and the Homebrew cask, **installed at
-  `/Applications/Ting.app` and restarted**. The update feed of installed copies is
-  `https://bobuk.io/apps/ting/appcast.xml`; the release is not done until the landing
-  site with that file is deployed. Keep publishing `appcast.xml` to GitHub Releases
-  too (`GITHUB_APPCAST=1`), for Ting 0.6.1 and older. The release signs with
+  signed for Sparkle, published to GitHub Releases (the ZIP, `SHA256SUMS.txt` and the Sparkle
+  feed `appcast.xml`) and the Homebrew cask, **installed at `/Applications/Ting.app` and
+  restarted**. The Deploy makes no commits and no pushes. The update feed of installed copies is
+  `https://bobuk.io/apps/ting/appcast.xml`; the landing site takes it from the GitHub release
+  at build time, so after the Deploy run `cm deploy landing`. The release signs with
   `APP_IDENTITY` and `NOTARY_PROFILE` (`ting`).
-- A release is a work Ticket «Release Ting <version>»: it raises `version.env` (and the
-  Swift version file), writes `docs/releases/v<version>.md` and, when the release needs it, the
-  landing copy (a Ticket in landing). It lands through the Merge train; then the app's Deploy
-  publishes it. Never run `Scripts/release_next.sh`, `Scripts/release.sh`, `Scripts/publish.sh`
-  or `Scripts/install.sh` in a Ticket; `Scripts/release/doctor.sh` and the offline
-  `Scripts/release/test_kit.sh` are safe checks.
+- A release is a work Ticket «Release Ting <version>»: it runs `Scripts/release/prepare.sh`
+  (raises `version.env` and the Swift version file) and writes `docs/releases/v<version>.md`
+  and, when the release needs it, the landing copy (a Ticket in landing). It lands through the
+  Merge train; then the app's Deploy publishes the release and the feed in the GitHub release;
+  then `cm deploy landing`. Never run `Scripts/release_next.sh`, `Scripts/release.sh`,
+  `Scripts/publish.sh` or `Scripts/install.sh` in a Ticket; `Scripts/release/doctor.sh` and the
+  offline `Scripts/release/test_kit.sh` are safe checks.
 - Each release needs a higher `BUILD_NUMBER` in `version.env` and release notes in
   `docs/releases/v<version>.md`.
 - The Sparkle EdDSA private key stays in the login Keychain under account
