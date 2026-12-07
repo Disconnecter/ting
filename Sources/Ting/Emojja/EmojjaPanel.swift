@@ -299,28 +299,30 @@ final class EmojjaController: NSObject {
             onToast?("Copied \(text)")
             return
         }
-        Task { [keyboard, weak self] in
-            do { try await keyboard.send(.paste(text, keepOnClipboard: false), to: target) }
-            catch {
-                self?.copy(text)
-                self?.onPasteError?(error)
-            }
-        }
+        enqueuePaste(text, to: target, keepingOpen: false)
     }
 
-    /// ⌥↩: pastes the selected item and stays open with the same search and selection. Quick presses
-    /// paste one after another, so each puts back the clipboard the previous one found.
+    /// ⌥↩: pastes the selected item and stays open with the same search and selection.
     func pasteKeepingOpen() {
         guard isOpen, let item = state.selected else { return }
         let text = item.character(tone: state.tone)
         record(item.character)
-        let target = self.target
+        enqueuePaste(text, to: target, keepingOpen: true)
+    }
+
+    /// Wait for the previous paste to settle before taking another clipboard snapshot.
+    private func enqueuePaste(_ text: String, to target: MicroAppTarget?, keepingOpen: Bool) {
         let previous = pasting
         pasting = Task { [keyboard, weak self] in
             await previous?.value
-            do { try await keyboard.pasteKeepingPanel(text, in: target) }
-            catch {
-                self?.close()
+            do {
+                if keepingOpen {
+                    try await keyboard.pasteKeepingPanel(text, in: target)
+                } else {
+                    try await keyboard.send(.paste(text, keepOnClipboard: false), to: target)
+                }
+            } catch {
+                if keepingOpen { self?.close() }
                 self?.copy(text)
                 self?.onPasteError?(error)
             }

@@ -5,6 +5,54 @@ import TingCore
 @testable import Ting
 
 @MainActor
+private final class SuspendedEmojjaKeyboard: MicroAppKeyboardSending {
+    private let pasteboard: NSPasteboard
+    let keepingOpenStarted = XCTestExpectation(description: "keep-open paste suspended")
+    let closingFinished = XCTestExpectation(description: "closing paste restored the clipboard")
+    let closingOverlapped = XCTestExpectation(description: "closing paste started before keep-open paste settled")
+    private var resumeKeepOpen: CheckedContinuation<Void, Never>?
+
+    init(pasteboard: NSPasteboard) {
+        self.pasteboard = pasteboard
+        closingOverlapped.isInverted = true
+    }
+
+    func pasteKeepingPanel(_ text: String, in target: MicroAppTarget?) async throws {
+        let saved = MicroAppPasteboardSnapshot(pasteboard)
+        let change = write(text)
+        await withCheckedContinuation { continuation in
+            resumeKeepOpen = continuation
+            keepingOpenStarted.fulfill()
+        }
+        if pasteboard.changeCount == change { saved.restore(to: pasteboard) }
+    }
+
+    func send(_ action: MicroAppKeyboardAction, to target: MicroAppTarget?) async throws {
+        guard case .paste(let text, keepOnClipboard: false) = action else {
+            XCTFail("Expected a paste that restores the clipboard")
+            return
+        }
+        if resumeKeepOpen != nil { closingOverlapped.fulfill() }
+        let saved = MicroAppPasteboardSnapshot(pasteboard)
+        _ = write(text)
+        saved.restore(to: pasteboard)
+        closingFinished.fulfill()
+    }
+
+    func finishKeepOpenPaste() {
+        let continuation = resumeKeepOpen
+        resumeKeepOpen = nil
+        continuation?.resume()
+    }
+
+    private func write(_ text: String) -> Int {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        return pasteboard.changeCount
+    }
+}
+
+@MainActor
 final class EmojjaServiceTests: XCTestCase {
     private var pasteboard: NSPasteboard!
 
@@ -95,6 +143,26 @@ final class EmojjaServiceTests: XCTestCase {
         XCTAssertFalse(EmojjaPanel.isPasteKeepOpen(keyCode: VirtualKey.returnKey, flags: [], composing: false))
         XCTAssertFalse(EmojjaPanel.isPasteKeepOpen(keyCode: VirtualKey.returnKey, flags: [.option, .command], composing: false))
         XCTAssertFalse(EmojjaPanel.isPasteKeepOpen(keyCode: VirtualKey.returnKey, flags: [.option], composing: true))
+    }
+
+    func testClosingPasteWaitsForKeepOpenPasteToRestoreClipboard() async {
+        pasteboard.setString("original", forType: .string)
+        let keyboard = SuspendedEmojjaKeyboard(pasteboard: pasteboard)
+        let catalog = EmojjaCatalog(data: "|Test\n😀|grin||\n🔥|fire||")
+        let controller = EmojjaController(presentsWindow: false, keyboard: keyboard, pasteboard: pasteboard, catalog: catalog)
+        controller.open()
+        controller.pasteKeepingOpen()
+        await fulfillment(of: [keyboard.keepingOpenStarted], timeout: 2)
+        XCTAssertTrue(controller.isOpen)
+        XCTAssertEqual(pasteboard.string(forType: .string), "😀")
+
+        controller.state.query = "fire"
+        controller.choose(controller.state.position, paste: true)
+        XCTAssertFalse(controller.isOpen)
+        await fulfillment(of: [keyboard.closingOverlapped], timeout: 0.1)
+        keyboard.finishKeepOpenPaste()
+        await fulfillment(of: [keyboard.closingFinished], timeout: 2)
+        XCTAssertEqual(pasteboard.string(forType: .string), "original")
     }
 
     func testArrowsMoveThroughTheGrid() {
