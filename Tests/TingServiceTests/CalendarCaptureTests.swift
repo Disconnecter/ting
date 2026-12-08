@@ -11,7 +11,7 @@ final class CalendarCaptureTests: XCTestCase {
         }
         let source = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("docs/micro-apps/prototypes/calendar-capture.yaml")
+            .appendingPathComponent("docs/micro-apps/gallery/calendar-capture.yaml")
         let yaml = try String(contentsOf: source, encoding: .utf8)
         let app = try MicroAppChecker.check(yaml, fileName: source.lastPathComponent).get()
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -12,9 +12,9 @@ Create a one-off event from a Ting leader binding without navigating Calendar fi
 
 ## Prototype implementation
 
-- [`calendar-capture.yaml`](prototypes/calendar-capture.yaml) uses `params` → `python` → `json` → `preview: text` → `python` → `open`. The writer receives the reviewed draft via a step ID and `stdin`; it doesn't parse the visible review text. The existing parameter form uses `default_from: local-now` for the start, `type: time-zone` for the zone, and a literal default for duration. Kept outside the curated examples and gallery until the live handoff is verified.
+- [`calendar-capture.yaml`](gallery/calendar-capture.yaml) uses `params` → `python` → `json` → `preview: text` → `python` → `open`. The writer receives the reviewed draft via a step ID and `stdin`; it doesn't parse the visible review text. The existing parameter form uses `default_from: local-now` for the start, `type: time-zone` for the zone, and a literal default for duration. Listed in the [gallery](gallery/) for Ting 0.7.32 or later.
 - Requires Python 3.9+ on Ting's `PATH` for `zoneinfo`. On macOS, `/usr/bin/python3` requires the Xcode Command Line Tools. Drafts are private temporary files; runs that reach the writer try to clear drafts older than one day.
-- `ting-micro check docs/micro-apps/prototypes/calendar-capture.yaml` checks the YAML. `swift test --filter CalendarCaptureTests` exercises the draft, validation, cancellation, and handoff without opening Calendar.
+- `ting-micro check docs/micro-apps/gallery/calendar-capture.yaml` checks the YAML. `swift test --filter CalendarCaptureTests` exercises the draft, validation, cancellation, and handoff without opening Calendar.
 
 ## Manual acceptance gate
 
