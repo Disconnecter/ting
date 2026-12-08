@@ -13,10 +13,7 @@ final class CalendarCaptureTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/micro-apps/prototypes/calendar-capture.yaml")
         let yaml = try String(contentsOf: source, encoding: .utf8)
-        // Pin the OS zone-file input so UTC and clock-change assertions are independent of this Mac.
-        let fixedZone = yaml.replacingOccurrences(of: "\"/etc/localtime\"",
-                                                 with: "\"/usr/share/zoneinfo/America/New_York\"")
-        let app = try MicroAppChecker.check(fixedZone, fileName: source.lastPathComponent).get()
+        let app = try MicroAppChecker.check(yaml, fileName: source.lastPathComponent).get()
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: temp) }
@@ -29,14 +26,14 @@ final class CalendarCaptureTests: XCTestCase {
     }
 
     @MainActor
-    func testCalendarCaptureShowsThreeEditableFieldsWithLocalDefaults() async throws {
+    func testCalendarCaptureShowsLocalDefaultsAndSearchableTimeZone() async throws {
         let (app, _, _) = try await fixture()
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-16T02:34:56Z"))
         let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
         let form = MicroAppForm.start(app, remembered: MicroAppRememberedValues(), now: now, timeZone: zone)
-        XCTAssertEqual(form.visibleIndexes, [0, 1, 2])
+        XCTAssertEqual(form.visibleIndexes, [0, 1, 2, 3])
         XCTAssertFalse(form.hasOptionalToggle)
-        let defaults = ["title": "", "start": "2026-01-15 21:34", "duration": "30"]
+        let defaults = ["title": "", "start": "2026-01-15 21:34", "timezone": "America/New_York", "duration": "30"]
         XCTAssertEqual(form.values, defaults)
         XCTAssertEqual(MicroAppRunRules.paramValues(app.params, values: [:], now: now, timeZone: zone), defaults)
 
@@ -45,8 +42,11 @@ final class CalendarCaptureTests: XCTestCase {
         XCTAssertNil(model.submit())
         model.setText("Demo", at: 0)
         model.setText("2026-01-15 23:45", at: 1)
-        model.setText("45", at: 2)
-        XCTAssertEqual(model.submit(), ["title": "Demo", "start": "2026-01-15 23:45", "duration": "45"])
+        model.setText("Tokyo", at: 2)
+        XCTAssertEqual(model.filtered(2).first, "Asia/Tokyo")
+        model.setText("45", at: 3)
+        let submitted = ["title": "Demo", "start": "2026-01-15 23:45", "timezone": "Asia/Tokyo", "duration": "45"]
+        XCTAssertEqual(model.submit(), submitted)
     }
 
     func testCalendarCaptureReviewsAndOpensPrivateDraftAfterConfirmation() async throws {
@@ -58,8 +58,9 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertEqual(request, .preview(text: """
                 \(title)
 
-                Start: 2026-01-15 23:45 (EST, UTC-0500)
-                End:   2026-01-16 00:15 (EST, UTC-0500)
+                Time zone: Asia/Tokyo
+                Start: 2026-01-15 23:45 (JST, UTC+0900)
+                End:   2026-01-16 00:15 (JST, UTC+0900)
                 Duration: 30 min
 
                 Continue opens Apple Calendar. Import there to save the event.
@@ -73,7 +74,7 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: target))
             opened.add(target)
         }
-        let result = await runner.run(app, values: ["title": "  \(title)  ", "start": "2026-01-15 23:45"])
+        let result = await runner.run(app, values: ["title": "  \(title)  ", "start": "2026-01-15 23:45", "timezone": "Asia/Tokyo"])
         guard case .success = result else { return XCTFail("\(result)") }
         let targets = opened.all
         XCTAssertEqual(targets.count, 1)
@@ -89,7 +90,7 @@ final class CalendarCaptureTests: XCTestCase {
         XCTAssertTrue(calendar.hasSuffix("END:VEVENT\r\nEND:VCALENDAR\r\n"))
         XCTAssertTrue(calendar.components(separatedBy: "\r\n").allSatisfy { $0.utf8.count <= 75 })
         let event = calendar.replacingOccurrences(of: "\r\n ", with: "")
-        XCTAssertTrue(event.contains("\r\nDTSTART:20260116T044500Z\r\nDTEND:20260116T051500Z\r\n"))
+        XCTAssertTrue(event.contains("\r\nDTSTART:20260115T144500Z\r\nDTEND:20260115T151500Z\r\n"))
         XCTAssertTrue(event.contains("\r\nSUMMARY:Demo\\, plan\\; \\\\ " + String(repeating: "📆", count: 40) + "\r\n"))
         XCTAssertNotNil(event.range(of: #"UID:[a-f0-9-]{36}@io\.bobuk\.ting\r\nDTSTAMP:[0-9]{8}T[0-9]{6}Z"#,
                                     options: .regularExpression))
@@ -108,7 +109,7 @@ final class CalendarCaptureTests: XCTestCase {
             ("Demo", "2026-11-01 01:30", "30", "occurs twice"),
         ]
         for (title, start, duration, error) in cases {
-            let result = await runner.run(app, values: ["title": title, "start": start, "duration": duration])
+            let result = await runner.run(app, values: ["title": title, "start": start, "duration": duration, "timezone": "America/New_York"])
             guard case .stepFailed(let failure) = result else {
                 XCTFail("Expected rejection for \(title), \(start), \(duration): \(result)")
                 continue
@@ -161,7 +162,8 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(text.contains("End:   2026-03-08 03:30 (EDT, UTC-0400)"))
             throw CancellationError()
         }
-        let result = await runner.run(app, values: ["title": "Demo", "start": "2026-03-08 01:45", "duration": "45"])
+        let values = ["title": "Demo", "start": "2026-03-08 01:45", "duration": "45", "timezone": "America/New_York"]
+        let result = await runner.run(app, values: values)
         guard case .cancelled = result else { return XCTFail("\(result)") }
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: temp.path).isEmpty)
     }

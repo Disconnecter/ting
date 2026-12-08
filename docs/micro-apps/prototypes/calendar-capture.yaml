@@ -14,7 +14,11 @@ params:
     type: text
     required: true
     default_from: local-now
-    prompt: Local start (YYYY-MM-DD HH:MM)
+    prompt: Start in selected zone (YYYY-MM-DD HH:MM)
+  - name: timezone
+    type: time-zone
+    required: true
+    prompt: Time zone
   - name: duration
     type: text
     required: true
@@ -24,7 +28,7 @@ steps:
   - python: |
       import json, os, re, sys
       from datetime import datetime, timedelta, timezone
-      from zoneinfo import ZoneInfo
+      from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
       title = os.environ["TING_TITLE"].strip()
       if not title or any(ord(char) < 32 or ord(char) == 127 for char in title):
@@ -44,12 +48,11 @@ steps:
       if not 1 <= minutes <= 1440:
           sys.exit("Enter a whole-minute duration between 1 and 1440.")
 
-      # Read macOS's zone rules, not just the current offset or the shell's TZ.
+      zone_name = os.environ["TING_TIMEZONE"]
       try:
-          with open("/etc/localtime", "rb") as tzfile:
-              zone = ZoneInfo.from_file(tzfile)
-      except (OSError, ValueError):
-          sys.exit("Could not read the Mac's local time zone.")
+          zone = ZoneInfo(zone_name)
+      except (ZoneInfoNotFoundError, ValueError):
+          sys.exit("Could not load the selected time zone's rules.")
 
       try:
           candidates = set()
@@ -73,6 +76,7 @@ steps:
 
           review = "\n".join([
               title, "",
+              f"Time zone: {zone_name}",
               f"Start: {local_label(start_utc)}",
               f"End:   {local_label(end_utc)}",
               f"Duration: {minutes} min", "",

@@ -42,6 +42,7 @@ public struct MicroApp: Equatable, Sendable {
             case text
             /// The allowed values, in file order.
             case choice([String])
+            case timeZone
         }
 
         /// `a-z`, `0-9` and `_` only.
@@ -67,9 +68,22 @@ public struct MicroApp: Equatable, Sendable {
             self.prompt = prompt
         }
 
-        public var hasDefault: Bool { defaultValue != nil || defaultSource != nil }
+        private static let timeZoneIDs = Set(TimeZone.knownTimeZoneIdentifiers + ["UTC"]).sorted()
+
+        public func choices(timeZone: TimeZone = .current) -> [String]? {
+            switch kind {
+            case .text: return nil
+            case .choice(let options): return options
+            case .timeZone:
+                let local = timeZone.identifier
+                return [local] + Self.timeZoneIDs.filter { $0 != local }
+            }
+        }
+
+        public var hasDefault: Bool { kind == .timeZone || defaultValue != nil || defaultSource != nil }
 
         public func resolvedDefault(now: Date, timeZone: TimeZone) -> String? {
+            if kind == .timeZone { return timeZone.identifier }
             guard defaultSource == .localNow else { return defaultValue }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -259,7 +273,7 @@ public enum MicroAppChecker {
     /// The most key presses of one `keys` step.
     public static let maxKeyPresses = 100
     public static let paramKeys = ["name", "type", "required", "default", "default_from", "choices", "prompt"]
-    public static let paramTypes = ["text", "choice"]
+    public static let paramTypes = ["text", "choice", "time-zone"]
     public static let outputKeys = ["to", "as", "terminal"]
 
     /// `fileName` is the file name or path; its last component is used in issues and gives the id
@@ -719,7 +733,7 @@ public enum MicroAppChecker {
                         fail(source.keyLine, "\(what): `default_from` requires `type: text` and replaces `default`")
                         ok = false
                     }
-                } else if required == false && keys["default"] == nil {
+                } else if required == false && keys["default"] == nil && type != "time-zone" {
                     fail(keys["required"]!.value.line, "\(what): an optional param needs a `default` or `default_from`")
                     ok = false
                 }
@@ -759,6 +773,12 @@ public enum MicroAppChecker {
                         ok = false
                     }
                     if !values.isEmpty { kind = .choice(values) }
+                case "time-zone":
+                    if let entry = keys["choices"] ?? keys["default"] {
+                        fail(entry.keyLine, "\(what): `type: time-zone` provides its own choices and default")
+                        ok = false
+                    }
+                    kind = .timeZone
                 default:
                     break
                 }
@@ -1139,8 +1159,9 @@ public enum MicroAppChecker {
                     fail(argumentLine, "\(what): library `\(library.name)` has no param `\(argument.name)`" + (known.isEmpty ? "" : "; its params: \(known)"))
                     continue
                 }
-                if case .choice(let choices) = param.kind, let literal = argument.value.literalText, !choices.contains(literal) {
-                    fail(argumentLine, "\(what): `\(argument.name)` of library `\(library.name)` must be one of: \(choices.joined(separator: ", "))")
+                if let choices = param.choices(), let literal = argument.value.literalText, !choices.contains(literal) {
+                    let expected = param.kind == .timeZone ? "a known time zone identifier" : "one of: \(choices.joined(separator: ", "))"
+                    fail(argumentLine, "\(what): `\(argument.name)` of library `\(library.name)` must be \(expected)")
                 }
             }
             for param in library.params where param.required && !param.hasDefault && !arguments.contains(where: { $0.name == param.name }) {

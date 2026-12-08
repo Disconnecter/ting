@@ -76,10 +76,7 @@ public struct MicroAppForm: Equatable, Sendable {
         }
 
         public var isOptional: Bool { !param.required }
-        public var choices: [String]? {
-            if case .choice(let options) = param.kind { return options }
-            return nil
-        }
+        public var choices: [String]? { param.choices() }
     }
 
     public var fields: [Field]
@@ -98,7 +95,7 @@ public struct MicroAppForm: Equatable, Sendable {
     /// - else the empty text.
     public static func startValue(of param: MicroApp.Param, remembered: String?, now: Date = Date(),
                                   timeZone: TimeZone = .current) -> (value: String, isRemembered: Bool) {
-        let choices: [String]? = if case .choice(let options) = param.kind { options } else { nil }
+        let choices = param.choices(timeZone: timeZone)
         if let remembered, choices.map({ $0.contains(remembered) }) ?? true {
             return (remembered, true)
         }

@@ -60,7 +60,7 @@ timeout: 60                      # optional; seconds for the whole run, 1 to mic
 
 params:                          # optional; asked in this order
   - name: domain                 # a-z, 0-9, _ → ${params.domain}, $TING_DOMAIN
-    type: text                   # text | choice
+    type: text                   # text | choice | time-zone
     required: true               # always written out
     prompt: Domain               # optional label; default: the name
   - name: record
@@ -98,6 +98,9 @@ output:                          # optional; without it nothing is shown or copi
   or when a run without a form needs the default. A remembered value takes
   precedence in the form; use `remember: false` to start fresh each run.
   Remembered values are stored as plain text: never use them for secrets.
+- `type: time-zone` gives a searchable list of time zone identifiers such as
+  `Asia/Tokyo`, defaulting to the Mac's current zone. It supplies its own
+  choices and default.
 - `output.as`: `markdown` shows headings, lists, bold, italic, code, quotes,
   tables and links; `console` shows ANSI colours; `text` is plain; `code` is
   monospaced. Errors always show as console text. `console` and `code` use SF

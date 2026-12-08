@@ -127,8 +127,9 @@ package enum MicroAppCLI {
             if param.required && (value == nil || value!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 throw UsageError("missing required parameter: --param \(param.name)=VALUE")
             }
-            if case .choice(let choices) = param.kind, let value, !choices.contains(value) {
-                throw UsageError("parameter `\(param.name)` must be one of: \(choices.joined(separator: ", "))")
+            if let choices = param.choices(timeZone: timeZone), let value, !choices.contains(value) {
+                let expected = param.kind == .timeZone ? "a known time zone identifier" : "one of: \(choices.joined(separator: ", "))"
+                throw UsageError("parameter `\(param.name)` must be \(expected)")
             }
         }
         let sources = app.requiredContext
