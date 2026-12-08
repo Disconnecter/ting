@@ -1,5 +1,6 @@
 @testable import TingRuntime
 import Foundation
+@testable import Ting
 import TingCore
 import XCTest
 
@@ -12,12 +13,10 @@ final class CalendarCaptureTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/micro-apps/prototypes/calendar-capture.yaml")
         let yaml = try String(contentsOf: source, encoding: .utf8)
-        // Pin the zone and clock. The local date should be a day behind UTC at this instant.
-        let fixedTime = yaml.replacingOccurrences(of: "\"/etc/localtime\"",
-                                                  with: "\"/usr/share/zoneinfo/America/New_York\"")
-            .replacingOccurrences(of: "datetime.now(zone)",
-                                  with: "datetime.fromisoformat(\"2026-01-16T02:34:56+00:00\").astimezone(zone)")
-        let app = try MicroAppChecker.check(fixedTime, fileName: source.lastPathComponent).get()
+        // Pin the OS zone-file input so UTC and clock-change assertions are independent of this Mac.
+        let fixedZone = yaml.replacingOccurrences(of: "\"/etc/localtime\"",
+                                                 with: "\"/usr/share/zoneinfo/America/New_York\"")
+        let app = try MicroAppChecker.check(fixedZone, fileName: source.lastPathComponent).get()
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: temp) }
@@ -29,23 +28,25 @@ final class CalendarCaptureTests: XCTestCase {
         return (app, runner, temp)
     }
 
-    private func answering(_ title: String, start: String? = nil, duration: String? = nil,
-                           in runner: MicroAppRunner) -> MicroAppRunner {
-        var configured = runner
-        let next = runner.interact
-        configured.interact = { request in
-            if case .ask(let prompt, let initial, _, let multiline, let required) = request {
-                let defaultStart = "2026-01-15 21:34"
-                XCTAssertEqual(prompt, "Enter the title on line 1. Edit start and duration below.")
-                XCTAssertEqual(initial, "\nStart: \(defaultStart)\nDuration (min): 30")
-                XCTAssertTrue(multiline)
-                XCTAssertTrue(required)
-                if start == nil, duration == nil { return title + initial }
-                return "\(title)\nStart: \(start ?? defaultStart)\nDuration (min): \(duration ?? "30")"
-            }
-            return try await next?(request) ?? ""
-        }
-        return configured
+    @MainActor
+    func testCalendarCaptureShowsThreeEditableFieldsWithLocalDefaults() async throws {
+        let (app, _, _) = try await fixture()
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-16T02:34:56Z"))
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let form = MicroAppForm.start(app, remembered: MicroAppRememberedValues(), now: now, timeZone: zone)
+        XCTAssertEqual(form.visibleIndexes, [0, 1, 2])
+        XCTAssertFalse(form.hasOptionalToggle)
+        let defaults = ["title": "", "start": "2026-01-15 21:34", "duration": "30"]
+        XCTAssertEqual(form.values, defaults)
+        XCTAssertEqual(MicroAppRunRules.paramValues(app.params, values: [:], now: now, timeZone: zone), defaults)
+
+        let model = MicroAppFormModel(app: app, form: form)
+        XCTAssertEqual(model.focus, 0)
+        XCTAssertNil(model.submit())
+        model.setText("Demo", at: 0)
+        model.setText("2026-01-15 23:45", at: 1)
+        model.setText("45", at: 2)
+        XCTAssertEqual(model.submit(), ["title": "Demo", "start": "2026-01-15 23:45", "duration": "45"])
     }
 
     func testCalendarCaptureReviewsAndOpensPrivateDraftAfterConfirmation() async throws {
@@ -72,7 +73,7 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: target))
             opened.add(target)
         }
-        let result = await answering("  \(title)  ", start: "2026-01-15 23:45", in: runner).run(app)
+        let result = await runner.run(app, values: ["title": "  \(title)  ", "start": "2026-01-15 23:45"])
         guard case .success = result else { return XCTFail("\(result)") }
         let targets = opened.all
         XCTAssertEqual(targets.count, 1)
@@ -98,7 +99,7 @@ final class CalendarCaptureTests: XCTestCase {
         let (app, runner, temp) = try await fixture()
         let cases = [
             (" ", "2026-01-15 12:00", "30", "nonempty"),
-            ("One\nTwo", "2026-01-15 12:00", "30", "Use three lines"),
+            ("One\nTwo", "2026-01-15 12:00", "30", "single-line"),
             ("Demo", "2026-1-15 12:00", "30", "YYYY-MM-DD HH:MM"),
             ("Demo", "2026-02-29 12:00", "30", "valid calendar date"),
             ("Demo", "2026-01-15 12:00", "0", "whole-minute duration"),
@@ -107,12 +108,12 @@ final class CalendarCaptureTests: XCTestCase {
             ("Demo", "2026-11-01 01:30", "30", "occurs twice"),
         ]
         for (title, start, duration, error) in cases {
-            let result = await answering(title, start: start, duration: duration, in: runner).run(app)
+            let result = await runner.run(app, values: ["title": title, "start": start, "duration": duration])
             guard case .stepFailed(let failure) = result else {
                 XCTFail("Expected rejection for \(title), \(start), \(duration): \(result)")
                 continue
             }
-            XCTAssertEqual(failure.index, 2)
+            XCTAssertEqual(failure.index, 0)
             XCTAssertTrue(failure.output.stderr.contains(error), failure.output.stderr)
         }
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: temp.path).isEmpty)
@@ -137,12 +138,8 @@ final class CalendarCaptureTests: XCTestCase {
         var runner = baseRunner
         runner.interact = { _ in "" }
         struct CalendarUnavailable: Error {}
-        runner.open = { target, _ in
-            let draft = try String(contentsOfFile: target, encoding: .utf8)
-            XCTAssertTrue(draft.contains("DTSTART:20260116T023400Z\r\nDTEND:20260116T030400Z"))
-            throw CalendarUnavailable()
-        }
-        let result = await answering("Demo", in: runner).run(app)
+        runner.open = { _, _ in throw CalendarUnavailable() }
+        let result = await runner.run(app, values: ["title": "Demo", "start": "2026-01-15 12:00"])
         guard case .stepFailed(let failure) = result else { return XCTFail("\(result)") }
         XCTAssertEqual(failure.kind, .open)
         XCTAssertTrue(failure.output.stderr.contains("CalendarUnavailable"))
@@ -164,7 +161,7 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(text.contains("End:   2026-03-08 03:30 (EDT, UTC-0400)"))
             throw CancellationError()
         }
-        let result = await answering("Demo", start: "2026-03-08 01:45", duration: "45", in: runner).run(app)
+        let result = await runner.run(app, values: ["title": "Demo", "start": "2026-03-08 01:45", "duration": "45"])
         guard case .cancelled = result else { return XCTFail("\(result)") }
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: temp.path).isEmpty)
     }

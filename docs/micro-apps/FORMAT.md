@@ -66,7 +66,7 @@ params:                          # optional; asked in this order
   - name: record
     type: choice
     required: false
-    default: A                   # required for an optional param, not allowed otherwise
+    default: A                   # a literal default; a choice must be in choices
     choices: [A, AAAA, MX, TXT]
 
 input: none                      # required: clipboard | none
@@ -91,8 +91,13 @@ output:                          # optional; without it nothing is shown or copi
 - A file may also have `inherit: LIBRARY` (see [Inheriting a library](#inheriting-a-library))
   and `context: [SOURCE, …]` (see [Context](#context)).
 - Every param must be read by some step. Required params are always shown in
-  the parameter panel, optional ones behind `⌘O`. Remembered values are stored as
-  plain text: never use a remembered param for a secret.
+  the parameter panel, even with a default. Optional params need a default and
+  are behind `⌘O` when the form also has required params.
+- `default_from: local-now` can replace `default` on a text param. It fills in
+  the current local date and time as `YYYY-MM-DD HH:MM` when the form opens
+  or when a run without a form needs the default. A remembered value takes
+  precedence in the form; use `remember: false` to start fresh each run.
+  Remembered values are stored as plain text: never use them for secrets.
 - `output.as`: `markdown` shows headings, lists, bold, italic, code, quotes,
   tables and links; `console` shows ANSI colours; `text` is plain; `code` is
   monospaced. Errors always show as console text. `console` and `code` use SF

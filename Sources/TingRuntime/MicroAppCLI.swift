@@ -120,8 +120,10 @@ package enum MicroAppCLI {
         for name in options.params.keys.sorted() where !app.params.contains(where: { $0.name == name }) {
             throw UsageError("unknown parameter `\(name)`")
         }
+        let now = Date()
+        let timeZone = TimeZone.current
         for param in app.params {
-            let value = options.params[param.name] ?? param.defaultValue
+            let value = options.params[param.name] ?? param.resolvedDefault(now: now, timeZone: timeZone)
             if param.required && (value == nil || value!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 throw UsageError("missing required parameter: --param \(param.name)=VALUE")
             }
