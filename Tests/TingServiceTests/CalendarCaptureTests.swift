@@ -29,16 +29,19 @@ final class CalendarCaptureTests: XCTestCase {
         return (app, runner, temp)
     }
 
-    private func answeringStart(_ start: String? = nil, in runner: MicroAppRunner) -> MicroAppRunner {
+    private func answering(_ title: String, start: String? = nil, duration: String? = nil,
+                           in runner: MicroAppRunner) -> MicroAppRunner {
         var configured = runner
         let next = runner.interact
         configured.interact = { request in
             if case .ask(let prompt, let initial, _, let multiline, let required) = request {
-                XCTAssertEqual(prompt, "Local start (YYYY-MM-DD HH:MM)")
-                XCTAssertEqual(initial, "2026-01-15 21:34")
-                XCTAssertFalse(multiline)
+                let defaultStart = "2026-01-15 21:34"
+                XCTAssertEqual(prompt, "Enter the title on line 1. Edit start and duration below.")
+                XCTAssertEqual(initial, "\nStart: \(defaultStart)\nDuration (min): 30")
+                XCTAssertTrue(multiline)
                 XCTAssertTrue(required)
-                return start ?? initial
+                if start == nil, duration == nil { return title + initial }
+                return "\(title)\nStart: \(start ?? defaultStart)\nDuration (min): \(duration ?? "30")"
             }
             return try await next?(request) ?? ""
         }
@@ -69,7 +72,7 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: target))
             opened.add(target)
         }
-        let result = await answeringStart("2026-01-15 23:45", in: runner).run(app, values: ["title": "  \(title)  "])
+        let result = await answering("  \(title)  ", start: "2026-01-15 23:45", in: runner).run(app)
         guard case .success = result else { return XCTFail("\(result)") }
         let targets = opened.all
         XCTAssertEqual(targets.count, 1)
@@ -95,7 +98,7 @@ final class CalendarCaptureTests: XCTestCase {
         let (app, runner, temp) = try await fixture()
         let cases = [
             (" ", "2026-01-15 12:00", "30", "nonempty"),
-            ("One\nTwo", "2026-01-15 12:00", "30", "single-line"),
+            ("One\nTwo", "2026-01-15 12:00", "30", "Use three lines"),
             ("Demo", "2026-1-15 12:00", "30", "YYYY-MM-DD HH:MM"),
             ("Demo", "2026-02-29 12:00", "30", "valid calendar date"),
             ("Demo", "2026-01-15 12:00", "0", "whole-minute duration"),
@@ -104,7 +107,7 @@ final class CalendarCaptureTests: XCTestCase {
             ("Demo", "2026-11-01 01:30", "30", "occurs twice"),
         ]
         for (title, start, duration, error) in cases {
-            let result = await answeringStart(start, in: runner).run(app, values: ["title": title, "duration": duration])
+            let result = await answering(title, start: start, duration: duration, in: runner).run(app)
             guard case .stepFailed(let failure) = result else {
                 XCTFail("Expected rejection for \(title), \(start), \(duration): \(result)")
                 continue
@@ -139,7 +142,7 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(draft.contains("DTSTART:20260116T023400Z\r\nDTEND:20260116T030400Z"))
             throw CalendarUnavailable()
         }
-        let result = await answeringStart(in: runner).run(app, values: ["title": "Demo"])
+        let result = await answering("Demo", in: runner).run(app)
         guard case .stepFailed(let failure) = result else { return XCTFail("\(result)") }
         XCTAssertEqual(failure.kind, .open)
         XCTAssertTrue(failure.output.stderr.contains("CalendarUnavailable"))
@@ -161,7 +164,7 @@ final class CalendarCaptureTests: XCTestCase {
             XCTAssertTrue(text.contains("End:   2026-03-08 03:30 (EDT, UTC-0400)"))
             throw CancellationError()
         }
-        let result = await answeringStart("2026-03-08 01:45", in: runner).run(app, values: ["title": "Demo", "duration": "45"])
+        let result = await answering("Demo", start: "2026-03-08 01:45", duration: "45", in: runner).run(app)
         guard case .cancelled = result else { return XCTFail("\(result)") }
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: temp.path).isEmpty)
     }

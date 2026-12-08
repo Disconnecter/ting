@@ -6,20 +6,20 @@ Create a one-off event from a Ting leader binding without navigating Calendar fi
 
 ## Prototype: open a reviewed `.ics` draft
 
-1. **Enter details.** Enter the title and optional duration (default 30 minutes), then accept or edit the local start (`YYYY-MM-DD HH:MM`, 24-hour). The start field opens with today's date and current time in the Mac's time zone, to the minute. Don't remember event details between runs. Leave the key sequence up to the user.
+1. **Enter details.** Enter the title on the first line of one prompt. The next two lines are prefilled with the Mac's current local date and time (`YYYY-MM-DD HH:MM`, 24-hour) and a 30-minute duration. Edit either in place and press ⌘Return to review. Don't remember event details between runs. Leave the key sequence up to the user.
 2. **Validate and review.** Trim and require the title, parse the date strictly, and require a positive whole-minute duration (max 24 hours). Use the Mac's current time zone. Reject skipped or ambiguous local times at daylight-saving transitions rather than guessing. Display the resolved start, end, and time zone with the title. Make it clear that Continue opens Calendar and does not save the event. Esc stops without creating a file or opening Calendar.
 3. **Hand off to Calendar.** After Continue, write a single-event `.ics` in a unique, private temporary directory and hand the absolute path to the existing `open` step with `app: Calendar`. Use a unique UID, UTC timestamps, iCalendar TEXT escaping, CRLF line endings, and UTF-8-safe line folding. Keep the file long enough for Calendar to read it; expire old prototype drafts on later runs, not immediately after opening. Report handoff failures as errors. Never report “event saved”: Ting cannot observe whether the user finished the import.
 
 ## Prototype implementation
 
-- [`calendar-capture.yaml`](prototypes/calendar-capture.yaml) uses `params` → `python` → `ask` (editable start) → `python` → `json` → `preview: text` → `python` → `open`. The writer receives the reviewed draft via a step ID and `stdin`; it doesn't parse the visible review text. No runtime or UI changes. Kept outside the curated examples and gallery until the live handoff is verified.
-- Requires Python 3.9+ on Ting's `PATH` for `zoneinfo`. On macOS, `/usr/bin/python3` requires the Xcode Command Line Tools. Duration is optional: press ⌘O in the parameter form to edit it. Drafts are private temporary files; runs that reach the writer try to clear drafts older than one day.
+- [`calendar-capture.yaml`](prototypes/calendar-capture.yaml) uses `python` → multiline `ask` → `python` → `json` → `preview: text` → `python` → `open`. The writer receives the reviewed draft via a step ID and `stdin`; it doesn't parse the visible review text. No runtime or UI changes. Kept outside the curated examples and gallery until the live handoff is verified.
+- Requires Python 3.9+ on Ting's `PATH` for `zoneinfo`. On macOS, `/usr/bin/python3` requires the Xcode Command Line Tools. Drafts are private temporary files; runs that reach the writer try to clear drafts older than one day.
 - `ting-micro check docs/micro-apps/prototypes/calendar-capture.yaml` checks the YAML. `swift test --filter CalendarCaptureTests` exercises the draft, validation, cancellation, and handoff without opening Calendar.
 
 ## Manual acceptance gate
 
 1. Copy the prototype into `$TING_CONFIG.micro/` for a **temporary** `TING_CONFIG`. Bind `{"key": "c", "label": "Calendar capture", "micro": "calendar-capture"}` at an unused sequence in that config. Use a disposable, local calendar for the import.
-2. Enter `Ting demo — café, plans`. Check that the start prompt shows the current local date and time, then edit it to a future date at `23:45`. Keep the 30-minute default. Check that the review shows `00:15` the next day and the correct local time zone. Esc should leave Calendar unopened.
+2. Enter `Ting demo — café, plans` on the first line. Check that the second line shows the current local date and time, then edit it to a future date at `23:45`. Keep the 30-minute default and press ⌘Return. Check that the review shows `00:15` the next day and the correct local time zone. Esc should leave Calendar unopened.
 3. Repeat and continue. Confirm that Calendar opens the draft, lets you choose the disposable calendar, and that cancelling import leaves no event. Repeat and import once. Check title, date, and duration, then remove the test calendar. Ting must never claim it saved the event.
 4. Compare with Calendar's own quick-add. Don't promote the prototype if import is unreliable or the overall flow is slower. Live Calendar import remains unverified.
 
