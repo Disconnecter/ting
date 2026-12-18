@@ -5,6 +5,7 @@ import AppKit
 import Observation
 import SwiftUI
 import TingCore
+import TingWidga
 import BobukSystem
 import BobukUI
 
@@ -33,6 +34,16 @@ final class AppModel {
     private(set) var loginItemError: String?
     /// Every file of the micro-apps folder, good and broken, by file name.
     private(set) var microApps: [MicroAppEntry] = []
+    /// Valid and invalid widget files plus the current layout, loaded without executing sources.
+    private(set) var widgaCatalog: WidgetCatalog?
+    /// Advances when widget definitions, layout or their micro-app dependencies are reloaded.
+    private(set) var widgaRevision = 0
+    var widgaStates: [String: WidgetRuntimeState] = [:]
+    var widgaStopped = false
+    @ObservationIgnored var retryWidget: (String) -> Void = { _ in }
+    private(set) var microApprovals = MicroAppApprovals()
+    /// Session-only layout editing mode. Dragging is disabled by default and is never persisted.
+    private(set) var widgaEditing = false
     /// Problems of the micro-app files, by file name, then by line.
     private(set) var microAppIssues: [MicroAppIssue] = []
     /// Micro-app hotkeys macOS refused, such as a key another app holds, by micro-app id.
@@ -57,6 +68,7 @@ final class AppModel {
     @ObservationIgnored nonisolated(unsafe) private var themeObserver: NSObjectProtocol?
     @ObservationIgnored let store: ConfigStore
     @ObservationIgnored private(set) lazy var microStore = MicroAppStore(configURL: store.url)
+    @ObservationIgnored private(set) lazy var widgaStore = WidgaStore(configURL: store.url)
     @ObservationIgnored private let hotkeys: HotkeyService
     /// Makes the extended key reader when the option turns on (`HIDKeyMonitor`; nil in tests).
     @ObservationIgnored private let makeExtendedKeys: () -> ExtendedKeySource?
@@ -90,6 +102,7 @@ final class AppModel {
         configURL: store.url,
         microAppsFolderURL: { [weak self] in self?.microStore.folderURL ?? MicroAppStore.folderURL(configURL: ConfigStore.defaultURL()) },
         presentsWindow: presentsWindows,
+        setupPromptProvider: { [weak self] in self?.agentPrompt ?? AgentPromptSource.text() },
         openSettings: { [weak self] in self?.openSettingsFromLauncher(page: .chatta) },
         onAllowToolsPermanently: { [weak self] in self?.update { $0.chatta.allowTools = true } },
         onTextScale: { [weak self] scale in self?.update { $0.chatta.textScale = scale } },
@@ -413,6 +426,10 @@ final class AppModel {
         launchaModel.onOpenChatta = { [weak self] in self?.openChatta() }
         launchaModel.onOpenEmojja = { [weak self] in self?.openEmojja() }
         microFlow.clipboardSnapshot = { [weak self] in self?.clipbawd.microAppSnapshot() }
+        microFlow.onApprovalSaved = { [weak self] grants in
+            guard let self else { return }
+            microApprovals = grants
+        }
         microFlow.onToast = { [weak self] message in self?.toast.show(message) }
         microFlow.onAccessibilityNeeded = { [weak self] in self?.accessibility.show() }
         accessibility.onGranted = { [weak self] in self?.toast.show("Accessibility is on. Try the action again.") }
@@ -436,7 +453,7 @@ final class AppModel {
         }
         store.watch { [weak self] in self?.reload() }
         microStore.watch { [weak self] previous, current in
-            self?.applyMicroApps(current)
+            self?.applyMicroApps(current, watchedChangeFrom: previous)
             if let message = current.toastMessage(since: previous) { self?.toast.show(message) }
         }
         launchaModel.prewarm()
@@ -493,7 +510,7 @@ final class AppModel {
     /// not load shows its error in Settings instead, since a leader picked there could not be saved.
     var needsLeader: Bool { config.leaders.isEmpty && store.brokenFile == nil }
 
-    private func applyMicroApps(_ loaded: MicroAppCatalog) {
+    private func applyMicroApps(_ loaded: MicroAppCatalog, watchedChangeFrom previous: MicroAppCatalog? = nil) {
         var catalog = loaded
         catalog.iconOverrides = config.microIcons
         leader.setMicroApps(catalog)
@@ -501,6 +518,125 @@ final class AppModel {
         launchaModel.setMicroApps(catalog.launchaCandidates(bindings: config.items), folder: microStore.folderURL)
         if microApps != catalog.entries { microApps = catalog.entries }
         if microAppIssues != catalog.issues { microAppIssues = catalog.issues }
+        guard config.widga.enabled || showingWidgetCatalog else { return }
+        // Explicit reloads still revalidate all files, including layout and styles.
+        switch previous.map({ widgaStore.refreshNeeded(from: $0, to: catalog) }) ?? .catalog {
+        case .catalog:
+            refreshWidgaCatalog()
+        case .resident:
+            widgaRevision &+= 1
+        case .none:
+            break
+        }
+    }
+
+    private func refreshWidgaCatalog() {
+        refreshMicroApprovals()
+        let microIDs = Set(microApps.compactMap { $0.app?.id })
+        widgaStore.watch(microIDs: microIDs, microFolderIssue: microStore.catalog.folderIssue?.message) { [weak self] catalog in
+            guard let self else { return }
+            if self.widgaCatalog != catalog { self.widgaCatalog = catalog }
+            self.widgaRevision &+= 1
+        }
+    }
+
+    @discardableResult
+    func openWidgaFolder() -> String? {
+        let error = widgaStore.openFolder()
+        refreshWidgaCatalog()
+        return error
+    }
+
+    func refreshMicroApprovals() {
+        let grants = MicroAppApprovalStore().approvals
+        guard grants != microApprovals else { return }
+        microApprovals = grants
+    }
+
+    func isMicroAppApproved(_ entry: MicroAppEntry) -> Bool {
+        guard let app = entry.app else { return false }
+        return microApprovals.isApproved(id: app.id, hash: entry.contentHash)
+    }
+
+    func setMicroAppApproval(_ entry: MicroAppEntry, approved: Bool,
+                             at url: URL = MicroAppApprovalStore.defaultURL()) {
+        guard let app = entry.app, !entry.contentHash.isEmpty else { return }
+        // A sheet may outlive the version of the file that the user reviewed.
+        guard microApps.contains(entry) else {
+            toast.show("The micro-app changed. Review the current version.")
+            return
+        }
+        do {
+            if approved {
+                microApprovals = try MicroAppApprovalFile.merge(at: url, grants: [app.id: entry.contentHash])
+            } else {
+                microApprovals = try MicroAppApprovalFile.revoke(at: url, id: app.id)
+            }
+        } catch {
+            toast.show("Micro-app approval: \(error)")
+        }
+    }
+
+    @ObservationIgnored var retryWidgaBuilds = false
+
+    func reloadWidgaCatalog(retryBuilds: Bool = true) {
+        if retryBuilds { retryWidgaBuilds = true }
+        refreshWidgaCatalog()
+        toast.show("Reloading Widga catalog")
+    }
+
+    @ObservationIgnored private var showingWidgetCatalog = false
+
+    func showWidgetCatalog(_ visible: Bool) {
+        showingWidgetCatalog = visible
+        syncWidgaCatalog()
+    }
+
+    private func syncWidgaCatalog() {
+        if showingWidgetCatalog || config.widga.enabled {
+            ensureWidgaCatalogLoaded()
+        } else {
+            widgaStore.stopWatching()
+            widgaCatalog = nil
+        }
+    }
+
+    private func ensureWidgaCatalogLoaded() {
+        guard widgaCatalog == nil, widgaStore.pendingReload == nil else { return }
+        refreshWidgaCatalog()
+    }
+
+    var hasActiveWidgaBlocks: Bool {
+        guard config.widga.enabled, let catalog = widgaCatalog, let layout = catalog.layout else { return false }
+        let active = WidgetLayout.Selection(layout.widgets, disabled: Set(config.widga.disabled))
+        return catalog.entries.contains { $0.id.map(active.blocks.contains) ?? false }
+    }
+
+    /// Selecta visibility is session state. It never changes enabled subscriptions.
+    private(set) var hiddenWidgetIDs = Set<String>()
+
+    func toggleWidget(_ id: String) {
+        guard config.widga.enabled else { toast.show("Enable Widga in Settings first."); return }
+        guard let widgets = widgaCatalog?.layout?.widgets else { toast.show("No Widga layout loaded."); return }
+        if id != WidgaSettings.allWidgets {
+            guard widgets.contains(where: { $0.id == id }) else { toast.show("Unknown widget \(id)."); return }
+            let active = WidgetLayout.Selection(widgets, disabled: Set(config.widga.disabled))
+            guard active.widgets.contains(id) else { toast.show("Widget \(id) is disabled."); return }
+        }
+        if !hiddenWidgetIDs.insert(id).inserted { hiddenWidgetIDs.remove(id) }
+    }
+
+    func setWidgetEnabled(_ enabled: Bool, id: String) {
+        update { $0.widga.setEnabled(enabled, for: id) }
+    }
+
+    func setWidgetFailureSuppressed(_ suppressed: Bool, id: String) {
+        update { $0.widga.setFailureSuppressed(suppressed, for: id) }
+    }
+
+    func setWidgaEditing(_ editing: Bool) {
+        guard widgaEditing != editing else { return }
+        widgaEditing = editing
     }
 
     func installGalleryMicroApp(_ data: Data, listing: MicroAppGallery.Listing) throws {
@@ -537,8 +673,13 @@ final class AppModel {
         toast.show("Copied \(value)")
     }
 
+    var agentPrompt: String {
+        AgentPromptSource.text(config: store.url, micro: microStore.folderURL, widgets: widgaStore.folderURL,
+                               maxTimeout: config.microApps.maxTimeout)
+    }
+
     func copyAgentPrompt(pasteboard: NSPasteboard = .general) {
-        AgentPromptSource.copy(AgentPromptSource.text(), to: pasteboard)
+        AgentPromptSource.copy(agentPrompt, to: pasteboard)
         toast.show(AgentPrompt.toast)
     }
 
@@ -963,7 +1104,7 @@ final class AppModel {
         windowSwitch.open()
     }
 
-    func openChatta(mode: ChattaMode? = nil) {
+    func openChatta(mode: ChattaMode? = nil, setupPrompt: String? = nil) {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         launcha.close()
@@ -971,7 +1112,7 @@ final class AppModel {
         emojja.close()
         windowSwitch.close()
         schedule.close()
-        chatta.open(mode: mode)
+        chatta.open(mode: mode, setupPrompt: setupPrompt)
     }
 
     /// ⌘, or Settings gear in selecta, launcha, clipbawd or chatta: close the launchers, then show Settings.
@@ -1148,6 +1289,7 @@ final class AppModel {
             leader.setMicroApps(catalog)
             launchaModel.setMicroApps(catalog.launchaCandidates(bindings: next.items), folder: microStore.folderURL)
         }
+        if next.widga.enabled != previous.widga.enabled { syncWidgaCatalog() }
         PanelTextScale.ting.value = CGFloat(next.textScale)
         syncingTheme = true
         theme.appearance = next.appearance.choice
@@ -1420,6 +1562,10 @@ final class AppModel {
             runWindowCommand(command)
             return
         }
+        if case .widget(let id) = item.action {
+            toggleWidget(id)
+            return
+        }
         if case .layout(let name) = item.action {
             restoreLayout(named: name)
             return
@@ -1432,7 +1578,7 @@ final class AppModel {
         // A path is how launcha's index names an app without a bundle ID too.
         case .app(let target): Item.appPath(target).map { "app-path:" + $0 } ?? LaunchaCandidate.app(bundleID: target, name: "").id
         case .url(let url): LaunchaCandidate.url(url, name: "").id
-        case .group, .micro, .open, .window, .layout, .unsupported: nil
+        case .group, .micro, .open, .window, .layout, .widget, .unsupported: nil
         }
         let activated = runner.activateRunning(item)
         Task {

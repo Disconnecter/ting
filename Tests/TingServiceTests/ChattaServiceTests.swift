@@ -12,18 +12,20 @@ import TingCore
 final class ChattaServiceTests: XCTestCase {
     private func fakeAgentScript(recordingTo logFile: URL) -> String {
         """
+        request=3
         while IFS= read -r line; do
             case "$line" in
                 *initialize*)
                     printf '%s\\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
                     ;;
-                *session*new*)
+                *'"method":"session/new"'*|*'"method":"session\\/new"'*)
                     printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"demo","configOptions":[]}}'
                     ;;
-                *session*prompt*)
+                *'"method":"session/prompt"'*|*'"method":"session\\/prompt"'*)
                     printf '%s\\n' "$line" >> "\(logFile.path)"
                     printf '%s\\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"demo","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Ack"}}}}'
-                    printf '%s\\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+                    printf '%s\\n' '{"jsonrpc":"2.0","id":'"$request"',"result":{"stopReason":"end_turn"}}'
+                    request=$((request + 1))
                     ;;
             esac
         done
@@ -50,7 +52,6 @@ final class ChattaServiceTests: XCTestCase {
             configURL: dir.appendingPathComponent("config.json"),
             microAppsFolderURL: { dir.appendingPathComponent("micro") },
             presentsWindow: false,
-            setupPromptProvider: { "TING_SETUP_PREFIX: " },
             installedAgents: { [.codex] },
             customClientFactory: { _, _, _, access in
                 ACPClient(
@@ -150,7 +151,7 @@ final class ChattaServiceTests: XCTestCase {
         XCTAssertEqual(controller.session.lastReply, "Ack")
         let chatLog = try String(contentsOf: promptLog, encoding: .utf8)
         XCTAssertTrue(chatLog.contains("plain hello"))
-        XCTAssertFalse(chatLog.contains("TING_SETUP_PREFIX"))
+        XCTAssertFalse(chatLog.contains("ting-widgets"))
 
         // Configure mode: injects setup prompt on the first turn only.
         try "".write(to: promptLog, atomically: true, encoding: .utf8)
@@ -173,9 +174,32 @@ final class ChattaServiceTests: XCTestCase {
             .split(separator: "\n")
             .map(String.init)
         XCTAssertEqual(lines.count, 2)
-        XCTAssertTrue(lines[0].contains("TING_SETUP_PREFIX: add github binding"), lines[0])
-        XCTAssertFalse(lines[1].contains("TING_SETUP_PREFIX"), lines[1])
+        XCTAssertTrue(lines[0].contains("My task: add github binding"), lines[0])
+        XCTAssertTrue(lines[0].contains("ting-widgets"), lines[0])
+        XCTAssertFalse(lines[0].contains("config.json.micro"), lines[0])
+        XCTAssertFalse(lines[1].contains("ting-widgets"), lines[1])
         XCTAssertTrue(lines[1].contains("second follow up"), lines[1])
+
+        let config = dir.appendingPathComponent("config.json")
+        let prompt = AgentPromptSource.text(environment: ["TING_CONFIG": config.path])
+        controller.open(mode: .configure, setupPrompt: prompt)
+        for task in ["add clock", "move clock"] {
+            controller.session.draft = task
+            controller.session.send()
+            for _ in 0..<200 where controller.session.phase == .replying {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        let updated = try String(contentsOf: promptLog, encoding: .utf8)
+        let tasks = updated.split(separator: "\n").suffix(2)
+        XCTAssertEqual(tasks.count, 2)
+        let first = try XCTUnwrap(tasks.first)
+        XCTAssertTrue(first.contains("ting.widga.block"))
+        XCTAssertTrue(first.contains("config.json.widgets"))
+        XCTAssertTrue(first.contains("My task: add clock"))
+        let second = try XCTUnwrap(tasks.last)
+        XCTAssertTrue(second.contains("move clock"))
+        XCTAssertFalse(second.contains("ting.widga.block"))
 
         await controller.shutdown()
     }
