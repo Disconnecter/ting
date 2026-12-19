@@ -100,6 +100,8 @@ import TingWidga
 
     /// Each source program owns a separate process group. Its session survives the
     /// resident, so it also covers grandchildren whose parent is now launchd.
+    /// Returns only when every killed program has stopped running (or after two
+    /// seconds), so `onExit`, and any replacement it starts, comes after them.
     private nonisolated static func stopSession(_ session: pid_t) {
         guard session > 1, session != getsid(0) else { return }
         let count = proc_listallpids(nil, 0)
@@ -107,10 +109,25 @@ import TingWidga
         var pids = [pid_t](repeating: 0, count: Int(count) * 2)
         let written = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) }
         guard written > 0 else { return }
+        var killed: [pid_t] = []
         for pid in pids.prefix(Int(written)) where pid > 1 && getsid(pid) == session {
             let group = getpgid(pid)
-            if group > 1 && getsid(pid) == session { killpg(group, SIGKILL) }
+            if group > 1 && getsid(pid) == session {
+                killpg(group, SIGKILL)
+                killed.append(pid)
+            }
         }
+        // SIGKILL is delivered asynchronously; wait until the programs no longer run.
+        for _ in 0..<200 where killed.contains(where: isExecuting) { usleep(10_000) }
+    }
+
+    /// True while `pid` exists and is not a zombie waiting to be reaped.
+    nonisolated static func isExecuting(_ pid: pid_t) -> Bool {
+        guard pid > 0, kill(pid, 0) == 0 else { return false }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+        return info.pbi_status != UInt32(SZOMB)
     }
 
     private func receive(_ states: [String: WidgetRuntimeState], from process: Process) {

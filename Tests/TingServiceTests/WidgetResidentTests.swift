@@ -131,7 +131,13 @@ import TingWidga
         let resident = WidgetResident()
         defer { resident.stop() }
         let exited = expectation(description: "resident exited")
-        resident.onExit = { _ in exited.fulfill() }
+        var program: pid_t?
+        var programRanAtExit: Bool?
+        // onExit is where recovery starts the replacement resident: the old program must be gone by then.
+        resident.onExit = { _ in
+            programRanAtExit = program.map(WidgetResident.isExecuting)
+            exited.fulfill()
+        }
         let file = try startProgram(in: temp, resident: resident, finite: finite).pid
         func readPID(_ url: URL) -> pid_t? {
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
@@ -139,6 +145,8 @@ import TingWidga
         }
         for _ in 0..<200 where readPID(file) == nil { try await Task.sleep(for: .milliseconds(20)) }
         let pid = try XCTUnwrap(readPID(file))
+        program = pid
+        XCTAssertTrue(WidgetResident.isExecuting(pid))
         let parent = try XCTUnwrap(readPID(file.appendingPathExtension("parent")))
         guard parent > 1, parent != getsid(0), parent != pid, getsid(parent) == parent else {
             return XCTFail("Missing isolated resident session")
@@ -146,6 +154,8 @@ import TingWidga
         XCTAssertEqual(kill(parent, SIGKILL), 0)
         await fulfillment(of: [exited], timeout: 3)
         resident.onExit = nil
+        XCTAssertEqual(programRanAtExit, false, "\(finite ? "Finite" : "Streaming") program still ran when the resident exit was reported")
+        XCTAssertFalse(WidgetResident.isExecuting(pid), "\(finite ? "Finite" : "Streaming") program survived until the replacement resident started")
         // Restart immediately to exercise a tighter window than the normal recovery delay.
         _ = try startProgram(in: temp, resident: resident, finite: finite)
         for _ in 0..<200 where readPID(file) == nil || readPID(file) == pid {
