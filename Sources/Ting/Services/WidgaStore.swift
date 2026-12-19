@@ -97,6 +97,12 @@ import TingWidga
         onChange = nil
     }
 
+    /// Micro-app IDs that widget blocks name as their source, read from disk now: it works with
+    /// Widga off and without a loaded catalog.
+    func microSources() -> Set<String> {
+        WidgetCatalog.microSources(folder: folderURL)
+    }
+
     func ensureFolder() -> String? {
         do {
             try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)

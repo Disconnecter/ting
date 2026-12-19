@@ -31,7 +31,7 @@ struct MicroAppFlowView: View {
             case .approval(let app, let file):
                 Card(title: app.shownName, showHeader: session.showHeader, footer: ["⌘↩ approve and run", "esc cancel"],
                      footerActions: ["⌘↩ approve and run": onApprove, "esc cancel": onDismiss]) {
-                    ApprovalBody(app: app, file: file, onApprove: onApprove)
+                    ApprovalBody(app: app, file: file, warning: session.approvalWarning, onApprove: onApprove)
                 }
                 .padding(.top, 8)
             case .form:
@@ -261,13 +261,15 @@ private struct FooterHintButton: View {
 struct ApprovalBody: View {
     let app: MicroApp
     let file: String
+    /// From `AppModel.approvalWarning(forMicroAppID:)`, for the launch flow and Settings alike.
+    let warning: MicroAppApprovalWarning
     let onApprove: () -> Void
     var onCancel: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(onCancel == nil ? "Run this micro-app?" : "Approve this micro-app?").font(.system(size: 15, weight: .semibold))
-            Text("This micro-app can run with your full rights. Enabled Widga widgets can run it once, repeatedly or continuously in the background, even while hidden. Approve only code you trust.")
+            Text(warning.text)
                 .font(.system(size: 12)).foregroundStyle(Color.tingMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {

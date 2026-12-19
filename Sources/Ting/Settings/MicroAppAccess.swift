@@ -7,10 +7,17 @@ struct MicroAppAccess: View {
     let entry: MicroAppEntry
     @State private var review: Review?
 
-    private struct Review: Identifiable {
+    struct Review: Identifiable {
         let id = UUID()
         let entry: MicroAppEntry
         let app: MicroApp
+        let warning: MicroAppApprovalWarning
+    }
+
+    /// What Review… opens: the entry as it is now, with the same warning decision as the launch flow.
+    static func review(of entry: MicroAppEntry, model: AppModel) -> Review? {
+        guard let app = entry.app, !entry.contentHash.isEmpty else { return nil }
+        return Review(entry: entry, app: app, warning: model.approvalWarning(forMicroAppID: app.id))
     }
 
     var body: some View {
@@ -20,7 +27,7 @@ struct MicroAppAccess: View {
                 if approved {
                     model.setMicroAppApproval(entry, approved: false)
                 } else {
-                    review = Review(entry: entry, app: app)
+                    review = Self.review(of: entry, model: model)
                 }
             }
             .controlSize(.small)
@@ -28,7 +35,7 @@ struct MicroAppAccess: View {
             .help(approved ? "Revoke approval throughout Ting and stop widgets using this micro-app."
                            : "Review the code and approve this version throughout Ting.")
             .sheet(item: $review) { snapshot in
-                ApprovalBody(app: snapshot.app, file: snapshot.entry.file, onApprove: {
+                ApprovalBody(app: snapshot.app, file: snapshot.entry.file, warning: snapshot.warning, onApprove: {
                     review = nil
                     model.setMicroAppApproval(snapshot.entry, approved: true)
                 }, onCancel: { review = nil })

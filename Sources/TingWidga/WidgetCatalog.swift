@@ -120,6 +120,23 @@ public struct WidgetCatalog: Equatable, Sendable {
                     stylesIssue: stylesIssue, folderIssue: nil, layoutIssue: layoutIssue)
     }
 
+    /// The micro-app IDs that block files of `folder` name as `source.micro`, without the checks of
+    /// `load`: a block that is broken elsewhere still counts. Never runs anything; a missing folder is empty.
+    public static func microSources(folder: URL) -> Set<String> {
+        guard let contents = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                                          options: .skipsHiddenFiles) else { return [] }
+        var sources = Set<String>()
+        for file in contents where file.pathExtension == "yaml"
+            && file.lastPathComponent != "layout.yaml" && file.lastPathComponent != "styles.yaml" {
+            guard let text = try? readFile(file),
+                  case .mapping(let fields, _) = try? YAMLSubset.parse(text),
+                  case .mapping(let source, _) = fields.first(where: { $0.key == "source" })?.value,
+                  case .scalar(let micro) = source.first(where: { $0.key == "micro" })?.value else { continue }
+            sources.insert(micro.value)
+        }
+        return sources
+    }
+
     package static func readFile(_ url: URL) throws -> String {
         // Preserve dotfile symlinks, but check the opened target before reading.
         let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)

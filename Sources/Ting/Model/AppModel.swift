@@ -226,6 +226,7 @@ final class AppModel {
         windowSwitch.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .windows) }
         windowLayouts.onToast = { [weak self] message in self?.toast.show(message, kind: .warning) }
         windowLayouts.onAccessibilityNeeded = { [weak self] in self?.accessibility.show() }
+        microFlow.approvalWarning = { [weak self] id in self?.approvalWarning(forMicroAppID: id) ?? .standard }
         // ⌘+ / ⌘− / ⌘0 in a panel save `textScale`; tests (no windows) never share the hook.
         if presentsWindows {
             PanelTextScale.save = { [weak self] scale in self?.update { $0.textScale = scale } }
@@ -589,6 +590,13 @@ final class AppModel {
     func isMicroAppApproved(_ entry: MicroAppEntry) -> Bool {
         guard let app = entry.app else { return false }
         return microApprovals.isApproved(id: app.id, hash: entry.contentHash)
+    }
+
+    /// The warning of an approval in the launch flow and in Settings → Micro-apps → Review….
+    /// Block files are read from disk now, so a block counts with Widga off and Settings closed.
+    func approvalWarning(forMicroAppID id: String) -> MicroAppApprovalWarning {
+        let enabled = config.widga.enabled
+        return .decide(id: id, widgaEnabled: enabled, widgetSources: enabled ? [] : widgaStore.microSources())
     }
 
     func setMicroAppApproval(_ entry: MicroAppEntry, approved: Bool,
