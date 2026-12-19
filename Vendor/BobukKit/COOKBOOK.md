@@ -369,6 +369,7 @@ let lock = try FileLock(url: paths.file("app.lock"), nonblocking: true)
 - **Bundled resources:** `AppBundle.resourceBundle(named: "MyApp_MyApp")` — **never** use `Bundle.module` (crashes when moved into `Contents/Resources` of a packaged `.app`!).
 - **Logging:** `let log = BobukLog.logger("app")`.
 - **Subprocess with timeout & output cap:** `let outcome = await ChildProcess.run(ChildProcessRequest(executable: "/usr/bin/env", arguments: ["python3", "..."], timeLimit: 30))`.
+- **Supervising child groups:** By default each child starts a new session. A supervisor already in an isolated session without a controlling terminal can set `request.inheritSession = true` before calling `ChildProcess.run`. The child stays in that session and leads a new process group. Cancellation and timeout still stop that group independently. If the supervisor crashes, its surviving parent must clean up the remaining process groups in that session.
 - **App ↔ CLI IPC:** `MessagePortServer(name: MessagePortServer.name(prefix: "io.bobuk.myapp")) { id, data in ... }` and `MessagePortClient.send(data, to: name)`.
 
 ---
