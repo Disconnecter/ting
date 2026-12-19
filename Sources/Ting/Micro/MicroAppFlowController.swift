@@ -92,6 +92,8 @@ final class MicroAppFlowSession {
     /// The open parameter panel; set only while `state` is `.form`.
     var form: MicroAppFormModel?
     var interaction: MicroAppInteractionModel?
+    /// The warning of the approval panel; set before `state` becomes `.approval`.
+    var approvalWarning = MicroAppApprovalWarning.standard
     var showHeader = true
     /// Configured card width for the result panel (and live output / preview), in points.
     var resultCardWidth = CGFloat(MicroAppsSettings.defaultResultWidth)
@@ -156,8 +158,15 @@ final class MicroAppFlowController: NSObject {
     private let linkNotice: MicroAppLinkNoticeStore
     /// Follows a link of a result: opens it, or shows it in Finder.
     private let linkOpener: @MainActor (URL) -> Void
+    var onApprovalSaved: ((MicroAppApprovals) -> Void)?
+    /// The warning of the approval panel for a micro-app ID (`AppModel.approvalWarning(forMicroAppID:)`).
+    var approvalWarning: ((String) -> MicroAppApprovalWarning)?
     /// Read only after approval, once per run, never into persisted parameter values.
     var clipboardSnapshot: (() -> [String?]?)?
+    var widga: MicroAppRunner.WidgaHandler? {
+        get { runner.widga }
+        set { runner.widga = newValue }
+    }
     private var runner: MicroAppRunner
     /// The clipboard: stdin of `input: clipboard` and the `clipboard` target.
     let pasteboard: NSPasteboard
@@ -268,6 +277,7 @@ final class MicroAppFlowController: NSObject {
         case .approve(let app, let hash):
             pendingHash = hash
             let file = catalog.resolve(app.id).entryFile ?? "\(app.id).yaml"
+            session.approvalWarning = approvalWarning?(app.id) ?? .standard
             show(.approval(app, file: (folderDisplay() as NSString).appendingPathComponent(file)))
         case .run(let app):
             prepare(app)
@@ -297,6 +307,7 @@ final class MicroAppFlowController: NSObject {
         guard case .approval(let app, _) = session.state else { return }
         do {
             try approvals.approve(id: app.id, hash: pendingHash)
+            onApprovalSaved?(approvals.approvals)
         } catch {
             onToast?("Cannot save the approval: \(error.localizedDescription)", .error)
         }

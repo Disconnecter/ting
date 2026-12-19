@@ -200,6 +200,8 @@ struct MicroAppStepError: Error, Sendable {
         /// The step's own limit (`total == false`) or the micro-app's limit passed.
         case timedOut(seconds: TimeInterval, total: Bool)
         case cancelled
+        case toolNotFound(String)
+        case swiftBuild
         /// Any other failure, with its short note.
         case failed(String)
     }
@@ -237,6 +239,10 @@ package struct MicroAppRunner: Sendable {
     /// Overrides the time limit of every micro-app (for tests); `nil` uses the file's `timeout`.
     package var timeLimit: TimeInterval?
     package var outputLimit: Int = MicroAppRunRules.outputLimit
+    /// Scheduled callers must distinguish a compiler timeout from a running program's timeout.
+    package var distinguishBuildTimeout = false
+    /// Only for a supervisor that has already isolated its session.
+    package var inheritSession = false
     /// Runs a command step as `shell -c command`.
     package var shell = "/bin/sh"
     /// Reads `${keychain.SERVICE}`.
@@ -249,6 +255,8 @@ package struct MicroAppRunner: Sendable {
     package var chatta: @Sendable (MicroAppChattaRequest, @escaping @Sendable (String) async -> Void) async throws -> String = {
         try await MicroAppChatta.run($0, onChunk: $1)
     }
+    package typealias WidgaHandler = @MainActor @Sendable (String, MicroAppStep.WidgaAction) throws -> (hidden: Bool, visible: Bool)
+    package var widga: WidgaHandler?
     /// Shows the notification of a `notify` step.
     package var notify: @Sendable (_ title: String, _ message: String) async throws -> Void = { try await MicroAppNotifier.post(title: $0, message: $1) }
     /// Opens the URL or file of an `open` step (with an app name, or `nil`).
@@ -327,6 +335,7 @@ package struct MicroAppRunner: Sendable {
 struct MicroAppPipeline: Sendable {
     let runner: MicroAppRunner
     let app: MicroApp
+    let rootID: String
     let path: String
     let base: [String: String]
     /// The values of the params by name; inside a step also its own `params`.
@@ -346,9 +355,10 @@ struct MicroAppPipeline: Sendable {
     init(runner: MicroAppRunner, app: MicroApp, path: String, base: [String: String], params: [String: String],
          context: MicroAppContext = MicroAppContext(), contextEnvironment: [String: String] = [:],
          deadline: Date, limit: TimeInterval, progress: (@Sendable (MicroAppRunProgress) -> Void)?,
-         waiting: MicroAppWaitingClock = MicroAppWaitingClock()) {
+         waiting: MicroAppWaitingClock = MicroAppWaitingClock(), rootID: String? = nil) {
         self.runner = runner
         self.app = app
+        self.rootID = rootID ?? app.id
         self.path = path
         self.base = base
         self.params = params
@@ -452,6 +462,7 @@ struct MicroAppPipeline: Sendable {
         let output = MicroAppRunOutput(stdout: error.stdout, stderr: error.message, stdoutCut: error.stdoutCut, stderrCut: error.stderrCut)
         let note: String
         switch error.reason {
+        case .toolNotFound(let tool): return .toolNotFound(tool)
         case .cancelled:
             return .cancelled(output)
         case .timedOut(_, true):
@@ -460,13 +471,24 @@ struct MicroAppPipeline: Sendable {
             note = MicroAppResultPlan.timeoutNote(seconds: seconds)
         case .exit(let code):
             note = "exit \(code)"
+        case .swiftBuild:
+            note = "Swift compilation failed"
         case .failed(let text):
             note = text
         }
-        return .stepFailed(MicroAppStepFailure(index: index, count: app.steps.count, kind: app.steps[index].kind, note: note, output: output))
+        var failure = MicroAppStepFailure(index: index, count: app.steps.count, kind: app.steps[index].kind, note: note, output: output)
+        if error.reason == .swiftBuild { failure.category = .swiftBuild }
+        return .stepFailed(failure)
     }
 
     // MARK: One step
+
+    private func buildTimeout(_ budget: (seconds: TimeInterval, total: Bool)) -> MicroAppStepError {
+        if runner.distinguishBuildTimeout {
+            return MicroAppStepError(reason: .swiftBuild, message: SwiftProgram.Failure.timeout.localizedDescription)
+        }
+        return MicroAppStepError(reason: .timedOut(seconds: budget.seconds, total: budget.total))
+    }
 
     /// The time this step may take: its own limit or what is left of the micro-app's.
     private func timeBudget(_ step: MicroAppStep) -> (seconds: TimeInterval, total: Bool) {
@@ -556,7 +578,7 @@ struct MicroAppPipeline: Sendable {
                                       params: MicroAppRunRules.paramValues(library.params, values: arguments),
                                       context: context, contextEnvironment: contextEnvironment,
                                       deadline: Date().addingTimeInterval(budget.seconds), limit: budget.seconds, progress: mapped,
-                                      waiting: waiting)
+                                      waiting: waiting, rootID: rootID)
         let result = await nested.run(stdin: stepInput)
         switch result {
         case .success(let out):
@@ -568,7 +590,8 @@ struct MicroAppPipeline: Sendable {
             error.stdout = out.stdout
             throw error
         case .stepFailed(let failure):
-            var error = MicroAppStepError.failed(failure.note, "\(library.name) › \(failure.stepNote): \(failure.output.stderr)")
+            var error = MicroAppStepError(reason: failure.category == .swiftBuild ? .swiftBuild : .failed(failure.note),
+                                          message: "\(library.name) › \(failure.stepNote): \(failure.output.stderr)")
             error.stdout = failure.output.stdout
             error.stdoutCut = failure.output.stdoutCut
             throw error
@@ -577,7 +600,7 @@ struct MicroAppPipeline: Sendable {
             error.stdout = out.stdout
             throw error
         case .toolNotFound(let tool):
-            throw MicroAppStepError.failed("not started", "tool not found: \(tool)")
+            throw MicroAppStepError(reason: .toolNotFound(tool))
         }
     }
 
@@ -596,6 +619,26 @@ struct MicroAppPipeline: Sendable {
             }
             try await runProgram(step, executable: python, arguments: ["-I", "-c", code], code: code, input: stepInput, source: source,
                                  output: output, budget: budget)
+        case .swift(let code):
+            let start = Date()
+            let executable: URL
+            do {
+                executable = try await SwiftProgram.compile(code, timeout: budget.seconds, appID: rootID,
+                                                            inheritSession: runner.inheritSession,
+                                                            toolsInstalled: runner.commandLineToolsInstalled)
+            } catch SwiftProgram.Failure.missingTools {
+                throw MicroAppStepError(reason: .toolNotFound("swiftc (install Xcode or run `xcode-select --install` in Terminal)"))
+            } catch SwiftProgram.Failure.timeout {
+                throw buildTimeout(budget)
+            } catch is CancellationError {
+                throw MicroAppStepError(reason: .cancelled)
+            } catch {
+                throw MicroAppStepError(reason: .swiftBuild, message: error.localizedDescription)
+            }
+            let remaining = budget.seconds - Date().timeIntervalSince(start)
+            guard remaining > 0 else { throw buildTimeout(budget) }
+            try await runProgram(step, executable: executable.path, arguments: [], code: code, input: stepInput,
+                                 source: source, output: output, budget: (remaining, budget.total))
         case .choose(let prompt, let details):
             let choices = try MicroAppInteraction.choices(from: String(decoding: stepInput, as: UTF8.self))
             let request = MicroAppInteraction.choose(prompt: try render(prompt, input: stepInput), choices: choices,
@@ -624,6 +667,14 @@ struct MicroAppPipeline: Sendable {
         case .preview(let style):
             _ = try await interact(.preview(text: String(decoding: stepInput, as: UTF8.self), style: style))
             output.write(stepInput)
+        case .widga(let id, let action):
+            guard let control = runner.widga else {
+                throw MicroAppStepError.failed("unavailable", "widga steps require the Ting app")
+            }
+            let state = try await control(id, action)
+            output.write(try JSONSerialization.data(withJSONObject: [
+                "widget": id, "hidden": state.hidden, "visible": state.visible
+            ], options: .sortedKeys))
         case .lowkey(let alias, let action, let arguments, let json):
             var args = [try render(alias, input: stepInput), action]
             for (index, argument) in arguments.enumerated() {
@@ -754,11 +805,12 @@ struct MicroAppPipeline: Sendable {
         }
         for field in step.params { extra[MicroApp.environmentName(for: field.name)] = params[field.name] ?? "" }
         for field in step.env { extra[field.name] = try render(field.value, input: input) }
-        let request = ChildProcessRequest(
+        var request = ChildProcessRequest(
             executable: executable, arguments: arguments,
             environment: MicroAppRunRules.environment(base: base, path: path, params: app.params, values: params, extra: extra),
             workingDirectory: runner.workingDirectory, stdin: source == nil ? input : Data(), timeLimit: budget.seconds,
             outputLimit: runner.outputLimit, stdinSource: source, onStdout: { output.write($0) })
+        request.inheritSession = runner.inheritSession
         let outcome = await ChildProcess.run(request)
         var error = MicroAppStepError(reason: .cancelled,
                                       message: MicroAppRunRules.text(outcome.stderr, cut: outcome.stderrCut),

@@ -38,5 +38,7 @@ public enum Contributors {
         Contributor(name: "lmn451", login: "lmn451", contributions: "Respect Stage Manager, Toggle macOS Theme"),
         Contributor(name: "Slava Mednikov", login: "GektorGrom", contributions: "Symlinked config files"),
         Contributor(name: "Oleh Lomaka", login: "olomix", contributions: "Two-thirds window commands"),
+        // Pull request #117.
+        Contributor(name: "DK", login: "Dimentium", contributions: "Widga desktop widgets"),
     ]
 }
