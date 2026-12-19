@@ -27,6 +27,8 @@ public struct Item: Equatable, Sendable, Codable {
         /// Restore the saved window layout with this name (`WindowLayout`). An older Ting keeps
         /// it as unsupported.
         case layout(String)
+        /// Toggle a Widga widget tree or all widgets for this session.
+        case widget(String)
         /// An action this Ting does not know, such as a window command or a panel from a newer
         /// Ting: `field` is its JSON key, `value` its text. It does not run, and is saved unchanged.
         case unsupported(field: String, value: String)
@@ -63,6 +65,10 @@ public struct Item: Equatable, Sendable, Codable {
         Item(key: key, label: label, action: .layout(name))
     }
 
+    public static func widget(_ key: String, _ label: String, _ id: String) -> Item {
+        Item(key: key, label: label, action: .widget(id))
+    }
+
     public var isGroup: Bool {
         if case .group = action { return true }
         return false
@@ -76,7 +82,7 @@ public struct Item: Equatable, Sendable, Codable {
     // JSON: {"key": "a", "label": "Apps", "items": [...]} | {..., "app": "com.x"} | {..., "url": "https://..."}
     // | {..., "micro": "format-json"} | {..., "open": "clipbawd"} | {..., "window": "left-half"}
     // | {..., "layout": "work-laptop"}.
-    // Decoding: exactly one of "items"/"app"/"url"/"micro"/"open"/"window"/"layout" must be present; "key" is normalized with
+    // Decoding: exactly one of "items"/"app"/"url"/"micro"/"open"/"window"/"layout"/"widget" must be present; "key" is normalized with
     // SequenceKey.normalize ("A" → "a"); an invalid key or a wrong number of action fields throws
     // DecodingError.dataCorrupted. "label" is optional and defaults to "".
     // Unknown fields are ignored, except that an item without a known action field keeps its one
@@ -101,14 +107,15 @@ public struct Item: Equatable, Sendable, Codable {
             WindowCommand(rawValue: value).map(Action.window) ?? .unsupported(field: "window", value: value)
         }
         let layout = try container.decodeIfPresent(String.self, forKey: .layout)
+        let widget = try container.decodeIfPresent(String.self, forKey: .widget)
         var actions: [Action] = [items.map(Action.group), app.map(Action.app), url.map(Action.url), micro.map(Action.micro),
-                                 open, window, layout.map(Action.layout)]
+                                 open, window, layout.map(Action.layout), widget.map(Action.widget)]
             .compactMap { $0 }
         if actions.isEmpty, let other = try Self.unknownAction(in: decoder) { actions = [other] }
         guard actions.count == 1, let action = actions.first else {
             throw DecodingError.dataCorrupted(DecodingError.Context(
                 codingPath: container.codingPath,
-                debugDescription: "Item \"\(rawKey)\" needs exactly one of \"items\", \"app\", \"url\", \"micro\", \"open\", \"window\" or \"layout\"."))
+                debugDescription: "Item \"\(rawKey)\" needs exactly one of \"items\", \"app\", \"url\", \"micro\", \"open\", \"window\", \"layout\" or \"widget\"."))
         }
         self.key = key
         self.label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
@@ -127,6 +134,7 @@ public struct Item: Equatable, Sendable, Codable {
         case .open(let panel): try container.encode(panel, forKey: .open)
         case .window(let command): try container.encode(command, forKey: .window)
         case .layout(let name): try container.encode(name, forKey: .layout)
+        case .widget(let id): try container.encode(id, forKey: .widget)
         case .unsupported(let field, let value):
             var other = encoder.container(keyedBy: AnyItemKey.self)
             try other.encode(value, forKey: AnyItemKey(field))
@@ -145,7 +153,7 @@ public struct Item: Equatable, Sendable, Codable {
     }
 
     private enum ItemCodingKeys: String, CodingKey {
-        case key, label, items, app, url, micro, open, window, layout
+        case key, label, items, app, url, micro, open, window, layout, widget
     }
 
     private struct AnyItemKey: CodingKey {
@@ -326,6 +334,58 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         try container.encode(resultWidth, forKey: .resultWidth)
         try container.encode(resultTextSize, forKey: .resultTextSize)
         try container.encode(runningPanelDelay, forKey: .runningPanelDelay)
+    }
+}
+
+/// Widga's global switch and per-widget overrides.
+/// JSON: {"enabled": Bool, "disabled": [widget id], "suppressedFailures": [block id]}.
+/// The subsystem defaults to off.
+public struct WidgaSettings: Equatable, Sendable, Codable {
+    public static let allWidgets = "widga"
+
+    static func isTarget(_ id: String) -> Bool {
+        id == allWidgets || (MicroAppChecker.isKebabCase(id) && !reservedNames.contains(id))
+    }
+
+    public static let pointWords: Set<String> = ["left", "right", "top", "bottom", "center"]
+    public static let reservedNames = pointWords.union([allWidgets, "widget", "block", "screen", "visibleFrame", "hidden"])
+
+    public var enabled = false
+    public private(set) var disabled: [String] = []
+    public private(set) var suppressedFailures: [String] = []
+
+    public init() {}
+
+    public mutating func setEnabled(_ isEnabled: Bool, for id: String) {
+        var ids = Set(disabled)
+        if isEnabled { ids.remove(id) } else { ids.insert(id) }
+        disabled = ids.sorted()
+    }
+
+    public func isEnabled(_ id: String) -> Bool { !disabled.contains(id) }
+
+    public mutating func setFailureSuppressed(_ suppressed: Bool, for id: String) {
+        var ids = Set(suppressedFailures)
+        if suppressed { ids.insert(id) } else { ids.remove(id) }
+        suppressedFailures = ids.sorted()
+    }
+
+    public func isFailureSuppressed(_ id: String) -> Bool { suppressedFailures.contains(id) }
+
+    private enum CodingKeys: String, CodingKey { case enabled, disabled, suppressedFailures }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        disabled = Array(Set(try container.decodeIfPresent([String].self, forKey: .disabled) ?? [])).sorted()
+        suppressedFailures = Array(Set(try container.decodeIfPresent([String].self, forKey: .suppressedFailures) ?? [])).sorted()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if enabled { try container.encode(true, forKey: .enabled) }
+        if !disabled.isEmpty { try container.encode(disabled, forKey: .disabled) }
+        if !suppressedFailures.isEmpty { try container.encode(suppressedFailures, forKey: .suppressedFailures) }
     }
 }
 
@@ -741,7 +801,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 /// JSON keys: "version", "leader" and "alternateLeader" (Hotkey strings or null), "showDelay", "unknownKey",
 /// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "textScale", "playSound", "extendedKeys",
 /// "sound", "soundVolume", "wakeSoundOutput", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
-/// "microApps" (`MicroAppsSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
+/// "microApps" (`MicroAppsSettings`), "widga" (`WidgaSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
 /// "emojja" (`EmojjaSettings`), "poppa" (`PoppaSettings`), "windowSwitch" (`WindowSwitchSettings`), "windowManagement" (`WindowManagementSettings`, with its "layouts"), "appHotkeys", "appHotkeysToggle", "microHotkeys", "microIcons", "items".
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct Config: Equatable, Sendable, Codable {
@@ -790,6 +850,8 @@ public struct Config: Equatable, Sendable, Codable {
     public var clipbawd: ClipbawdSettings = ClipbawdSettings()
     /// Micro-apps settings. Older files without "microApps" get the defaults.
     public var microApps: MicroAppsSettings = MicroAppsSettings()
+    /// Widga settings. Older files without "widga" keep widgets off.
+    public var widga: WidgaSettings = WidgaSettings()
     /// My Schedule calendar selection. Older files without "schedule" show every calendar.
     public var schedule: ScheduleSettings = ScheduleSettings()
     /// Chatta settings. Older files without "chatta" get the defaults.
@@ -837,7 +899,7 @@ public struct Config: Equatable, Sendable, Codable {
     private enum ConfigCodingKeys: String, CodingKey {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
         case launchAtLogin, showMenuBarIcon, showPanelHeader, textScale, playSound, sound, soundVolume, wakeSoundOutput, extendedKeys
-        case launcha, clipbawd, microApps, schedule, chatta, emojja, poppa, windowSwitch, windowManagement
+        case launcha, clipbawd, microApps, widga, schedule, chatta, emojja, poppa, windowSwitch, windowManagement
         case appHotkeys, appHotkeysToggle, microHotkeys, microIcons, quicklinks, items
     }
 
@@ -865,6 +927,7 @@ public struct Config: Equatable, Sendable, Codable {
         launcha = try container.decodeIfPresent(LaunchaSettings.self, forKey: .launcha) ?? defaults.launcha
         clipbawd = try container.decodeIfPresent(ClipbawdSettings.self, forKey: .clipbawd) ?? defaults.clipbawd
         microApps = try container.decodeIfPresent(MicroAppsSettings.self, forKey: .microApps) ?? defaults.microApps
+        widga = try container.decodeIfPresent(WidgaSettings.self, forKey: .widga) ?? defaults.widga
         schedule = try container.decodeIfPresent(ScheduleSettings.self, forKey: .schedule) ?? defaults.schedule
         chatta = try container.decodeIfPresent(ChattaSettings.self, forKey: .chatta) ?? defaults.chatta
         emojja = try container.decodeIfPresent(EmojjaSettings.self, forKey: .emojja) ?? defaults.emojja
@@ -905,6 +968,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(launcha, forKey: .launcha)
         try container.encode(clipbawd, forKey: .clipbawd)
         try container.encode(microApps, forKey: .microApps)
+        if widga != WidgaSettings() { try container.encode(widga, forKey: .widga) }
         try container.encode(schedule, forKey: .schedule)
         try container.encode(chatta, forKey: .chatta)
         try container.encode(emojja, forKey: .emojja)
@@ -1039,6 +1103,8 @@ public struct ConfigIssue: Equatable, Sendable {
         case quicklinkHotkey
         /// A window layout without a name, or with the name of an earlier layout: it is ignored.
         case layoutName
+        /// The Selecta target must be a widget ID or the global Widga action.
+        case invalidWidget
         /// Invalid, reserved or duplicate window layout hotkey assignment.
         case layoutHotkey
         /// A binding restores a layout that does not exist.
@@ -1109,6 +1175,11 @@ public enum ConfigValidator {
                 }
             case .open, .window:
                 break
+            case .widget(let id):
+                if !WidgaSettings.isTarget(id) {
+                    issues.append(ConfigIssue(kind: .invalidWidget, sequence: sequence,
+                                              message: "\(name) needs a widget ID or widga."))
+                }
             case .layout(let layout):
                 if !layouts.contains(WindowLayout.key(layout)) {
                     issues.append(ConfigIssue(kind: .unknownLayout, sequence: sequence,

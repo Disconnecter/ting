@@ -1,10 +1,10 @@
 # Micro-app format (`ting.microapp/2`)
 
-A micro-app is a small tool that Ting runs from a key. It can ask for
+A micro-app is a small tool that Ting can launch interactively or use as a Widga source. It can ask for
 parameters, read the clipboard and the **context** of the start (the active app,
 the Finder selection, the browser tab, the selected text), show or copy its
 result, paste it into the app or press keys there. Its work is one shell command
-or a list of **steps**: shell or Python code, HTTP requests, AI calls, text
+or a list of **steps**: shell, Python or Swift code, HTTP requests, AI calls, text
 templates, JSON fields, opening a URL, notifications, key presses and pasted
 text. The output of each step is the input of the next one, like a shell pipe.
 Steps that several micro-apps share live once in a **library**.
@@ -16,22 +16,26 @@ settings), read `CONFIGURING.md` next to it.
 
 ## Workflow
 
+Use the active profile and executable paths in Ting's prompt. Paths below
+show the defaults. For widgets, read the adjacent `WIDGETS.md`. A dedicated
+background source normally sets `hidden: true` to stay out of Launcha.
+A micro-app that controls visibility should remain discoverable.
+
 1. Read this document, including the [examples](#examples).
 2. Look in `~/.config/ting/micro/libs/` for a library that already does the work.
    Reuse it with `call` or `inherit` instead of copying its steps; put steps that
    two micro-apps would share into a new library.
 3. Write `<id>.yaml` (kebab-case id, such as `sort-lines`) in a new temporary
    folder, not in the micro-apps folder: Ting loads that folder at once.
-4. Check and try it with the console tool (see [Checking and running](#checking-and-running)):
+4. Check the file with the console tool (see [Checking and running](#checking-and-running)):
 
    ```sh
    MICRO=/Applications/Ting.app/Contents/MacOS/ting-micro
    "$MICRO" check --libs ~/.config/ting/micro/libs "$dir/sort-lines.yaml"
-   printf 'b\na\n' | "$MICRO" run "$dir/sort-lines.yaml"
    ```
 
-   Fix every problem until `check` prints `<file>: ok`. Ask the person before you
-   run steps that reach the network, cost money or change files.
+   Fix every problem until `check` prints `<file>: ok`. For agent configuration
+   tasks, use static checks only. The `run` command executes code.
 5. Move the file into `~/.config/ting/micro/` (a library into
    `~/.config/ting/micro/libs/`). Do not replace an existing file unless the
    person asked for that change. Then read `~/.config/ting/micro-errors.log`: a
@@ -39,8 +43,9 @@ settings), read `CONFIGURING.md` next to it.
 6. **Never put an API key or another secret into a file.** Read it from the
    environment (`${OPENAI_API_KEY}`) or the keychain (`${keychain.openai}`).
 7. Never write the approvals and values in `~/Library/Application Support/Ting/`.
-   The person approves the file at its first start. Tell them the id, the file
-   and any environment variable or keychain item it needs.
+   The person can approve the file on interactive launch or in Settings →
+   Micro-apps → Review. Widga waits for approval and can then run the source
+   even while hidden. Report the id, the file and any dependencies.
 
 With `TING_CONFIG=/tmp/x.json` set, the folder is `/tmp/x.json.micro/` and the
 log `/tmp/x.json.micro-errors.log`.
@@ -275,8 +280,8 @@ context: [app, finder]
 ## Steps
 
 `steps` is a list. The **kind key** of a step says what it does and holds its main
-value: `command`, `python`, `url`, `ai`, `chatta`, `text`, `json`, `open`, `notify`, `keys`,
-`paste`, `call`, `ask` or `choose`. Exactly one kind key per step. Every step can also have:
+value: `command`, `python`, `swift`, `url`, `ai`, `chatta`, `text`, `json`, `open`, `notify`, `keys`,
+`paste`, `call`, `lowkey`, `preview`, `widga`, `ask` or `choose`. Exactly one kind key per step. Every step can also have:
 
 | Key | Value |
 |---|---|
@@ -284,7 +289,7 @@ value: `command`, `python`, `url`, `ai`, `chatta`, `text`, `json`, `open`, `noti
 | `stdin` | Text with variables that replaces the step's input, such as `${steps.page}`. |
 | `timeout` | Whole seconds, 1 to the file's `timeout`. |
 | `params` | A map of `name: value` lines (values with variables): params of this step only, read as `${params.NAME}` and `$TING_NAME` over a file param with the same name. For `call`, the library's params. |
-| `stream` | `true`: a `command` or `python` step starts with the step before it and reads its output while it comes. Not for the first step, not with `stdin`. |
+| `stream` | `true`: a `command`, `python` or `swift` step starts with the step before it and reads its output while it comes. Not for the first step, not with `stdin`. |
 
 ### `ask` and `choose`
 
@@ -390,6 +395,45 @@ with an `id` as `$TING_STEP_ID`, the login-shell variables, and the variables of
 `TING_`). Quote variables in shell code: `"$TING_DOMAIN"`. `${params.…}`,
 `${steps.…}`, `${input}` and `${keychain.…}` are errors in shell code.
 
+### `swift` (experimental)
+
+Write one Swift source file as a literal block. Use top-level statements and
+system SDK modules. No package resolution, compiler options or shell wrapper
+are needed. The program receives the same stdin and environment as a command
+step. Read parameters from `ProcessInfo.processInfo.environment`. Never insert
+untrusted input into Swift source.
+
+```yaml
+format: ting.microapp/2
+description: Count characters on the clipboard
+input: clipboard
+steps:
+  - swift: |
+      import Foundation
+      let bytes = FileHandle.standardInput.readDataToEndOfFile()
+      print(String(decoding: bytes, as: UTF8.self).count)
+output:
+  to: [panel]
+```
+
+In Settings → Micro-apps, **Type** shows the step kind or **Pipeline** for
+multiple steps. Hover over the type to see the ordered steps. Swift processes
+use `ting-swift-<id>` with the calling micro-app's kebab-case ID, including
+when a library supplies the Swift step. Identical Swift source shares the
+compiler cache across IDs.
+
+The first run needs Xcode or Command Line Tools (`xcode-select --install`).
+Ting runs `/usr/bin/swiftc -O` and caches the executable under
+`~/Library/Caches/io.bobuk.ting/swift-v1/` by source, architecture and macOS
+version. Compile time counts toward the timeout. A source change causes a
+new build and the normal review of changed micro-apps. After a toolchain-only
+update, quit Ting and clear this cache to force a rebuild. Deleting the cache
+leaves micro-apps and approvals intact. Old source revisions can remain until
+the cache is cleared. The checksum detects accidental corruption. A process
+with the same account privileges can replace both the binary and its checksum.
+Programs run as the user, with the same trust requirements as command steps.
+The offline checker validates YAML without compiling Swift.
+
 ### `url`
 
 ```yaml
@@ -463,6 +507,37 @@ Runs a headless one-shot prompt through a local ACP agent (no API key needed; us
 
 The answer streams into the panel while it arrives. In `ting-micro run`, `access: write` requires `--allow-effects`.
 
+### `widga`
+
+Control Selecta visibility for this Ting session. For example, save this
+as `toggle-dashboard.yaml` if your layout has a widget named `dashboard`.
+
+```yaml
+format: ting.microapp/2
+id: toggle-dashboard
+description: Toggle the dashboard and report its visibility
+input: none
+steps:
+  - widga:
+      widget: dashboard
+      action: toggle
+  - json: visible
+```
+
+Use a literal widget ID from `layout.yaml`, or `widga` for the global switch.
+Both fields are required. Choose `show`, `hide`, `toggle` or `status`.
+The step replaces its input with JSON such as
+`{"widget":"dashboard","hidden":false,"visible":true}`.
+`hidden` records this target's own switch. `visible` also accounts for
+ancestors and the global switch. For `widget: widga`, it reports only the
+global switch. The result describes Selecta visibility regardless of data,
+style or screen geometry. Use `status` to read it without changing anything.
+
+The step fails when Widga is off, the layout is unavailable, or the widget
+is unknown or disabled. It cannot change settings or stop subscriptions.
+Only micro-apps launched in Ting can use this step. Widga sources and
+`ting-micro run` reject it, including inside libraries.
+
 ### `text`, `json`, `open`, `notify`
 
 | Step | Does |
@@ -497,7 +572,7 @@ Both pass their input on.
 
 ### Variables
 
-Every value of a step except shell and Python code can hold variables:
+Every value of a step except shell, Python and Swift code can hold variables:
 
 | Variable | Value |
 |---|---|
@@ -548,7 +623,7 @@ output:
 ```
 
 For a shell command, use `env:` and quote the variable. Never interpolate
-history into shell or Python code:
+history into shell, Python or Swift code:
 
 ```yaml
 format: ting.microapp/2
