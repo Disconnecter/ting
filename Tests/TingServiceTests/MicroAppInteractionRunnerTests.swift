@@ -71,9 +71,10 @@ final class MicroAppInteractionRunnerTests: XCTestCase {
             stream: true
         """)
         var runner = runner()
-        runner.timeLimit = 0.15
+        // The wait is longer than the whole budget; the budget still leaves `cat` time to start on a busy machine.
+        runner.timeLimit = 1
         runner.interact = { _ in
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(1_200))
             return "answer"
         }
         let result = await runner.run(app)

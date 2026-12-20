@@ -15,31 +15,50 @@ struct EmojjaView: View {
     /// ⇧⌘⌫: forget the selected item as recently used.
     let onForget: () -> Void
     let onDismiss: () -> Void
-    var onOpenSettings: (() -> Void)? = nil
+    /// The gear: the actions menu.
+    var onShowActions: (() -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            EmojjaCard(state: state, onChoose: onChoose, onDismiss: onDismiss, onOpenSettings: onOpenSettings,
+            EmojjaCard(state: state, onChoose: onChoose, onDismiss: onDismiss, onShowActions: onShowActions,
                        footer: Self.footerCommands(state: state, onChoose: onChoose, onPasteKeepOpen: onPasteKeepOpen,
                                                    onCopy: onCopy, onForget: onForget, onDismiss: onDismiss))
                 .padding(.top, 8)
         }
     }
 
-    /// The footer. ⌘← and ⌘→ jump to the previous and the next group, each its own target.
+    /// What Emojja and its selected item can do (`PanelActions.emojja`), each with the handler its key
+    /// calls: ↩ `onChoose`, ⌥↩ `onPasteKeepOpen`, ⌘↩ `onCopy`, ⇧⌘⌫ `onForget`, ⌘← ⌘→ the group moves,
+    /// Esc `onDismiss`.
+    static func actions(state: EmojjaState, onChoose: @escaping (EmojjaGrid.Position?) -> Void,
+                        onPasteKeepOpen: @escaping () -> Void, onCopy: @escaping () -> Void,
+                        onForget: @escaping () -> Void, onDismiss: @escaping () -> Void) -> [PanelMenuAction] {
+        let selected = state.selected
+        let actionState = PanelActions.EmojjaState(hasSelection: selected != nil,
+                                                   canForget: selected.map { state.recent.contains($0.character) } ?? false)
+        return PanelMenuAction.list(PanelActions.emojja(actionState)) { id in
+            switch id {
+            case .paste: onChoose(nil)
+            case .pasteKeepOpen: onPasteKeepOpen()
+            case .copy: onCopy()
+            case .forget: onForget()
+            case .previousGroup: state.move(.previousSection)
+            case .nextGroup: state.move(.nextSection)
+            case .close: onDismiss()
+            default: break
+            }
+        }
+    }
+
+    /// The footer: ↩ and Esc. ⌥↩, ⌘↩, ⌘← ⌘→ and ⇧⌘⌫ are in the actions menu (#99).
     static func footerCommands(state: EmojjaState, onChoose: @escaping (EmojjaGrid.Position?) -> Void,
                                onPasteKeepOpen: @escaping () -> Void, onCopy: @escaping () -> Void,
                                onForget: @escaping () -> Void, onDismiss: @escaping () -> Void) -> [PanelFooterCommand] {
-        [.init("↩", "paste") { onChoose(nil) },
-         .init("⌥↩", "paste, stay", spoken: "paste and keep Emojja open", perform: onPasteKeepOpen),
-         .init("⌘↩", "copy", perform: onCopy),
-         .init("⌘←", "group", spoken: "previous group") { state.move(.previousSection) },
-         .init("⌘→", "group", spoken: "next group") { state.move(.nextSection) },
-         .init("⇧⌘⌫", "forget", spoken: "forget as recently used", perform: onForget),
-         .init("esc", "close", perform: onDismiss)]
+        actions(state: state, onChoose: onChoose, onPasteKeepOpen: onPasteKeepOpen, onCopy: onCopy,
+                onForget: onForget, onDismiss: onDismiss).footerCommands
     }
 }
 
@@ -65,7 +84,7 @@ private struct EmojjaCard: View {
     @Bindable var state: EmojjaState
     let onChoose: (EmojjaGrid.Position?) -> Void
     let onDismiss: () -> Void
-    let onOpenSettings: (() -> Void)?
+    let onShowActions: (() -> Void)?
     let footer: [PanelFooterCommand]
 
     var body: some View {
@@ -81,7 +100,7 @@ private struct EmojjaCard: View {
             if state.query.isEmpty { groupBar.padding(.top, 10) }
             grid.padding(.top, 6)
             detail
-            PanelFooter(commands: footer, settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
+            PanelFooter(commands: footer, settings: onShowActions.map { PanelFooterSettings.actions($0) })
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, EmojjaLayout.padding)

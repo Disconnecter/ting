@@ -16,12 +16,21 @@ final class WindowSwitchPanel: BobukPanel {
     var onTextZoom: ((Int) -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
+    /// ⌘K: the actions menu.
+    var onShowActions: (() -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 560), kind: .launcher)
         onCommandKey = { [unowned self] event, command in
-            guard SettingsOpener.isShortcut(latin: KeyEquivalent.latin(of: event), flags: event.modifierFlags) else { return false }
-            if !event.isARepeat, !KeyEquivalent.isComposing(in: self) { self.onOpenSettings?() }
+            let action: (() -> Void)?
+            if SettingsOpener.isShortcut(latin: KeyEquivalent.latin(of: event), flags: event.modifierFlags) {
+                action = self.onOpenSettings
+            } else if PanelActionMenu.isShortcut(event) {
+                action = self.onShowActions
+            } else {
+                return false
+            }
+            if !event.isARepeat, !KeyEquivalent.isComposing(in: self) { action?() }
             return true
         }
     }
@@ -141,10 +150,21 @@ final class WindowSwitchController: NSObject {
     private var observers: [NSObjectProtocol] = []
     /// The button of the Accessibility explanation: shows Ting's Accessibility window.
     var onRequestAccess: (() -> Void)?
-    /// ⌘, or the gear in the panel.
+    /// ⌘, in the panel.
     var onOpenSettings: (() -> Void)?
+    /// The gear or ⌘K: the actions menu over the panel.
+    var onShowActions: (() -> Void)?
 
     var isOpen: Bool { state.isOpen }
+
+    /// The window the actions menu opens over.
+    var actionsWindow: NSWindow? { panel }
+
+    /// The actions of the list and its selected window; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        WindowSwitchView.actions(state: state, onChoose: { [weak self] in self?.choose() },
+                                 onDismiss: { [weak self] in self?.close() })
+    }
 
     init(source: OpenWindowsSource, access: AccessibilityAccess, presentsWindow: Bool = true) {
         self.source = source
@@ -296,7 +316,8 @@ final class WindowSwitchController: NSObject {
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
     }
 
-    private func makePanel() -> WindowSwitchPanel {
+    /// Builds the panel without showing it; tests drive its keys.
+    func makePanel() -> WindowSwitchPanel {
         let panel = WindowSwitchPanel()
         panel.bindTheme(.ting)
         // Focus loss, Esc and ⌘W close the open panel (not while a menu tracks over it).
@@ -307,6 +328,7 @@ final class WindowSwitchController: NSObject {
         panel.onMove = { [weak self] delta in self?.state.move(by: delta) }
         panel.onSubmit = { [weak self] in self?.choose() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        panel.onShowActions = { [weak self] in self?.onShowActions?() }
         panel.onTextZoom = { [weak self, weak panel] steps in
             PanelTextScale.ting.zoom(steps)
             if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
@@ -315,7 +337,7 @@ final class WindowSwitchController: NSObject {
                                     onChoose: { [weak self] index in self?.choose(index) },
                                     onDismiss: { [weak self] in self?.close() },
                                     onRequestAccess: { [weak self] in self?.requestAccess() },
-                                    onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                                    onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting

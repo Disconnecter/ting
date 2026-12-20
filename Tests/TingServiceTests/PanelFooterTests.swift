@@ -34,6 +34,31 @@ final class PanelFooterTests: XCTestCase {
 
     private func texts(_ commands: [PanelFooterCommand]) -> [String] { commands.map(\.text) }
 
+    /// Every action of a panel, the footer's and the menu's, as commands with their own handlers.
+    private func every(_ actions: [PanelMenuAction]) -> [PanelFooterCommand] {
+        actions.map { PanelFooterCommand($0.action.keys, $0.action.label, spoken: $0.action.spoken, perform: $0.perform) }
+    }
+
+    /// The menu-only actions that can act now, as `keys word`.
+    private func secondary(_ actions: [PanelMenuAction]) -> [String] {
+        actions.filter { $0.action.role == .secondary && $0.action.isEnabled }.map { "\($0.action.keys) \($0.action.label)" }
+    }
+
+    /// A clipboard history on an isolated pasteboard, with these texts copied in order.
+    private func clipHistory(_ texts: [String] = []) -> (ClipbawdHistory, NSPasteboard) {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString))
+        addTeardownBlock { @MainActor in pasteboard.releaseGlobally() }
+        let monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { nil }, secureInput: { false })
+        let history = ClipbawdHistory(monitor: monitor, pasteboard: pasteboard)
+        history.configure(ClipbawdSettings())
+        addTeardownBlock { @MainActor in history.monitor.stop() }
+        for text in texts {
+            history.record(ClipCapture(types: [ClipboardTypes.plainText], text: text,
+                                       representations: [ClipRepresentation(type: ClipboardTypes.plainText, data: Data(text.utf8))]))
+        }
+        return (history, pasteboard)
+    }
+
     /// Clicks every command once and expects exactly one call of its own handler.
     private func assertEachCallsOnce(_ commands: [PanelFooterCommand], _ spy: Spy, _ expected: [String],
                                      file: StaticString = #filePath, line: UInt = #line) {
@@ -83,17 +108,23 @@ final class PanelFooterTests: XCTestCase {
         }
     }
 
-    func testLaunchaShowsOnlyTheCommandsTheSelectedRowCanUseAndClicksRunThem() async throws {
+    func testLaunchaFooterKeepsOpenAndPullUpAndItsActionsFollowTheSelectedRow() async throws {
         let model = launchaModel()
         model.open()
         defer { model.close() }
         let spy = Spy()
+        func actions() -> [PanelMenuAction] {
+            LaunchaView.actions(model: model, onActivate: { spy.log.append("activate reveal=\($0)") },
+                                onEditShortcut: { spy.log.append("shortcut \($0.name)") },
+                                onDismiss: spy.record("dismiss"))
+        }
         func commands() -> [PanelFooterCommand] {
             LaunchaView.footerCommands(model: model, onActivate: { spy.log.append("activate reveal=\($0)") },
                                        onEditShortcut: { spy.log.append("shortcut \($0.name)") },
                                        onDismiss: spy.record("dismiss"))
         }
-        XCTAssertEqual(texts(commands()), ["↩ open", "esc pull up"], "nothing typed: no reveal, files or shortcut")
+        XCTAssertEqual(texts(commands()), ["↩ open", "esc pull up"])
+        XCTAssertEqual(secondary(actions()), [], "nothing typed: no reveal, files or shortcut")
 
         model.query = "demo"
         try await waitUntil("the file result") { model.rows.contains(where: \.isFile) }
@@ -101,21 +132,24 @@ final class PanelFooterTests: XCTestCase {
             model.select(try XCTUnwrap(model.rows.first { $0.name == name }).id)
         }
         try select("Demo Notes")
-        XCTAssertEqual(texts(commands()), ["↩ open", "⌘↩ reveal", "⌘↓ files", "⌘⇧K shortcut", "esc pull up"])
+        XCTAssertEqual(texts(commands()), ["↩ open", "esc pull up"], "⌘↩, ⌘↓ and ⌘⇧K moved to the actions menu (#99)")
+        XCTAssertEqual(secondary(actions()), ["⌘↩ reveal", "⌘⇧K shortcut", "⌘↓ files"])
         assertFooterStyle(commands())
+        assertFooterStyle(every(actions()))
         try select("Demo Site")
-        XCTAssertEqual(texts(commands()), ["↩ open", "⌘↓ files", "⌘⇧K shortcut", "esc pull up"], "a web link has no file to reveal")
+        XCTAssertEqual(secondary(actions()), ["⌘⇧K shortcut", "⌘↓ files"], "a web link has no file to reveal")
         try select("Demo Home")
-        XCTAssertEqual(texts(commands()), ["↩ open", "⌘↓ files", "esc pull up"], "a lowkey site takes no global shortcut")
+        XCTAssertEqual(secondary(actions()), ["⌘↓ files"], "a lowkey site takes no global shortcut")
 
         try select("Demo Notes")
-        assertEachCallsOnce(commands().filter { $0.keys != "⌘↓" }, spy,
+        assertEachCallsOnce(every(actions()).filter { $0.keys != "⌘↓" }, spy,
                             ["activate reveal=false", "activate reveal=true", "shortcut Demo Notes", "dismiss"])
+        assertEachCallsOnce(commands(), spy, ["activate reveal=false", "dismiss"])
         // ⌘↓ moves to the first file, as the key does.
         spy.log = []
-        try XCTUnwrap(commands().first { $0.keys == "⌘↓" }).perform()
+        try XCTUnwrap(every(actions()).first { $0.keys == "⌘↓" }).perform()
         XCTAssertEqual(model.selectedRow?.name, "Demo report.txt")
-        XCTAssertEqual(texts(commands()), ["↩ open", "⌘↩ reveal", "⌘↓ files", "esc pull up"], "a file has no global shortcut")
+        XCTAssertEqual(secondary(actions()), ["⌘↩ reveal", "⌘↓ files"], "a file has no global shortcut")
         XCTAssertEqual(spy.log, [])
     }
 
@@ -123,43 +157,34 @@ final class PanelFooterTests: XCTestCase {
 
     func testClipbawdNamesBothPasteModesAndKeepsTheSessionNoteOutOfTheCommands() {
         let spy = Spy()
-        func commands(plain: Bool) -> [PanelFooterCommand] {
-            ClipbawdView.footerCommands(pastePlainText: plain, onChoose: { id, paste in spy.log.append("choose \(id.map(String.init) ?? "selected") paste=\(paste)") },
+        let state = ClipbawdState(history: clipHistory(["alpha"]).0)
+        func actions(plain: Bool) -> [PanelMenuAction] {
+            state.pastePlainText = plain
+            return ClipbawdView.actions(state: state, onChoose: { id, paste in spy.log.append("choose \(id.map(String.init) ?? "selected") paste=\(paste)") },
                                         onPasteAlternate: spy.record("alternate"), onRemove: spy.record("remove"),
                                         onDismiss: spy.record("dismiss"))
         }
-        XCTAssertEqual(texts(commands(plain: false)), ["↩ paste", "⇧↩ plain", "⌘↩ copy", "⇧⌘⌫ remove", "esc close"])
-        XCTAssertEqual(texts(commands(plain: true)), ["↩ plain", "⇧↩ rich", "⌘↩ copy", "⇧⌘⌫ remove", "esc close"])
+        XCTAssertEqual(texts(actions(plain: false).footerCommands), ["↩ paste", "esc close"])
+        XCTAssertEqual(texts(actions(plain: true).footerCommands), ["↩ plain", "esc close"])
+        XCTAssertEqual(texts(every(actions(plain: false))), ["↩ paste", "⇧↩ plain", "⌘↩ copy", "⇧⌘⌫ remove", "esc close"])
+        XCTAssertEqual(texts(every(actions(plain: true))), ["↩ plain", "⇧↩ rich", "⌘↩ copy", "⇧⌘⌫ remove", "esc close"])
         for plain in [false, true] {
-            assertFooterStyle(commands(plain: plain))
-            assertEachCallsOnce(commands(plain: plain), spy,
+            assertFooterStyle(every(actions(plain: plain)))
+            assertEachCallsOnce(every(actions(plain: plain)), spy,
                                 ["choose selected paste=true", "alternate", "choose selected paste=false", "remove", "dismiss"])
+            assertEachCallsOnce(actions(plain: plain).footerCommands, spy, ["choose selected paste=true", "dismiss"])
         }
         XCTAssertEqual(ClipbawdView.footerNote, "this session only", "lowercase, not MonoLabel's capitals")
-        XCTAssertFalse(commands(plain: false).contains { $0.text.contains(ClipbawdView.footerNote) }, "the note is not a target")
+        XCTAssertFalse(every(actions(plain: false)).contains { $0.text.contains(ClipbawdView.footerNote) }, "the note is not a target")
     }
 
-    func testClipbawdFooterCommandsReachTheController() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString))
-        addTeardownBlock { @MainActor in pasteboard.releaseGlobally() }
-        let monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { nil }, secureInput: { false })
-        let history = ClipbawdHistory(monitor: monitor, pasteboard: pasteboard)
-        history.configure(ClipbawdSettings())
-        addTeardownBlock { @MainActor in history.monitor.stop() }
-        for text in ["alpha", "beta", "gamma"] {
-            history.record(ClipCapture(types: [ClipboardTypes.plainText], text: text,
-                                       representations: [ClipRepresentation(type: ClipboardTypes.plainText, data: Data(text.utf8))]))
-        }
+    func testClipbawdActionsReachTheController() throws {
+        let (history, pasteboard) = clipHistory(["alpha", "beta", "gamma"])
         let controller = ClipbawdController(history: history, presentsWindow: false)
         var toasts: [String] = []
         controller.onToast = { toasts.append($0) }
-        // The closures `ClipbawdController.makePanel` gives the view, without pasting into another app.
-        func commands() -> [PanelFooterCommand] {
-            ClipbawdView.footerCommands(pastePlainText: controller.state.pastePlainText,
-                                        onChoose: { id, paste in controller.choose(id: id, paste: paste) },
-                                        onPasteAlternate: { controller.choose(paste: true, alternate: true) },
-                                        onRemove: { controller.removeSelected() }, onDismiss: { controller.close() })
-        }
+        // The closures `ClipbawdController` gives the view and the menu, without pasting into another app.
+        func commands() -> [PanelFooterCommand] { every(controller.panelActions()) }
         controller.open()
         XCTAssertEqual(controller.state.selected?.title, "gamma")
         try XCTUnwrap(commands().first { $0.keys == "⇧⌘⌫" }).perform()
@@ -169,7 +194,7 @@ final class PanelFooterTests: XCTestCase {
         XCTAssertEqual(toasts, ["Copied beta"])
         XCTAssertFalse(controller.isOpen)
         controller.open()
-        try XCTUnwrap(commands().first { $0.keys == "esc" }).perform()
+        try XCTUnwrap(controller.panelActions().footerCommands.first { $0.keys == "esc" }).perform()
         XCTAssertFalse(controller.isOpen)
     }
 
@@ -178,10 +203,12 @@ final class PanelFooterTests: XCTestCase {
     func testEmojjaGivesEachGroupDirectionItsOwnTarget() throws {
         let state = EmojjaState(catalog: EmojjaCatalog(data: "|One\na|a||\nb|b||\n|Two\nc|c||\n|Three\nd|d||"))
         let spy = Spy()
-        let commands = EmojjaView.footerCommands(state: state, onChoose: { spy.log.append("choose \($0 == nil ? "selected" : "position")") },
-                                                 onPasteKeepOpen: spy.record("paste, stay"), onCopy: spy.record("copy"),
-                                                 onForget: spy.record("forget"), onDismiss: spy.record("dismiss"))
-        XCTAssertEqual(texts(commands), ["↩ paste", "⌥↩ paste, stay", "⌘↩ copy", "⌘← group", "⌘→ group", "⇧⌘⌫ forget", "esc close"])
+        let actions = EmojjaView.actions(state: state, onChoose: { spy.log.append("choose \($0 == nil ? "selected" : "position")") },
+                                         onPasteKeepOpen: spy.record("paste, stay"), onCopy: spy.record("copy"),
+                                         onForget: spy.record("forget"), onDismiss: spy.record("dismiss"))
+        XCTAssertEqual(texts(actions.footerCommands), ["↩ paste", "esc close"], "the rest is in the actions menu (#99)")
+        let commands = every(actions)
+        XCTAssertEqual(texts(commands), ["↩ paste", "⌥↩ paste, stay", "⌘↩ copy", "⇧⌘⌫ forget", "⌘← group", "⌘→ group", "esc close"])
         assertFooterStyle(commands)
         let previous = try XCTUnwrap(commands.first { $0.keys == "⌘←" })
         let next = try XCTUnwrap(commands.first { $0.keys == "⌘→" })
@@ -197,19 +224,25 @@ final class PanelFooterTests: XCTestCase {
         XCTAssertTrue(state.revealsTitle, "a click jumps as ⌘← and ⌘→ do")
         assertEachCallsOnce(commands.filter { !$0.keys.hasPrefix("⌘←") && !$0.keys.hasPrefix("⌘→") }, spy,
                             ["choose selected", "paste, stay", "copy", "forget", "dismiss"])
+        assertEachCallsOnce(actions.footerCommands, spy, ["choose selected", "dismiss"])
     }
 
     // MARK: My Schedule
 
+    #if DEBUG
     func testMyScheduleCommands() {
         let spy = Spy()
-        let commands = ScheduleView.footerCommands(onJoinSelected: spy.record("join"), onRefresh: spy.record("refresh"),
-                                                   onClose: spy.record("close"))
-        XCTAssertEqual(texts(commands), ["↩ join", "⌘R refresh", "esc close"])
-        assertFooterStyle(commands)
-        assertEachCallsOnce(commands, spy, ["join", "refresh", "close"])
-        XCTAssertEqual(ScheduleView.settingsLabel, "Schedule settings")
+        let model = ScheduleModel(service: MockScheduleService(startedAt: Date(timeIntervalSince1970: 43_200)))
+        let actions = ScheduleView.actions(model: model, onJoinSelected: spy.record("join"), onRefresh: spy.record("refresh"),
+                                           onClose: spy.record("close"))
+        XCTAssertEqual(texts(actions.footerCommands), ["↩ join", "esc close"])
+        XCTAssertEqual(texts(every(actions)), ["↩ join", "⌘R refresh", "esc close"])
+        assertFooterStyle(every(actions))
+        assertEachCallsOnce(every(actions), spy, ["join", "refresh", "close"])
+        assertEachCallsOnce(ScheduleView.footerCommands(model: model, onJoinSelected: spy.record("join"), onRefresh: spy.record("refresh"),
+                                                        onClose: spy.record("close")), spy, ["join", "close"])
     }
+    #endif
 
     func testWidgetApprovalPanelCommands() {
         let spy = Spy()
@@ -252,8 +285,9 @@ final class PanelFooterTests: XCTestCase {
         controller.leaderReleased()
         controller.select("g")
         XCTAssertEqual(controller.session.path, ["g"])
-        XCTAssertEqual(texts(leaderCommands(controller)), ["↩ open", "← back", "esc close"], "a group adds ← back")
-        try XCTUnwrap(leaderCommands(controller).first { $0.keys == "←" }).perform()
+        XCTAssertEqual(texts(leaderCommands(controller)), ["↩ open", "esc close"], "← back is in the actions menu (#99)")
+        XCTAssertEqual(texts(every(controller.panelActions())), ["↩ open", "← back", "esc close"], "a group adds ← back")
+        try XCTUnwrap(every(controller.panelActions()).first { $0.keys == "←" }).perform()
         XCTAssertEqual(controller.session.path, [])
         XCTAssertTrue(controller.isOpen)
         controller.select("g")
@@ -299,17 +333,18 @@ final class PanelFooterTests: XCTestCase {
             controller.session.selection = firstItem
             let toItems = position == .top ? "⌘↓ bindings" : "⌘↑ bindings"
             let toCalendar = position == .top ? "⌘↑ calendar" : "⌘↓ calendar"
-            XCTAssertEqual(Set(texts(leaderCommands(controller))), ["↩ open", toItems, toCalendar, "esc close"])
+            XCTAssertEqual(texts(leaderCommands(controller)), ["↩ open", "esc close"], "the jumps are in the actions menu (#99)")
+            XCTAssertEqual(Set(texts(every(controller.panelActions()))), ["↩ open", toItems, toCalendar, "esc close"])
 
-            try XCTUnwrap(leaderCommands(controller).first { $0.text == toCalendar }).perform()
+            try XCTUnwrap(every(controller.panelActions()).first { $0.text == toCalendar }).perform()
             let event = try XCTUnwrap(controller.session.selectedScheduleRow, "\(position): the calendar jump selects its first event")
             XCTAssertEqual(event.event.id, rows.first?.event.id)
             let session = controller.session
             let join = session.joinScheduleShortcut.display
             let open = session.openScheduleShortcut.display
             let expected = (glance.join(for: event.event.id) != nil ? ["\(join) join"] : []) + ["\(open) open"]
-            XCTAssertEqual(Array(texts(leaderCommands(controller)).prefix(expected.count)), expected,
-                           "the event's own shortcuts replace ↩ open")
+            XCTAssertEqual(texts(leaderCommands(controller)), expected + ["esc close"],
+                           "the event's own shortcuts replace ↩ open and stay in the footer")
             assertFooterStyle(leaderCommands(controller))
             try XCTUnwrap(leaderCommands(controller).first { $0.action == "open" }).perform()
             XCTAssertEqual(opened, [event.event.id])
@@ -317,7 +352,7 @@ final class PanelFooterTests: XCTestCase {
                 joinCommand.perform()
                 XCTAssertEqual(joined, [event.event.id])
             }
-            try XCTUnwrap(leaderCommands(controller).first { $0.text == toItems }).perform()
+            try XCTUnwrap(every(controller.panelActions()).first { $0.text == toItems }).perform()
             XCTAssertEqual(controller.session.selectedItem?.key, "n")
             XCTAssertTrue(controller.isOpen)
             controller.close()
@@ -463,22 +498,28 @@ final class PanelFooterTests: XCTestCase {
         model.select(try XCTUnwrap(model.rows.first { $0.name == "Demo Notes" }).id)
         let launcha = LaunchaView.footerCommands(model: model, onActivate: { _ in }, onEditShortcut: { _ in }, onDismiss: {})
         model.close()
-        let settings = PanelFooterSettings {}
+        let settings = PanelFooterSettings.actions {}
+        let clip = ClipbawdState(history: clipHistory().0)
+        func clipCommands(plain: Bool) -> [PanelFooterCommand] {
+            clip.pastePlainText = plain
+            return ClipbawdView.footerCommands(state: clip, onChoose: { _, _ in }, onPasteAlternate: {}, onRemove: {}, onDismiss: {})
+        }
         var result = [
             PanelFooterCase(name: "launcha", commands: launcha, settings: settings, width: LaunchaController.cardWidth * scale - 40),
-            PanelFooterCase(name: "Clipbawd", commands: ClipbawdView.footerCommands(pastePlainText: false, onChoose: { _, _ in },
-                                                                                   onPasteAlternate: {}, onRemove: {}, onDismiss: {}),
+            PanelFooterCase(name: "Clipbawd", commands: clipCommands(plain: false),
                             note: ClipbawdView.footerNote, settings: settings, width: (ClipbawdPanel.width - 40) * scale - 40),
-            PanelFooterCase(name: "Clipbawd plain", commands: ClipbawdView.footerCommands(pastePlainText: true, onChoose: { _, _ in },
-                                                                                         onPasteAlternate: {}, onRemove: {}, onDismiss: {}),
+            PanelFooterCase(name: "Clipbawd plain", commands: clipCommands(plain: true),
                             note: ClipbawdView.footerNote, settings: settings, width: (ClipbawdPanel.width - 40) * scale - 40),
             PanelFooterCase(name: "Emojja", commands: EmojjaView.footerCommands(state: EmojjaState(), onChoose: { _ in },
                                                                                onPasteKeepOpen: {}, onCopy: {}, onForget: {}, onDismiss: {}),
                             settings: settings, width: EmojjaLayout.contentWidth, followsTextScale: false),
-            PanelFooterCase(name: "My Schedule", commands: ScheduleView.footerCommands(onJoinSelected: {}, onRefresh: {}, onClose: {}),
-                            settings: PanelFooterSettings(label: ScheduleView.settingsLabel, action: {}),
-                            width: SchedulePanelSize.minimumWidth(textScale: scale) - 40),
         ]
+        #if DEBUG
+        let schedule = ScheduleModel(service: MockScheduleService(startedAt: Date(timeIntervalSince1970: 43_200)))
+        result.append(PanelFooterCase(name: "My Schedule",
+                                      commands: ScheduleView.footerCommands(model: schedule, onJoinSelected: {}, onRefresh: {}, onClose: {}),
+                                      settings: settings, width: SchedulePanelSize.minimumWidth(textScale: scale) - 40))
+        #endif
         let leader = self.leader([.url("n", "Project Notes", "https://example.com/notes"),
                                   Item(key: "g", label: "Demo group", action: .group([.url("d", "Docs", "https://example.com/docs")]))])
         leader.leaderPressed(at: 1)
@@ -666,14 +707,14 @@ final class PanelFooterTests: XCTestCase {
             PanelTextScale.ting.value = scale
             let chrome = LaunchaChrome()
             var (hosting, window) = host(LaunchaView(model: model, chrome: chrome, onActivate: { _ in }, onDismiss: {},
-                                                      onOpenSettings: {}), scale: scale)
+                                                      onShowActions: {}), scale: scale)
             XCTAssertEqual(hosting.fittingSize.width, LaunchaController.cardWidth * scale, accuracy: 0.5)
             window.close()
             #if DEBUG
             schedule.maxCardWidth = SchedulePanelSize.minimumWidth(textScale: scale)
             (hosting, window) = host(ScheduleView(model: schedule, onRefresh: {}, onRequestAccess: {}, onOpenPrivacy: {},
                                                   onSelect: { _ in }, onJoin: { _ in }, onJoinSelected: {}, onClose: {},
-                                                  onOpenSettings: {}), scale: scale)
+                                                  onShowActions: {}), scale: scale)
             XCTAssertEqual(hosting.fittingSize.width, SchedulePanelSize.minimumWidth(textScale: scale), accuracy: 0.5)
             window.close()
             #endif
@@ -681,7 +722,7 @@ final class PanelFooterTests: XCTestCase {
             session.leader = "f13"
             session.items = [.url("n", "Project Notes", "https://example.com/notes")]
             (hosting, window) = host(LeaderMenuView(session: session, onSelect: { _ in }, onCommand: { _ in }, onDismiss: {},
-                                                    onOpenSettings: {}), scale: scale)
+                                                    onShowActions: {}), scale: scale)
             XCTAssertEqual(hosting.fittingSize.width, LeaderController.width * scale, accuracy: 0.5)
             XCTAssertFalse(window.isVisible)
             window.close()
@@ -694,11 +735,12 @@ final class PanelFooterTests: XCTestCase {
         // A panel with a focused search field: a footer target is a plain, unfocusable button, so its
         // action runs without moving the first responder.
         let spy = Spy()
-        let commands = ClipbawdView.footerCommands(pastePlainText: false, onChoose: { _, paste in spy.log.append("choose \(paste)") },
-                                                   onPasteAlternate: spy.record("alternate"), onRemove: spy.record("remove"),
-                                                   onDismiss: spy.record("dismiss"))
+        let commands = every(ClipbawdView.actions(state: ClipbawdState(history: clipHistory().0),
+                                                  onChoose: { _, paste in spy.log.append("choose \(paste)") },
+                                                  onPasteAlternate: spy.record("alternate"), onRemove: spy.record("remove"),
+                                                  onDismiss: spy.record("dismiss")))
         let hosting = NSHostingView(rootView: PanelFooter(commands: commands, note: ClipbawdView.footerNote,
-                                                          settings: PanelFooterSettings(action: spy.record("settings")))
+                                                          settings: .actions(spy.record("actions")))
             .frame(width: 720))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: hosting.fittingSize.height + 30))

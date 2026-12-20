@@ -12,7 +12,7 @@ extension Notification.Name {
 }
 
 /// A `BobukPanel`: it closes on focus loss, Esc and ⌘W, sends ⌘C/⌘V/⌘X/⌘A/⌘Z to the field by
-/// the Latin layout and swallows other ⌘ shortcuts (⌘Q). launcha adds ⇧⌘K, ⌘↩ and ⌘↓.
+/// the Latin layout and swallows other ⌘ shortcuts (⌘Q). launcha adds ⌘K, ⇧⌘K, ⌘↩ and ⌘↓.
 final class LaunchaPanel: BobukPanel {
     /// ⌘+ / ⌘− (1 or -1) and ⌘0 (0): the panel text scale.
     var onTextZoom: ((Int) -> Void)?
@@ -33,6 +33,8 @@ final class LaunchaPanel: BobukPanel {
     var onEditShortcut: (() -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
+    /// ⌘K: the actions menu.
+    var onShowActions: (() -> Void)?
     /// Returns true only while the inline recorder owns the panel's key events.
     var onRecordShortcut: ((NSEvent) -> Bool)?
 
@@ -82,12 +84,15 @@ final class LaunchaPanel: BobukPanel {
         case reveal
         /// ⌘,: open Settings.
         case settings
+        /// ⌘K: the actions menu.
+        case actions
     }
 
     /// The launcha shortcut of a ⌘ key, matched by the Latin layout; nil leaves the key to
     /// BobukPanel (text commands, ⌘W, swallowing the rest).
     static func command(_ command: EditCommand, latin: String?, flags: NSEvent.ModifierFlags) -> Command? {
         if latin == "k", flags.intersection([.command, .shift, .option, .control]) == [.command, .shift] { return .editShortcut }
+        if latin == "k", flags.intersection([.command, .shift, .option, .control]) == [.command] { return .actions }
         if SettingsOpener.isShortcut(latin: latin, flags: flags) { return .settings }
         return command == .commandReturn ? .reveal : nil
     }
@@ -105,6 +110,8 @@ final class LaunchaPanel: BobukPanel {
         case .reveal: onReveal?()
         case .settings:
             if !event.isARepeat { onOpenSettings?() }
+        case .actions:
+            if !event.isARepeat { onShowActions?() }
         }
         return true
     }
@@ -144,10 +151,22 @@ final class LaunchaController: NSObject {
     var onSaveShortcut: ((LaunchaRow, Hotkey?) throws -> Void)?
     /// ⌘, in the panel.
     var onOpenSettings: (() -> Void)?
+    /// The gear or ⌘K: the actions menu over the panel.
+    var onShowActions: (() -> Void)?
     /// The panel opened (true) or closed (false).
     var onVisibilityChange: ((Bool) -> Void)?
 
     var isOpen: Bool { model.isOpen }
+
+    /// The window the actions menu opens over.
+    var actionsWindow: NSWindow? { panel }
+
+    /// The actions of the panel and its selected row; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        LaunchaView.actions(model: model, onActivate: { [weak self] reveal in self?.activate(reveal: reveal) },
+                            onEditShortcut: { [weak self] row in self?.editShortcut(for: row) },
+                            onDismiss: { [weak self] in self?.close() })
+    }
 
     /// Tests exercise the controller without showing a window or taking keyboard focus.
     private let presentsWindow: Bool
@@ -306,7 +325,8 @@ final class LaunchaController: NSObject {
         chrome.maxListHeight = max(120, min(420 * scale, height - 220 * scale))
     }
 
-    private func makePanel() -> LaunchaPanel {
+    /// Builds the panel without showing it; tests drive its keys.
+    func makePanel() -> LaunchaPanel {
         let panel = LaunchaPanel()
         panel.bindTheme(.ting)
         panel.onTextZoom = { [weak self, weak panel] steps in
@@ -323,6 +343,7 @@ final class LaunchaController: NSObject {
         panel.onJumpToFiles = { [weak self] in self?.model.selectFirstFile() }
         panel.onEditShortcut = { [weak self] in self?.editShortcut() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        panel.onShowActions = { [weak self] in self?.onShowActions?() }
         addShortcutObservers()
         panel.onRecordShortcut = { [weak self] event in
             guard let editor = self?.chrome.shortcutEditor else { return false }
@@ -332,7 +353,7 @@ final class LaunchaController: NSObject {
                                onActivate: { [weak self] reveal in self?.activate(reveal: reveal) },
                                onDismiss: { [weak self] in self?.close() },
                                onEditShortcut: { [weak self] row in self?.editShortcut(for: row) },
-                               onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                               onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting

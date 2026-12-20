@@ -14,7 +14,8 @@ struct ClipbawdView: View {
     let onRemove: () -> Void
     let onDismiss: () -> Void
     let onExclude: (ClipSource) -> Void
-    var onOpenSettings: (() -> Void)? = nil
+    /// The gear: the actions menu.
+    var onShowActions: (() -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -22,27 +23,39 @@ struct ClipbawdView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
             ClipbawdCard(state: state, onChoose: onChoose, onDismiss: onDismiss,
-                         onExclude: onExclude, onOpenSettings: onOpenSettings,
-                         footer: Self.footerCommands(pastePlainText: state.pastePlainText, onChoose: onChoose,
-                                                     onPasteAlternate: onPasteAlternate, onRemove: onRemove,
-                                                     onDismiss: onDismiss))
+                         onExclude: onExclude, onShowActions: onShowActions,
+                         footer: Self.actions(state: state, onChoose: onChoose, onPasteAlternate: onPasteAlternate,
+                                              onRemove: onRemove, onDismiss: onDismiss).footerCommands)
                 .padding(.top, 8)
         }
         .tingPanelTextScale()
     }
 
-    /// The footer: ↩ and ⇧↩ name the way they paste with `clipbawd.pastePlainText`.
-    static func footerCommands(pastePlainText: Bool, onChoose: @escaping (_ id: Int?, _ paste: Bool) -> Void,
+    /// What the selected item can do (`PanelActions.clipbawd`), each with the handler its key calls:
+    /// ↩ and ⌘↩ `onChoose`, ⇧↩ `onPasteAlternate`, ⇧⌘⌫ `onRemove`, Esc `onDismiss`.
+    static func actions(state: ClipbawdState, onChoose: @escaping (_ id: Int?, _ paste: Bool) -> Void,
+                        onPasteAlternate: @escaping () -> Void, onRemove: @escaping () -> Void,
+                        onDismiss: @escaping () -> Void) -> [PanelMenuAction] {
+        let actionState = PanelActions.ClipbawdState(hasSelection: state.selected != nil, pastePlainText: state.pastePlainText)
+        return PanelMenuAction.list(PanelActions.clipbawd(actionState)) { id in
+            switch id {
+            case .paste: onChoose(nil, true)
+            case .pasteAlternate: onPasteAlternate()
+            case .copy: onChoose(nil, false)
+            case .remove: onRemove()
+            case .close: onDismiss()
+            default: break
+            }
+        }
+    }
+
+    /// The footer: ↩ names the way it pastes with `clipbawd.pastePlainText`, and Esc. ⇧↩, ⌘↩ and ⇧⌘⌫
+    /// are in the actions menu (#99).
+    static func footerCommands(state: ClipbawdState, onChoose: @escaping (_ id: Int?, _ paste: Bool) -> Void,
                                onPasteAlternate: @escaping () -> Void, onRemove: @escaping () -> Void,
                                onDismiss: @escaping () -> Void) -> [PanelFooterCommand] {
-        [.init("↩", pastePlainText ? "plain" : "paste", spoken: pastePlainText ? "paste as plain text" : "paste") {
-            onChoose(nil, true)
-         },
-         .init("⇧↩", pastePlainText ? "rich" : "plain",
-               spoken: pastePlainText ? "paste with formatting" : "paste as plain text", perform: onPasteAlternate),
-         .init("⌘↩", "copy") { onChoose(nil, false) },
-         .init("⇧⌘⌫", "remove", perform: onRemove),
-         .init("esc", "close", perform: onDismiss)]
+        actions(state: state, onChoose: onChoose, onPasteAlternate: onPasteAlternate, onRemove: onRemove,
+                onDismiss: onDismiss).footerCommands
     }
 
     /// Muted text beside the commands: the history is kept in memory only.
@@ -54,7 +67,7 @@ private struct ClipbawdCard: View {
     let onChoose: (_ id: Int?, _ paste: Bool) -> Void
     let onDismiss: () -> Void
     let onExclude: (ClipSource) -> Void
-    let onOpenSettings: (() -> Void)?
+    let onShowActions: (() -> Void)?
     let footer: [PanelFooterCommand]
     @Environment(\.panelTextScale) private var scale
 
@@ -76,7 +89,7 @@ private struct ClipbawdCard: View {
             searchBox
             content.padding(.top, 12)
             PanelFooter(commands: footer, note: ClipbawdView.footerNote,
-                        settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
+                        settings: onShowActions.map { PanelFooterSettings.actions($0) })
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)

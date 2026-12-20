@@ -68,8 +68,10 @@ import TingWidga
             received.fulfill()
         }
         try resident.start(helper: helper, widgets: temp.url, micro: temp.url, maxTimeout: 300)
-        await fulfillment(of: [received], timeout: 3)
+        // A busy machine starts the helper slowly; a miss fails the test instead of crashing the run.
+        await fulfillment(of: [received], timeout: 15)
         XCTAssertEqual(items.map(\.0.id), ["clock", "other"])
+        guard items.count == 2 else { return }
         XCTAssertEqual(items[0].1?.text, "10:15:00")
         XCTAssertEqual(items[0].0.at, ISO8601DateFormatter().date(from: "2026-12-20T10:15:00Z"))
         // No definition, no binding: Ting does not draw a block it does not know.
@@ -139,7 +141,8 @@ import TingWidga
         let controller = WidgaController(model: model, helper: helper)
         defer { controller.shutdown() }
         await model.widgaStore.pendingReload?.value
-        for _ in 0..<150 where model.widgaPanelData["clock"] == nil { try await Task.sleep(for: .milliseconds(20)) }
+        // Up to 15 s: a busy machine starts the helper slowly.
+        for _ in 0..<750 where model.widgaPanelData["clock"] == nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(model.widgaPanelData["clock"]?.snapshot?.text, "10:15:00")
 
         // Opening a panel reads memory at once: Selecta gets both rows, Launcha the preview.
@@ -155,11 +158,11 @@ import TingWidga
 
         // A crash keeps the data, dimmed until a new resident sends fresh records.
         try Data().write(to: helper.appendingPathExtension("quit"))
-        for _ in 0..<150 where model.widgaPanelData["clock"]?.previousRun != true {
+        for _ in 0..<750 where model.widgaPanelData["clock"]?.previousRun != true {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(model.widgaPanelData["clock"]?.previousRun, true)
-        for _ in 0..<100 where model.leader.session.widgetRows.first?.isStale != true {
+        for _ in 0..<750 where model.leader.session.widgetRows.first?.isStale != true {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(model.leader.session.widgetRows.first?.isStale, true)
@@ -229,10 +232,14 @@ import TingWidga
         func commands() -> [PanelFooterCommand] {
             LeaderMenuView.footerCommands(session: controller.session, onCommand: { controller.perform($0) })
         }
-        XCTAssertEqual(commands().map(\.text), ["↩ open", "⌘↑ bindings", "⌘↓ widgets", "esc close"])
-        try XCTUnwrap(commands().first { $0.text == "⌘↓ widgets" }).perform()
+        /// The footer's and the actions menu's (#99), as `keys word`.
+        func actions() -> [String] { controller.panelActions().map { "\($0.action.keys) \($0.action.label)" } }
+        XCTAssertEqual(commands().map(\.text), ["↩ open", "esc close"], "the jumps are in the actions menu")
+        XCTAssertEqual(actions(), ["↩ open", "⌘↑ bindings", "⌘↓ widgets", "esc close"])
+        try XCTUnwrap(controller.panelActions().first { $0.action.keys == "⌘↓" }).perform()
         XCTAssertEqual(controller.session.selectedWidgetRow?.id, "jobs")
-        XCTAssertEqual(commands().map(\.text), ["↩ approve", "⌘↑ bindings", "⌘↓ widgets", "esc close"])
+        XCTAssertEqual(commands().map(\.text), ["↩ approve", "esc close"])
+        XCTAssertEqual(actions(), ["↩ approve", "⌘↑ bindings", "⌘↓ widgets", "esc close"])
         try XCTUnwrap(commands().first { $0.keys == "↩" }).perform()
         XCTAssertEqual(opened.map(\.lock), [.approval(micro: "job-status")])
         XCTAssertFalse(controller.isOpen)

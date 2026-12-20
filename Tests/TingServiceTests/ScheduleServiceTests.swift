@@ -691,7 +691,7 @@ final class ScheduleServiceTests: XCTestCase {
     private func scheduleHosting(_ model: ScheduleModel) -> NSHostingView<ScheduleView> {
         NSHostingView(rootView: ScheduleView(model: model, onRefresh: {}, onRequestAccess: {},
                                              onOpenPrivacy: {}, onSelect: { model.select($0) },
-                                             onJoin: { _ in }, onJoinSelected: {}, onClose: {}, onOpenSettings: {}))
+                                             onJoin: { _ in }, onJoinSelected: {}, onClose: {}, onShowActions: {}))
     }
 
     private func save(_ hosting: NSHostingView<ScheduleView>, at url: URL) throws {

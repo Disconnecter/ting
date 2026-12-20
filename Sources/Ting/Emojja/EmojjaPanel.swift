@@ -7,7 +7,7 @@ import BobukUI
 import BobukSystem
 
 /// A `BobukPanel` whose arrows move through the grid: ←→↑↓ by one, ⌘← ⌘→ and ⌘↑ ⌘↓ by group.
-/// ⌘↩ copies and ⇧⌘⌫ forgets a recently used item.
+/// ⌘↩ copies, ⇧⌘⌫ forgets a recently used item and ⌘K opens the actions menu.
 final class EmojjaPanel: BobukPanel {
     static let width: CGFloat = 580
     static let height: CGFloat = 620
@@ -21,6 +21,8 @@ final class EmojjaPanel: BobukPanel {
     var onForget: (() -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
+    /// ⌘K: the actions menu.
+    var onShowActions: (() -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height), kind: .launcher)
@@ -72,7 +74,7 @@ final class EmojjaPanel: BobukPanel {
 
     /// Emojja's own ⌘ shortcuts, on top of BobukPanel's edit routing.
     enum Command: Equatable {
-        case copy, forget, settings
+        case copy, forget, settings, actions
     }
 
     /// nil leaves the key to BobukPanel (text commands, ⌘⌫ in the field, ⌘W, swallowing the rest).
@@ -81,6 +83,7 @@ final class EmojjaPanel: BobukPanel {
         if flags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
            keyCode == VirtualKey.delete { return .forget }
         if SettingsOpener.isShortcut(latin: latin, flags: flags) { return .settings }
+        if latin == "k", flags.intersection([.command, .shift, .option, .control]) == [.command] { return .actions }
         return nil
     }
 
@@ -94,6 +97,8 @@ final class EmojjaPanel: BobukPanel {
         case .forget: onForget?()
         case .settings:
             if !event.isARepeat { onOpenSettings?() }
+        case .actions:
+            if !event.isARepeat { onShowActions?() }
         }
         return true
     }
@@ -207,10 +212,24 @@ final class EmojjaController: NSObject {
     /// A paste failed; the item is on the clipboard and the error says why.
     var onPasteError: ((Error) -> Void)?
     var onToast: ((String) -> Void)?
-    /// ⌘, or the gear in the panel.
+    /// ⌘, in the panel.
     var onOpenSettings: (() -> Void)?
+    /// The gear or ⌘K: the actions menu over the panel.
+    var onShowActions: (() -> Void)?
 
     var isOpen: Bool { state.isOpen }
+
+    /// The window the actions menu opens over.
+    var actionsWindow: NSWindow? { panel }
+
+    /// The actions of the panel and its selected item; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        EmojjaView.actions(state: state, onChoose: { [weak self] position in self?.choose(position, paste: true) },
+                           onPasteKeepOpen: { [weak self] in self?.pasteKeepingOpen() },
+                           onCopy: { [weak self] in self?.choose(paste: false) },
+                           onForget: { [weak self] in self?.forgetSelected() },
+                           onDismiss: { [weak self] in self?.close() })
+    }
 
     init(presentsWindow: Bool = true, recentsURL: URL? = nil, keyboard: MicroAppKeyboardSending? = nil,
          pasteboard: NSPasteboard = .general, catalog: EmojjaCatalog? = nil) {
@@ -356,7 +375,8 @@ final class EmojjaController: NSObject {
         pasteboard.setString(text, forType: .string)
     }
 
-    private func makePanel() -> EmojjaPanel {
+    /// Builds the panel without showing it; tests drive its keys.
+    func makePanel() -> EmojjaPanel {
         let panel = EmojjaPanel()
         panel.bindTheme(.ting)
         // Focus loss, Esc and ⌘W close the open panel (not while a menu tracks over it).
@@ -369,13 +389,14 @@ final class EmojjaController: NSObject {
         panel.onPasteKeepOpen = { [weak self] in self?.pasteKeepingOpen() }
         panel.onForget = { [weak self] in self?.forgetSelected() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        panel.onShowActions = { [weak self] in self?.onShowActions?() }
         let view = EmojjaView(state: state,
                               onChoose: { [weak self] position in self?.choose(position, paste: true) },
                               onPasteKeepOpen: { [weak self] in self?.pasteKeepingOpen() },
                               onCopy: { [weak self] in self?.choose(paste: false) },
                               onForget: { [weak self] in self?.forgetSelected() },
                               onDismiss: { [weak self] in self?.close() },
-                              onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                              onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting

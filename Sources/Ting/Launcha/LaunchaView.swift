@@ -12,7 +12,8 @@ struct LaunchaView: View {
     let onActivate: (_ reveal: Bool) -> Void
     let onDismiss: () -> Void
     var onEditShortcut: (LaunchaRow) -> Void = { _ in }
-    var onOpenSettings: (() -> Void)? = nil
+    /// The gear: the actions menu.
+    var onShowActions: (() -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -21,7 +22,7 @@ struct LaunchaView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
             LaunchaCard(model: model, chrome: chrome, onActivate: onActivate, onDismiss: onDismiss,
-                        onEditShortcut: onEditShortcut, onOpenSettings: onOpenSettings)
+                        onEditShortcut: onEditShortcut, onShowActions: onShowActions)
                 .padding(.top, 8)
         }
         .tingPanelTextScale()
@@ -29,24 +30,32 @@ struct LaunchaView: View {
 }
 
 extension LaunchaView {
-    /// The footer: what each key does for the selected row. ⌘↩, ⌘↓ and ⌘⇧K show only when they can act.
+    /// What launcha and its selected row can do (`PanelActions.launcha`), each with the handler its key calls:
+    /// ↩ and ⌘↩ `onActivate`, ⇧⌘K `onEditShortcut`, ⌘↓ `selectFirstFile`, Esc `onDismiss`.
+    static func actions(model: LaunchaModel, onActivate: @escaping (_ reveal: Bool) -> Void,
+                        onEditShortcut: @escaping (LaunchaRow) -> Void,
+                        onDismiss: @escaping () -> Void) -> [PanelMenuAction] {
+        let state = PanelActions.LaunchaState(hasSelection: model.selectedRow != nil,
+                                              canReveal: model.selectedRow?.revealURL != nil,
+                                              canJumpToFiles: model.canJumpToFiles,
+                                              canEditShortcut: model.selectedRow?.shortcutTarget != nil)
+        return PanelMenuAction.list(PanelActions.launcha(state)) { id in
+            switch id {
+            case .open: onActivate(false)
+            case .reveal: onActivate(true)
+            case .jumpToFiles: model.selectFirstFile()
+            case .editShortcut: if let row = model.selectedRow { onEditShortcut(row) }
+            case .close: onDismiss()
+            default: break
+            }
+        }
+    }
+
+    /// The footer: ↩ and Esc. ⌘↩, ⌘↓ and ⌘⇧K are in the actions menu (#99).
     static func footerCommands(model: LaunchaModel, onActivate: @escaping (_ reveal: Bool) -> Void,
                                onEditShortcut: @escaping (LaunchaRow) -> Void,
                                onDismiss: @escaping () -> Void) -> [PanelFooterCommand] {
-        var commands = [PanelFooterCommand("↩", "open") { onActivate(false) }]
-        if model.selectedRow?.revealURL != nil {
-            commands.append(.init("⌘↩", "reveal", spoken: "show in Finder") { onActivate(true) })
-        }
-        if model.canJumpToFiles {
-            commands.append(.init("⌘↓", "files", spoken: "jump to files") { model.selectFirstFile() })
-        }
-        if model.selectedRow?.shortcutTarget != nil {
-            commands.append(.init("⌘⇧K", "shortcut", spoken: "set global shortcut") {
-                if let row = model.selectedRow { onEditShortcut(row) }
-            })
-        }
-        commands.append(.init("esc", "pull up", spoken: "close") { onDismiss() })
-        return commands
+        actions(model: model, onActivate: onActivate, onEditShortcut: onEditShortcut, onDismiss: onDismiss).footerCommands
     }
 }
 
@@ -56,7 +65,7 @@ private struct LaunchaCard: View {
     let onActivate: (_ reveal: Bool) -> Void
     let onDismiss: () -> Void
     let onEditShortcut: (LaunchaRow) -> Void
-    let onOpenSettings: (() -> Void)?
+    let onShowActions: (() -> Void)?
     @Environment(\.panelTextScale) private var scale
 
     var body: some View {
@@ -87,7 +96,7 @@ private struct LaunchaCard: View {
             notices
             PanelFooter(commands: LaunchaView.footerCommands(model: model, onActivate: onActivate,
                                                              onEditShortcut: onEditShortcut, onDismiss: onDismiss),
-                        settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
+                        settings: onShowActions.map { PanelFooterSettings.actions($0) })
             }
         }
         .foregroundStyle(Color.tingInk)

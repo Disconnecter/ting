@@ -27,6 +27,8 @@ final class ClipbawdPanel: BobukPanel {
     var onDelete: (() -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
+    /// ⌘K: the actions menu.
+    var onShowActions: (() -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 600), kind: .launcher)
@@ -65,6 +67,8 @@ final class ClipbawdPanel: BobukPanel {
         case delete
         /// ⌘,: open Settings.
         case settings
+        /// ⌘K: the actions menu.
+        case actions
     }
 
     /// nil leaves the key to BobukPanel (text commands, ⌘⌫ in the field, ⌘W, swallowing the rest).
@@ -73,6 +77,7 @@ final class ClipbawdPanel: BobukPanel {
         if flags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
            keyCode == VirtualKey.delete { return .delete }
         if SettingsOpener.isShortcut(latin: latin, flags: flags) { return .settings }
+        if latin == "k", flags.intersection([.command, .shift, .option, .control]) == [.command] { return .actions }
         return nil
     }
 
@@ -85,6 +90,8 @@ final class ClipbawdPanel: BobukPanel {
         case .delete: onDelete?()
         case .settings:
             if !event.isARepeat { onOpenSettings?() }
+        case .actions:
+            if !event.isARepeat { onShowActions?() }
         }
         return true
     }
@@ -162,8 +169,21 @@ final class ClipbawdController: NSObject {
     var onExclude: ((ClipSource) -> Void)?
     /// ⌘, in the panel.
     var onOpenSettings: (() -> Void)?
+    /// The gear or ⌘K: the actions menu over the panel.
+    var onShowActions: (() -> Void)?
 
     var isOpen: Bool { state.isOpen }
+
+    /// The window the actions menu opens over.
+    var actionsWindow: NSWindow? { panel }
+
+    /// The actions of the selected item; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        ClipbawdView.actions(state: state, onChoose: { [weak self] id, paste in self?.choose(id: id, paste: paste) },
+                             onPasteAlternate: { [weak self] in self?.choose(paste: true, alternate: true) },
+                             onRemove: { [weak self] in self?.removeSelected() },
+                             onDismiss: { [weak self] in self?.close() })
+    }
 
     init(history: ClipbawdHistory, presentsWindow: Bool = true, keyboard: MicroAppKeyboard? = nil) {
         state = ClipbawdState(history: history)
@@ -269,7 +289,8 @@ final class ClipbawdController: NSObject {
         state.listHeight = max(200, min(420 * scale, height - 200 * scale))
     }
 
-    private func makePanel() -> ClipbawdPanel {
+    /// Builds the panel without showing it; tests drive its keys.
+    func makePanel() -> ClipbawdPanel {
         let panel = ClipbawdPanel()
         panel.bindTheme(.ting)
         panel.onTextZoom = { [weak self, weak panel] steps in
@@ -286,13 +307,14 @@ final class ClipbawdController: NSObject {
         panel.onPasteAlternate = { [weak self] in self?.choose(paste: true, alternate: true) }
         panel.onDelete = { [weak self] in self?.removeSelected() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        panel.onShowActions = { [weak self] in self?.onShowActions?() }
         let view = ClipbawdView(state: state,
                                   onChoose: { [weak self] id, paste in self?.choose(id: id, paste: paste) },
                                   onPasteAlternate: { [weak self] in self?.choose(paste: true, alternate: true) },
                                   onRemove: { [weak self] in self?.removeSelected() },
                                   onDismiss: { [weak self] in self?.close() },
                                   onExclude: { [weak self] source in self?.exclude(source) },
-                                  onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                                  onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting

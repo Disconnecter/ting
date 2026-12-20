@@ -69,11 +69,13 @@ struct ChattaView: View {
                 .chatSendKey(controller.sendKey)
             }
             Divider()
+            // The send key and Esc; ↑ and ⌘N are in the actions menu (#99), which the gear and ⌘K open.
             ShortcutFooter(
-                [.init(controller.sendKey.label, "send"), .init("esc", "stop"), .init("↑", "history"), .init("⌘N", "new chat")],
+                controller.panelActions().footerHints,
                 palette: tokens.pickerPalette(),
-                settingsHelp: "Settings · ⌘,",
-                onSettings: onSettings
+                settingsLabel: PanelActions.gearLabel,
+                settingsHelp: PanelActions.gearHelp,
+                onSettings: controller.showActions
             )
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -94,6 +96,9 @@ struct ChattaView: View {
         .background {
             Button("") { controller.newChat() }
                 .keyboardShortcut("n", modifiers: .command)
+                .hidden()
+            Button("") { controller.showActions() }
+                .keyboardShortcut("k", modifiers: .command)
                 .hidden()
             // Text zoom, as in any macOS text view: ⌘+ (also ⌘= without Shift), ⌘−, ⌘0.
             Button("") { controller.zoom(by: 1) }

@@ -140,7 +140,10 @@ final class LaunchaPanelKeyRouteTests: XCTestCase {
 
     func testShortcutCommandUsesPhysicalLatinKey() {
         XCTAssertEqual(route(40, "k", [.command, .shift]), .launcha(.editShortcut))
-        XCTAssertEqual(route(40, "k", .command), .swallow)
+        // Plain ⌘K opens the actions menu (#99); ⌥⌘K and ⌃⌘K stay swallowed.
+        XCTAssertEqual(route(40, "k", .command), .launcha(.actions))
+        XCTAssertEqual(route(40, "k", [.command, .option]), .swallow)
+        XCTAssertEqual(route(40, "k", [.command, .control]), .swallow)
     }
 
     func testAppCommandsAreSwallowedAndCommandWCloses() {

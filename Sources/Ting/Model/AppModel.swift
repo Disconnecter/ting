@@ -113,6 +113,7 @@ final class AppModel {
         presentsWindow: presentsWindows,
         setupPromptProvider: { [weak self] in self?.agentPrompt ?? AgentPromptSource.text() },
         openSettings: { [weak self] in self?.openSettingsFromLauncher(page: .chatta) },
+        showActions: { [weak self] in self?.showPanelActions(.chatta) },
         onAllowToolsPermanently: { [weak self] in self?.update { $0.chatta.allowTools = true } },
         onTextScale: { [weak self] scale in self?.update { $0.chatta.textScale = scale } },
         openAIChat: openAIChatSession
@@ -128,6 +129,8 @@ final class AppModel {
     }
     /// True while the gear menu tracks: the launchers stay open but take no keys or hotkeys.
     @ObservationIgnored private(set) var isMenuTracking = false
+    /// The menu-bar item, which also shows the panels' actions menu (the gear and ⌘K).
+    @ObservationIgnored weak var statusMenu: StatusItemController?
     /// The one open micro-app flow: approval, working state and result.
     @ObservationIgnored private let microFlow: MicroAppFlowController
     /// Approves the micro-apps of a locked widget before Launcha shows it.
@@ -237,6 +240,7 @@ final class AppModel {
         launchaModel.onOpenWindowSwitch = { [weak self] in self?.openWindowSwitch() }
         windowSwitch.onRequestAccess = { [weak self] in self?.accessibility.show() }
         windowSwitch.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .windows) }
+        windowSwitch.onShowActions = { [weak self] in self?.showPanelActions(.windowSwitch) }
         windowLayouts.onToast = { [weak self] message in self?.toast.show(message, kind: .warning) }
         windowLayouts.onAccessibilityNeeded = { [weak self] in self?.accessibility.show() }
         microFlow.approvalWarning = { [weak self] id in self?.approvalWarning(forMicroAppID: id) ?? .standard }
@@ -414,7 +418,8 @@ final class AppModel {
         runner.onPlaySound = { [weak self] in
             DispatchQueue.main.async { [weak self] in self?.playSound() }
         }
-        leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
+        leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .bindings) }
+        leader.onShowActions = { [weak self] in self?.showPanelActions(.selecta) }
         leader.onVisibilityChange = { [weak self] open in
             self?.prepareSound(open)
             self?.widgaPanels.setSelectaOpen(open)
@@ -443,15 +448,19 @@ final class AppModel {
             return false
         }
         schedule.onGlanceChanged = { [weak leader] in leader?.updateScheduleGlance() }
-        launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
-        clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
+        launcha.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .activation) }
+        launcha.onShowActions = { [weak self] in self?.showPanelActions(.launcha) }
+        clipbawdPanel.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .clipbawd) }
+        clipbawdPanel.onShowActions = { [weak self] in self?.showPanelActions(.clipbawd) }
         emojja.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .emojja) }
+        emojja.onShowActions = { [weak self] in self?.showPanelActions(.emojja) }
         emojja.onToast = { [weak self] message in self?.toast.show(message, kind: .confirmation) }
         emojja.onPasteError = { [weak self] error in
             if error.needsAccessibility { self?.accessibility.show() }
             self?.toast.show("Copied, not pasted: \(error.localizedDescription)", kind: .warning)
         }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
+        schedule.onShowActions = { [weak self] in self?.showPanelActions(.schedule) }
         launchaModel.onCopyValue = { [weak self] value in self?.copyValue(value) }
         launchaModel.onStartMicro = { [weak self] start in
             switch start {

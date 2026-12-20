@@ -21,6 +21,8 @@ final class SchedulePanel: BobukPanel {
     var onJoin: (() -> Void)?
     var onRefresh: (() -> Void)?
     var onOpenSettings: (() -> Void)?
+    /// ⌘K: the actions menu.
+    var onShowActions: (() -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 620), kind: .launcher)
@@ -41,6 +43,10 @@ final class SchedulePanel: BobukPanel {
             }
             if SettingsOpener.isShortcut(latin: KeyEquivalent.latin(of: event), flags: event.modifierFlags) {
                 if !event.isARepeat { onOpenSettings?() }
+                return true
+            }
+            if PanelActionMenu.isShortcut(event) {
+                if !event.isARepeat { onShowActions?() }
                 return true
             }
             return false
@@ -87,9 +93,17 @@ final class ScheduleController: NSObject {
     private let canOpenAppURL: CanOpenAppURL
     private var openTarget: ScheduleOpenTarget = .mySchedule
     var onOpenSettings: (() -> Void)?
+    /// The gear or ⌘K: the actions menu over the panel.
+    var onShowActions: (() -> Void)?
     var onGlanceChanged: (() -> Void)?
 
     var isOpen: Bool { model.isOpen }
+
+    /// The actions of the panel and its selected event; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        ScheduleView.actions(model: model, onJoinSelected: { [weak self] in self?.join() },
+                             onRefresh: { [weak self] in self?.refresh() }, onClose: { [weak self] in self?.close() })
+    }
 
     init(model: ScheduleModel, presentsWindow: Bool = true,
          canOpenAppURL: CanOpenAppURL? = nil, openURL: OpenURL? = nil,
@@ -347,6 +361,7 @@ final class ScheduleController: NSObject {
         panel.onJoin = { [weak self] in self?.join() }
         panel.onRefresh = { [weak self] in self?.refresh() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        panel.onShowActions = { [weak self] in self?.onShowActions?() }
         let view = ScheduleView(model: model,
                                 onRefresh: { [weak self] in self?.refresh() },
                                 onRequestAccess: { [weak self] in self?.requestAccess() },
@@ -355,7 +370,7 @@ final class ScheduleController: NSObject {
                                 onJoin: { [weak self] id in self?.join(rowID: id) },
                                 onJoinSelected: { [weak self] in self?.join() },
                                 onClose: { [weak self] in self?.close() },
-                                onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                                onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting

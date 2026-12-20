@@ -16,6 +16,8 @@ final class LeaderPanel: BobukPanel {
     var onKeyUp: ((NSEvent) -> Void)?
     /// ⌘,: open Settings.
     var onOpenSettings: (() -> Void)?
+    /// ⌘K: the actions menu.
+    var onShowActions: (() -> Void)?
     var scheduleShortcuts: Set<Hotkey> = []
 
     init() {
@@ -41,11 +43,15 @@ final class LeaderPanel: BobukPanel {
     }
 
     /// AppKit also offers plain keys and arrows here before `sendEvent`: they must reach
-    /// `onKeyDown`, so only ⌘ shortcuts are handled here (⌘, opens Settings; BobukPanel
-    /// swallows the rest, so ⌘Q does not quit Ting while the menu is up).
+    /// `onKeyDown`, so only ⌘ shortcuts are handled here (⌘K opens the actions menu, ⌘, Settings;
+    /// BobukPanel swallows the rest, so ⌘Q does not quit Ting while the menu is up).
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
         if let steps = PanelTextScale.zoomSteps(event), let onTextZoom { onTextZoom(steps); return true }
+        if PanelActionMenu.isShortcut(event) {
+            if !event.isARepeat { onShowActions?() }
+            return true
+        }
         if SettingsOpener.isShortcut(latin: KeyEquivalent.latin(of: event), flags: event.modifierFlags) {
             if !event.isARepeat { onOpenSettings?() }
             return true
@@ -162,6 +168,47 @@ enum LeaderCommand: Equatable {
     case back
     /// Esc: closes the menu.
     case escape
+
+    /// The key's command for an action of the actions menu or the footer.
+    init?(_ id: PanelActionID) {
+        switch id {
+        case .open: self = .open
+        case .joinMeeting: self = .joinMeeting
+        case .openEvent: self = .openEvent
+        case .jumpTop: self = .jump(.top)
+        case .jumpBottom: self = .jump(.bottom)
+        case .back: self = .back
+        case .close: self = .escape
+        default: return nil
+        }
+    }
+}
+
+extension LeaderSession {
+    /// What the footer and the actions menu offer for the selected row (`PanelActions.selecta`).
+    var actionState: PanelActions.SelectaState {
+        let selected: PanelActions.SelectaState.Selected
+        if let row = selectedScheduleRow {
+            selected = .event(canJoin: scheduleGlance?.join(for: row.event.id) != nil)
+        } else if let row = selectedWidgetRow {
+            selected = .widget(row.lock == .stopped ? "reload" : row.lock == .accessibility ? "allow" : "approve")
+        } else {
+            selected = selectedItem == nil ? .none : .binding
+        }
+        let hasSection = !scheduleRows.isEmpty || !selectableWidgetRows.isEmpty
+        return PanelActions.SelectaState(
+            selected: selected, hasReturnBinding: items.contains { $0.key == "return" },
+            joinKeys: joinScheduleShortcut.display, openEventKeys: openScheduleShortcut.display,
+            section: hasSection ? (scheduleRows.isEmpty ? "widgets" : "calendar") : nil,
+            sectionAtTop: schedulePosition == .top, hasBindings: !items.isEmpty, inGroup: !path.isEmpty)
+    }
+
+    /// The actions with the handler each key calls (`LeaderController.perform`).
+    func panelActions(perform: @escaping (LeaderCommand) -> Void) -> [PanelMenuAction] {
+        PanelMenuAction.list(PanelActions.selecta(actionState)) { id in
+            if let command = LeaderCommand(id) { perform(command) }
+        }
+    }
 }
 
 /// Drives the leader panel with `LeaderMachine`.
@@ -176,6 +223,8 @@ final class LeaderController: NSObject {
     var onDoubleTap: (() -> Void)?
     /// ⌘, in the menu.
     var onOpenSettings: (() -> Void)?
+    /// The gear or ⌘K: the actions menu over the open menu.
+    var onShowActions: (() -> Void)?
     /// The menu opened (true) or closed (false).
     var onVisibilityChange: ((Bool) -> Void)?
     var readScheduleGlance: (() -> ScheduleGlance?)?
@@ -212,6 +261,14 @@ final class LeaderController: NSObject {
     }
 
     var isOpen: Bool { machine.isOpen }
+
+    /// The window the actions menu opens over.
+    var actionsWindow: NSWindow? { panel }
+
+    /// The actions of the open menu and its selected row; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        session.panelActions { [weak self] command in self?.perform(command) }
+    }
 
     func setMicroApps(_ catalog: MicroAppCatalog) {
         if session.microApps != catalog { session.microApps = catalog }
@@ -641,7 +698,8 @@ extension LeaderController {
         onVisibilityChange?(false)
     }
 
-    private func makePanel() -> LeaderPanel {
+    /// Builds the panel without showing it; tests drive its keys.
+    func makePanel() -> LeaderPanel {
         let panel = LeaderPanel()
         panel.bindTheme(.ting)
         panel.onTextZoom = { [weak self] steps in
@@ -656,6 +714,7 @@ extension LeaderController {
         }
         panel.onKeyDown = { [weak self] event in self?.handleKeyDown(event) }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        panel.onShowActions = { [weak self] in self?.onShowActions?() }
         panel.onKeyUp = { [weak self] event in
             guard let self else { return }
             for (source, code) in self.leaderKeyCodes where code == event.keyCode { self.leaderReleased(source) }
@@ -666,7 +725,7 @@ extension LeaderController {
                                   onCommand: { [weak self] command in self?.perform(command) },
                                   onSelectWidgetRow: { [weak self] row in self?.openWidgetRow(row) },
                                   onDismiss: { [weak self] in self?.close() },
-                                  onOpenSettings: { [weak self] in self?.onOpenSettings?() })
+                                  onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = [.intrinsicContentSize]
         panel.contentView = hosting

@@ -12,24 +12,39 @@ struct ScheduleView: View {
     /// ↩: join the selected event's meeting.
     let onJoinSelected: () -> Void
     let onClose: () -> Void
-    let onOpenSettings: () -> Void
+    /// The gear: the actions menu.
+    let onShowActions: () -> Void
 
     var body: some View {
         ScheduleCard(model: model, onRefresh: onRefresh, onRequestAccess: onRequestAccess,
                      onOpenPrivacy: onOpenPrivacy, onSelect: onSelect, onJoin: onJoin,
-                     onOpenSettings: onOpenSettings,
-                     footer: Self.footerCommands(onJoinSelected: onJoinSelected, onRefresh: onRefresh, onClose: onClose))
+                     onShowActions: onShowActions,
+                     footer: Self.actions(model: model, onJoinSelected: onJoinSelected, onRefresh: onRefresh,
+                                          onClose: onClose).footerCommands)
             .tingPanelTextScale()
     }
 
-    static func footerCommands(onJoinSelected: @escaping () -> Void, onRefresh: @escaping () -> Void,
-                               onClose: @escaping () -> Void) -> [PanelFooterCommand] {
-        [.init("↩", "join", spoken: "join the selected meeting", perform: onJoinSelected),
-         .init("⌘R", "refresh", perform: onRefresh),
-         .init("esc", "close", perform: onClose)]
+    /// What My Schedule and its selected event can do (`PanelActions.schedule`), each with the handler
+    /// its key calls: ↩ `onJoinSelected`, ⌘R `onRefresh`, Esc `onClose`.
+    static func actions(model: ScheduleModel, onJoinSelected: @escaping () -> Void, onRefresh: @escaping () -> Void,
+                        onClose: @escaping () -> Void) -> [PanelMenuAction] {
+        let state = PanelActions.ScheduleState(hasSelection: model.selectedEvent != nil,
+                                               canJoin: model.selectedEvent?.meeting != nil)
+        return PanelMenuAction.list(PanelActions.schedule(state)) { id in
+            switch id {
+            case .join: onJoinSelected()
+            case .refresh: onRefresh()
+            case .close: onClose()
+            default: break
+            }
+        }
     }
 
-    static let settingsLabel = "Schedule settings"
+    /// The footer: ↩ and Esc. ⌘R is in the actions menu (#99) and on the header's refresh button.
+    static func footerCommands(model: ScheduleModel, onJoinSelected: @escaping () -> Void, onRefresh: @escaping () -> Void,
+                               onClose: @escaping () -> Void) -> [PanelFooterCommand] {
+        actions(model: model, onJoinSelected: onJoinSelected, onRefresh: onRefresh, onClose: onClose).footerCommands
+    }
 }
 
 private struct ScheduleCard: View {
@@ -39,7 +54,7 @@ private struct ScheduleCard: View {
     let onOpenPrivacy: () -> Void
     let onSelect: (String) -> Void
     let onJoin: (String) -> Void
-    let onOpenSettings: () -> Void
+    let onShowActions: () -> Void
     let footer: [PanelFooterCommand]
     @Environment(\.panelTextScale) private var scale
 
@@ -60,9 +75,7 @@ private struct ScheduleCard: View {
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            PanelFooter(commands: footer,
-                        settings: PanelFooterSettings(label: ScheduleView.settingsLabel,
-                                                      help: "\(ScheduleView.settingsLabel) · ⌘,", action: onOpenSettings))
+            PanelFooter(commands: footer, settings: .actions(onShowActions))
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)

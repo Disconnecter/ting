@@ -78,7 +78,7 @@ import BobukUI
             controller.session.selection = try XCTUnwrap(controller.session.selectionIndex(forScheduleEventID: "team-sync"))
             XCTAssertEqual(controller.session.selectedScheduleRow?.kind, .next)
             try render(LeaderMenuView(session: controller.session, onSelect: { _ in XCTFail("Unexpected action") }, onCommand: { _ in },
-                                      onDismiss: {}, onOpenSettings: {}),
+                                      onDismiss: {}, onShowActions: {}),
                        name: "selecta-schedule-\(position.rawValue)", width: 340)
         }
     }
@@ -127,7 +127,7 @@ import BobukUI
         session.leader = "f13"
         session.items = [.url("n", "Project Notes", "https://example.com/notes")]
         try render(LeaderMenuView(session: session, onSelect: { _ in }, onCommand: { _ in },
-                                      onDismiss: {}, onOpenSettings: {}),
+                                      onDismiss: {}, onShowActions: {}),
                    name: "ting-selecta-150", width: LeaderController.width * 1.5)
         #if DEBUG
         // ⌘+ no longer widens the panel beyond its minimum width, which grows with the text scale; a wider dragged size stays.
@@ -138,7 +138,7 @@ import BobukUI
         for scale in [1.5, 2.0] {
             PanelTextScale.ting.value = scale
             try render(ScheduleView(model: schedule, onRefresh: {}, onRequestAccess: {}, onOpenPrivacy: {}, onSelect: { _ in },
-                                    onJoin: { _ in }, onJoinSelected: {}, onClose: {}, onOpenSettings: {}),
+                                    onJoin: { _ in }, onJoinSelected: {}, onClose: {}, onShowActions: {}),
                        name: "ting-schedule-\(Int(scale * 100))", width: SchedulePanelSize.minimumWidth(textScale: scale),
                        maxHeight: 1_200)
         }
@@ -163,7 +163,7 @@ import BobukUI
         PanelTextScale.ting.value = 1
         func card() -> ScheduleView {
             ScheduleView(model: schedule, onRefresh: {}, onRequestAccess: {}, onOpenPrivacy: {}, onSelect: { _ in },
-                         onJoin: { _ in }, onJoinSelected: {}, onClose: {}, onOpenSettings: {})
+                         onJoin: { _ in }, onJoinSelected: {}, onClose: {}, onShowActions: {})
         }
         for dark in [false, true] {
             ThemeStore.ting.appearance = dark ? .dark : .light
@@ -212,15 +212,15 @@ import BobukUI
             NSApp.appearance = ThemeStore.ting.chromeAppearance
             let suffix = presetID == "amber" ? (dark ? "dark" : "light") : "\(presetID)-\(dark ? "dark" : "light")"
             try render(LeaderMenuView(session: session, onSelect: { _ in XCTFail("Unexpected action") }, onCommand: { _ in },
-                                      onDismiss: {}, onOpenSettings: {}),
+                                      onDismiss: {}, onShowActions: {}),
                        name: "ting-selecta-\(suffix)", width: 340)
-            try render(LaunchaView(model: model, chrome: chrome, onActivate: { _ in XCTFail("Unexpected action") }, onDismiss: {}, onOpenSettings: {}),
+            try render(LaunchaView(model: model, chrome: chrome, onActivate: { _ in XCTFail("Unexpected action") }, onDismiss: {}, onShowActions: {}),
                        name: "ting-launcha-\(suffix)", width: 460)
         }
         let previousScale = PanelTextScale.ting.value
         defer { PanelTextScale.ting.value = previousScale }
         PanelTextScale.ting.value = 1.5
-        try render(LaunchaView(model: model, chrome: chrome, onActivate: { _ in XCTFail("Unexpected action") }, onDismiss: {}, onOpenSettings: {}),
+        try render(LaunchaView(model: model, chrome: chrome, onActivate: { _ in XCTFail("Unexpected action") }, onDismiss: {}, onShowActions: {}),
                    name: "ting-launcha-150", width: LaunchaController.cardWidth * 1.5)
     }
 }

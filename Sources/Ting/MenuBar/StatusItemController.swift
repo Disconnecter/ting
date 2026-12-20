@@ -24,6 +24,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         statusItem = makesStatusItem ? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) : nil
         super.init()
         Self.current = self
+        model.statusMenu = self
         statusItem?.button?.image = StatusIcon.image
         statusItem?.button?.setAccessibilityLabel("Ting")
         let menu = NSMenu()
@@ -52,26 +53,55 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     // MARK: Menu
 
+    /// Shows a menu and blocks while it tracks; tests replace it and never put a menu on screen.
+    var presentMenu: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
+
     /// A separate menu instance uses exactly the tray's builder and action targets.
     /// `present` shows the menu and blocks while it tracks; tests replace it.
-    func popUp(from view: NSView,
-               present: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }) {
+    func popUp(from view: NSView, present: ((NSMenu, NSPoint) -> Void)? = nil) {
         guard let window = view.window else { return }
         let screenPoint = window.convertPoint(toScreen: view.convert(NSPoint(x: 0, y: view.bounds.maxY), to: nil))
         let menu = NSMenu()
         menu.delegate = self
         menuNeedsUpdate(menu)
-        // The launcher stays open under the menu. It ignores keys and hotkeys while the menu
-        // tracks, so they go to the menu only.
+        track(menu, at: screenPoint, present: present ?? presentMenu)
+    }
+
+    /// The actions menu of a panel (#99), over the panel: its actions, Settings… for its page, then
+    /// the status menu's items for panels. The chosen item runs after the menu closed.
+    /// Returns the menu, for tests; nil when another menu already tracks.
+    @discardableResult
+    func popUpActions(_ kind: PanelKind, actions: [PanelMenuAction], in window: NSWindow?,
+                      openSettings: @escaping () -> Void) -> PanelActionMenu? {
+        guard !model.isMenuTracking else { return nil }
+        let menu = PanelActionMenu(kind: kind, actions: actions, openSettings: openSettings, shared: panelMenuItems())
+        track(menu.menu, at: PanelActionMenu.anchor(in: window, event: NSApp.currentEvent), present: presentMenu)
+        menu.runChosen()
+        return menu
+    }
+
+    /// The panels stay open under the menu. They ignore keys and hotkeys while it tracks, so keys
+    /// (Esc too) go to the menu only; then they take keys again.
+    private func track(_ menu: NSMenu, at point: NSPoint, present: (NSMenu, NSPoint) -> Void) {
         model.beginMenuTracking()
-        present(menu, screenPoint)
+        present(menu, point)
         model.endMenuTracking()
+    }
+
+    /// The status menu's items that a panel's actions menu repeats: open the panels, Pause Ting,
+    /// Needs Attention and Tools.
+    func panelMenuItems() -> [NSMenuItem] {
+        var items = openPanelItems(includingPoppaAndWindows: false)
+        items.append(.separator())
+        items.append(pauseItem())
+        items.append(.separator())
+        if let attention = attentionItem() { items.append(attention) }
+        items.append(toolsItem())
+        return items
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let problems = NSMenu(title: "Needs Attention")
-
         let leaderItem = NSMenuItem(title: "Leader: \(model.leaderDisplay)", action: nil, keyEquivalent: "")
         if model.needsLeader {
             leaderItem.title = "Leader: Not set — Choose…"
@@ -79,6 +109,63 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             leaderItem.target = self
         }
         menu.addItem(leaderItem)
+        menu.addItem(.separator())
+        openPanelItems().forEach(menu.addItem)
+        menu.addItem(.separator())
+        menu.addItem(pauseItem())
+        menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(showSettings), key: ","))
+        if let attention = attentionItem() { menu.addItem(attention) }
+        menu.addItem(toolsItem())
+
+        menu.addItem(.separator())
+        let info = NSMenu(title: "Ting")
+        info.addItem(item("About Ting", #selector(showAbout)))
+        if let title = UpdateService.shared.menuTitle {
+            info.addItem(item(title, #selector(checkForUpdates)))
+        }
+        let infoItem = NSMenuItem(title: "Ting", action: nil, keyEquivalent: "")
+        infoItem.submenu = info
+        menu.addItem(infoItem)
+        menu.addItem(item("Quit Ting", #selector(quit), key: "q"))
+    }
+
+    /// Open launcha, Clipbawd (when on), My Schedule, Chatta and Emojja, Fire Poppa, Switch Window:
+    /// each with its hotkey when it works, without an action (disabled) while paused.
+    private func openPanelItems(includingPoppaAndWindows: Bool = true) -> [NSMenuItem] {
+        var items = [openItem("Open launcha", #selector(openLauncha), model.config.launcha.hotkey, model.launchaHotkeyProblem)]
+        // Off in Settings: no menu item at all.
+        if model.config.clipbawd.enabled {
+            items.append(openItem("Open Clipbawd", #selector(openClipbawd), model.config.clipbawd.hotkey, model.clipbawdHotkeyProblem))
+        }
+        items.append(openItem("Open My Schedule", #selector(openSchedule), model.config.schedule.hotkey, model.scheduleHotkeyProblem))
+        items.append(openItem("Open Chatta", #selector(openChatta), model.config.chatta.hotkey, model.chattaHotkeyProblem))
+        items.append(openItem("Open Emojja", #selector(openEmojja), model.config.emojja.hotkey, model.emojjaHotkeyProblem))
+        guard includingPoppaAndWindows else { return items }
+        items.append(openItem("Fire Poppa", #selector(firePoppa), model.config.poppa.hotkey, model.poppaHotkeyProblem))
+        items.append(openItem("Switch Window", #selector(openWindowSwitch), model.config.windowSwitch.hotkey,
+                              model.windowSwitchHotkeyProblem))
+        return items
+    }
+
+    private func openItem(_ title: String, _ action: Selector, _ hotkey: Hotkey?, _ problem: String?) -> NSMenuItem {
+        let item = item(title, action)
+        if let hotkey, problem == nil { item.title = "\(title) (\(hotkey.display))" }
+        // Menu items auto-enable: without an action the item is disabled while paused.
+        if model.isPaused { item.action = nil }
+        return item
+    }
+
+    private func pauseItem() -> NSMenuItem {
+        let pause = item("Pause Ting", #selector(togglePause))
+        pause.state = model.isPaused ? .on : .off
+        return pause
+    }
+
+    /// Needs Attention: every problem of the config, the hotkeys, the micro-apps and the clipboard
+    /// history, then Open Settings…; nil when there is none.
+    private func attentionItem() -> NSMenuItem? {
+        let problems = NSMenu(title: "Needs Attention")
         if let problem = model.hotkeyProblem {
             problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
         }
@@ -101,94 +188,26 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 : "\(files) micro-app files have errors. See Settings › Micro-apps."
             problems.addItem(note(text, symbol: "exclamationmark.triangle"))
         }
-
-        menu.addItem(.separator())
-        let launcha = item("Open launcha", #selector(openLauncha))
-        if let hotkey = model.config.launcha.hotkey, model.launchaHotkeyProblem == nil {
-            launcha.title = "Open launcha (\(hotkey.display))"
-        }
-        // Menu items auto-enable: without an action the item is disabled while paused.
-        if model.isPaused { launcha.action = nil }
-        menu.addItem(launcha)
-        if let problem = model.launchaHotkeyProblem {
+        let hotkeyProblems = [model.launchaHotkeyProblem,
+                              model.config.clipbawd.enabled ? model.clipbawdHotkeyProblem : nil,
+                              model.scheduleHotkeyProblem, model.chattaHotkeyProblem, model.emojjaHotkeyProblem,
+                              model.poppaHotkeyProblem, model.windowSwitchHotkeyProblem]
+        for problem in hotkeyProblems.compactMap({ $0 }) {
             problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
         }
-        // Off in Settings: no menu item at all.
-        if model.config.clipbawd.enabled {
-            let clipbawd = item("Open Clipbawd", #selector(openClipbawd))
-            if let hotkey = model.config.clipbawd.hotkey, model.clipbawdHotkeyProblem == nil {
-                clipbawd.title = "Open Clipbawd (\(hotkey.display))"
-            }
-            if model.isPaused { clipbawd.action = nil }
-            menu.addItem(clipbawd)
-            if let problem = model.clipbawdHotkeyProblem {
-                problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
-            }
-        }
-        let schedule = item("Open My Schedule", #selector(openSchedule))
-        if let hotkey = model.config.schedule.hotkey, model.scheduleHotkeyProblem == nil {
-            schedule.title = "Open My Schedule (\(hotkey.display))"
-        }
-        if model.isPaused { schedule.action = nil }
-        menu.addItem(schedule)
-        if let problem = model.scheduleHotkeyProblem {
-            problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
-        }
-        let chatta = item("Open Chatta", #selector(openChatta))
-        if let hotkey = model.config.chatta.hotkey, model.chattaHotkeyProblem == nil {
-            chatta.title = "Open Chatta (\(hotkey.display))"
-        }
-        if model.isPaused { chatta.action = nil }
-        menu.addItem(chatta)
-        if let problem = model.chattaHotkeyProblem {
-            problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
-        }
-        let emojja = item("Open Emojja", #selector(openEmojja))
-        if let hotkey = model.config.emojja.hotkey, model.emojjaHotkeyProblem == nil {
-            emojja.title = "Open Emojja (\(hotkey.display))"
-        }
-        if model.isPaused { emojja.action = nil }
-        menu.addItem(emojja)
-        if let problem = model.emojjaHotkeyProblem {
-            problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
-        }
-        let poppa = item("Fire Poppa", #selector(firePoppa))
-        if let hotkey = model.config.poppa.hotkey, model.poppaHotkeyProblem == nil {
-            poppa.title = "Fire Poppa (\(hotkey.display))"
-        }
-        if model.isPaused { poppa.action = nil }
-        menu.addItem(poppa)
-        if let problem = model.poppaHotkeyProblem {
-            problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
-        }
-        let windowSwitch = item("Switch Window", #selector(openWindowSwitch))
-        if let hotkey = model.config.windowSwitch.hotkey, model.windowSwitchHotkeyProblem == nil {
-            windowSwitch.title = "Switch Window (\(hotkey.display))"
-        }
-        if model.isPaused { windowSwitch.action = nil }
-        menu.addItem(windowSwitch)
-        if let problem = model.windowSwitchHotkeyProblem {
-            problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
-        }
-
-        menu.addItem(.separator())
-        let pause = item("Pause Ting", #selector(togglePause))
-        pause.state = model.isPaused ? .on : .off
-        menu.addItem(pause)
-
-        menu.addItem(.separator())
-        menu.addItem(item("Settings…", #selector(showSettings), key: ","))
         if let error = model.clipbawd.storageError {
             problems.addItem(note(error, symbol: "exclamationmark.triangle"))
         }
-        if !problems.items.isEmpty {
-            problems.addItem(.separator())
-            problems.addItem(item("Open Settings…", #selector(showSettings)))
-            let attention = NSMenuItem(title: "Needs Attention", action: nil, keyEquivalent: "")
-            attention.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
-            attention.submenu = problems
-            menu.addItem(attention)
-        }
+        guard !problems.items.isEmpty else { return nil }
+        problems.addItem(.separator())
+        problems.addItem(item("Open Settings…", #selector(showSettings)))
+        let attention = NSMenuItem(title: "Needs Attention", action: nil, keyEquivalent: "")
+        attention.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        attention.submenu = problems
+        return attention
+    }
+
+    private func toolsItem() -> NSMenuItem {
         let tools = NSMenu(title: "Tools")
         tools.addItem(item("Open Config File", #selector(openConfig)))
         tools.addItem(item("Configure Ting with Chatta", #selector(configureWithChatta)))
@@ -196,18 +215,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         tools.addItem(item("Reload Config and Micro-apps", #selector(reloadConfig)))
         let toolsItem = NSMenuItem(title: "Tools", action: nil, keyEquivalent: "")
         toolsItem.submenu = tools
-        menu.addItem(toolsItem)
-
-        menu.addItem(.separator())
-        let info = NSMenu(title: "Ting")
-        info.addItem(item("About Ting", #selector(showAbout)))
-        if let title = UpdateService.shared.menuTitle {
-            info.addItem(item(title, #selector(checkForUpdates)))
-        }
-        let infoItem = NSMenuItem(title: "Ting", action: nil, keyEquivalent: "")
-        infoItem.submenu = info
-        menu.addItem(infoItem)
-        menu.addItem(item("Quit Ting", #selector(quit), key: "q"))
+        return toolsItem
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {

@@ -52,6 +52,8 @@ final class ChattaController: NSObject, NSWindowDelegate {
     @ObservationIgnored private let setupPromptProvider: () -> String
     @ObservationIgnored private let resourcesDirectory: () -> URL?
     @ObservationIgnored let openSettings: () -> Void
+    /// The gear or ⌘K: the actions menu over the window.
+    @ObservationIgnored let showActions: () -> Void
     @ObservationIgnored private let onAllowToolsPermanently: (() -> Void)?
     @ObservationIgnored private let customClientFactory: ((ChattaMode, ACPAgentPreset, Bool, ACPAccessPolicy) throws -> ACPClient)?
     @ObservationIgnored let preferences: AgentChatPreferences
@@ -120,6 +122,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
         setupPromptProvider: @escaping () -> String = { AgentPromptSource.text() },
         resourcesDirectory: (() -> URL?)? = nil,
         openSettings: (() -> Void)? = nil,
+        showActions: (() -> Void)? = nil,
         onAllowToolsPermanently: (() -> Void)? = nil,
         onTextScale: ((Double) -> Void)? = nil,
         preferences: AgentChatPreferences? = nil,
@@ -140,6 +143,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
                 .map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         }
         self.openSettings = openSettings ?? { SettingsOpener.open(page: .chatta) }
+        self.showActions = showActions ?? {}
         self.onAllowToolsPermanently = onAllowToolsPermanently
         self.onTextScale = onTextScale
         self.customClientFactory = customClientFactory
@@ -322,6 +326,53 @@ final class ChattaController: NSObject, NSWindowDelegate {
         } else {
             session.requestComposerFocus()
         }
+    }
+
+    // MARK: - Actions menu
+
+    /// The window the actions menu opens over.
+    var actionsWindow: NSWindow? { window }
+
+    /// What the footer and the actions menu offer (`PanelActions.chatta`).
+    var actionState: PanelActions.ChattaState {
+        PanelActions.ChattaState(
+            sendKeys: sendKey.label,
+            canSend: usesOpenAIChat ? openAIChat.canSend && openAIConnection != nil : session.canSend,
+            hasHistory: !(usesOpenAIChat ? openAIChat.history.entries : session.promptHistory).isEmpty)
+    }
+
+    /// The actions of the chat; each runs what its key does.
+    func panelActions() -> [PanelMenuAction] {
+        PanelMenuAction.list(PanelActions.chatta(actionState)) { [weak self] id in
+            guard let self else { return }
+            switch id {
+            case .send: self.sendDraft()
+            case .previousPrompt: self.recallPreviousPrompt()
+            case .newChat: self.newChat()
+            case .stop: self.stop()
+            default: break
+            }
+        }
+    }
+
+    /// The send key: the draft goes to the agent or the API.
+    func sendDraft() {
+        if usesOpenAIChat {
+            openAIChat.send(openAIConnection, workspace: localWorkspace)
+        } else {
+            session.send()
+        }
+    }
+
+    /// ↑ in an empty composer: the previous prompt.
+    func recallPreviousPrompt() {
+        _ = usesOpenAIChat ? openAIChat.recallPreviousPrompt() : session.recallPreviousPrompt()
+        if presentsWindow { requestComposerFocus() }
+    }
+
+    /// Esc: stops the reply.
+    func stop() {
+        if usesOpenAIChat { openAIChat.stop() } else { session.stop() }
     }
 
     /// Toggles agent tools for the current Chat session and reconnects if active.

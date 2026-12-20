@@ -10,7 +10,8 @@ struct WindowSwitchView: View {
     let onChoose: (Int) -> Void
     let onDismiss: () -> Void
     let onRequestAccess: () -> Void
-    var onOpenSettings: (() -> Void)? = nil
+    /// The gear: the actions menu.
+    var onShowActions: (() -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -18,10 +19,28 @@ struct WindowSwitchView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            WindowSwitchCard(state: state, onChoose: onChoose, onRequestAccess: onRequestAccess, onOpenSettings: onOpenSettings)
+            WindowSwitchCard(state: state, onChoose: onChoose, onRequestAccess: onRequestAccess, onShowActions: onShowActions,
+                             footer: Self.actions(state: state, onChoose: { if let index = state.selection { onChoose(index) } },
+                                                  onDismiss: onDismiss).footerHints)
                 .padding(.top, 8)
         }
         .tingPanelTextScale()
+    }
+
+    /// What the list and its selected window can do (`PanelActions.windowSwitch`), each with the
+    /// handler its key calls: ↩ `onChoose`, ↑ ↓ `move`, Esc `onDismiss`.
+    static func actions(state: WindowSwitchState, onChoose: @escaping () -> Void,
+                        onDismiss: @escaping () -> Void) -> [PanelMenuAction] {
+        let actionState = PanelActions.WindowSwitchState(hasSelection: state.selected != nil, rowCount: state.rows.count)
+        return PanelMenuAction.list(PanelActions.windowSwitch(actionState)) { id in
+            switch id {
+            case .switchWindow: onChoose()
+            case .previousRow: state.move(by: -1)
+            case .nextRow: state.move(by: 1)
+            case .close: onDismiss()
+            default: break
+            }
+        }
     }
 }
 
@@ -29,7 +48,9 @@ private struct WindowSwitchCard: View {
     @Bindable var state: WindowSwitchState
     let onChoose: (Int) -> Void
     let onRequestAccess: () -> Void
-    let onOpenSettings: (() -> Void)?
+    let onShowActions: (() -> Void)?
+    /// ↩ and Esc; ↑ ↓ are in the actions menu (#99).
+    let footer: [ShortcutHint]
     @Environment(\.panelTextScale) private var scale
     @State private var icons = LaunchaIconCache()
 
@@ -53,10 +74,11 @@ private struct WindowSwitchCard: View {
                 results
             }
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↑↓", "select"), .init("↩", "switch"), .init("esc", "close")],
+            ShortcutFooter(footer,
                            palette: TingPickerStyle.palette,
-                           settingsHelp: "Settings · ⌘,",
-                           onSettings: onOpenSettings)
+                           settingsLabel: PanelActions.gearLabel,
+                           settingsHelp: PanelActions.gearHelp,
+                           onSettings: onShowActions)
                 .padding(.top, 10)
         }
         .foregroundStyle(Color.tingInk)

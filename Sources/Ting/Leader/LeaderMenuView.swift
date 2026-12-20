@@ -14,7 +14,8 @@ struct LeaderMenuView: View {
     let onCommand: (LeaderCommand) -> Void
     var onSelectWidgetRow: (WidgetPanelRow) -> Void = { _ in }
     let onDismiss: () -> Void
-    var onOpenSettings: (() -> Void)? = nil
+    /// The gear: the actions menu.
+    var onShowActions: (() -> Void)? = nil
 
     var body: some View {
         ZStack {
@@ -24,7 +25,7 @@ struct LeaderMenuView: View {
                 .onTapGesture(perform: onDismiss)
             SoundList(session: session, onSelect: onSelect, onSelectSchedule: onSelectSchedule,
                       footer: Self.footerCommands(session: session, onCommand: onCommand),
-                      onSelectWidgetRow: onSelectWidgetRow, onOpenSettings: onOpenSettings)
+                      onSelectWidgetRow: onSelectWidgetRow, onShowActions: onShowActions)
                 // With macOS keyboard navigation on, AppKit focuses a row or the gear when the panel
                 // becomes key and draws its ring beside Ting's own selection, which ↑↓ move (#46).
                 .focusEffectDisabled()
@@ -35,36 +36,10 @@ struct LeaderMenuView: View {
 }
 
 extension LeaderMenuView {
-    /// The footer: what ↩ and the event shortcuts do for the selected row (#42 review), the section
-    /// jumps while the calendar or the widgets show, and ← in a group. No ↑↓ hint: arrows in a list are expected (#98).
+    /// The footer: what ↩ and the event shortcuts do for the selected row (#42 review), and Esc. The
+    /// section jumps and ← are in the actions menu (#99). No ↑↓ hint: arrows in a list are expected (#98).
     static func footerCommands(session: LeaderSession, onCommand: @escaping (LeaderCommand) -> Void) -> [PanelFooterCommand] {
-        var commands: [PanelFooterCommand] = []
-        if let row = session.selectedScheduleRow {
-            if session.scheduleGlance?.join(for: row.event.id) != nil {
-                commands.append(.init(session.joinScheduleShortcut.display, "join", spoken: "join the meeting") { onCommand(.joinMeeting) })
-            }
-            commands.append(.init(session.openScheduleShortcut.display, "open", spoken: "open the event") { onCommand(.openEvent) })
-        } else if let row = session.selectedWidgetRow {
-            let action = row.lock == .stopped ? "reload" : row.lock == .accessibility ? "allow" : "approve"
-            commands.append(.init("↩", action, spoken: "\(action) the widget") { onCommand(.open) })
-        } else {
-            commands.append(.init("↩", "open") { onCommand(.open) })
-        }
-        if !session.scheduleRows.isEmpty || !session.selectableWidgetRows.isEmpty {
-            let calendarAtTop = session.schedulePosition == .top
-            let section = session.scheduleRows.isEmpty ? "widgets" : "calendar"
-            if calendarAtTop || !session.items.isEmpty {
-                let target = calendarAtTop ? section : "bindings"
-                commands.append(.init("⌘↑", target, spoken: "jump to \(target)") { onCommand(.jump(.top)) })
-            }
-            if !calendarAtTop || !session.items.isEmpty {
-                let target = calendarAtTop ? "bindings" : section
-                commands.append(.init("⌘↓", target, spoken: "jump to \(target)") { onCommand(.jump(.bottom)) })
-            }
-        }
-        if !session.path.isEmpty { commands.append(.init("←", "back") { onCommand(.back) }) }
-        commands.append(.init("esc", "close") { onCommand(.escape) })
-        return commands
+        session.panelActions(perform: onCommand).footerCommands
     }
 }
 
@@ -74,7 +49,7 @@ private struct SoundList: View {
     let onSelectSchedule: (String) -> Void
     let footer: [PanelFooterCommand]
     let onSelectWidgetRow: (WidgetPanelRow) -> Void
-    let onOpenSettings: (() -> Void)?
+    let onShowActions: (() -> Void)?
     @Environment(\.panelTextScale) private var scale
 
     /// My Schedule and the widgets form one section beside the bindings.
@@ -117,7 +92,7 @@ private struct SoundList: View {
                 if session.schedulePosition == .bottom { sectionRows }
             }
             .padding(.horizontal, -8)
-            PanelFooter(commands: footer, settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
+            PanelFooter(commands: footer, settings: onShowActions.map { PanelFooterSettings.actions($0) })
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)

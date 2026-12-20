@@ -1,0 +1,755 @@
+import AppKit
+import XCTest
+import TingCore
+import BobukSystem
+import BobukUI
+@testable import Ting
+
+/// A calendar without EventKit: a meeting in half an hour and an event without a link after it.
+/// Shared by the actions-menu tests.
+actor QuietSchedule: ScheduleServing {
+    let data: ScheduleData
+    private(set) var loads = 0
+
+    init(now: Date = Date()) {
+        let meeting = ScheduleMeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, platform: .googleMeet)
+        data = ScheduleData(access: .fullAccess,
+                            calendars: [ScheduleCalendarInfo(id: "work", title: "Work", source: "iCloud", colorHex: "FF8800")],
+                            events: [ScheduleEvent(id: "sync", calendarID: "work", calendarTitle: "Work", title: "Demo sync",
+                                                   meeting: meeting, start: now.addingTimeInterval(1_800), end: now.addingTimeInterval(3_600)),
+                                     ScheduleEvent(id: "lunch", calendarID: "work", calendarTitle: "Work", title: "Demo lunch",
+                                                   start: now.addingTimeInterval(7_200), end: now.addingTimeInterval(9_000))])
+    }
+
+    func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData {
+        loads += 1
+        return data
+    }
+
+    func requestAccess() async throws -> ScheduleAccess { data.access }
+}
+
+/// The actions menu of Ting's panels (#99): opened by ⌘K and the gear over the open panel, tracked
+/// with the panel's keys suspended, cancelled by Esc, and each item running its key's handler once.
+/// A temporary `TING_CONFIG`, fake hotkeys, isolated pasteboards, fake calendars and windows, and an
+/// injected menu presentation: no window is shown, no menu tracks on screen, no key is posted.
+@MainActor
+final class PanelActionMenuTests: XCTestCase {
+    private var dir: URL!
+    private var savedConfig: String?
+    /// Kept alive for the test: the model holds its status menu weakly.
+    private var statusMenus: [StatusItemController] = []
+
+    override func setUp() async throws {
+        _ = NSApplication.shared
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("ting-panel-menu-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        savedConfig = ProcessInfo.processInfo.environment["TING_CONFIG"]
+        setenv("TING_CONFIG", dir.appendingPathComponent("config.json").path, 1)
+    }
+
+    override func tearDown() async throws {
+        if let savedConfig { setenv("TING_CONFIG", savedConfig, 1) } else { unsetenv("TING_CONFIG") }
+        statusMenus = []
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // MARK: Fixtures
+
+    /// What the injected menu presentation saw, and what Settings opened.
+    private final class Spy {
+        var presented: [NSMenu] = []
+        var pages: [SettingsPage] = []
+        var settings = 0
+        /// Runs while the menu "tracks": a test chooses an item here, or does nothing, as Esc.
+        var whilePresented: (NSMenu) -> Void = { _ in }
+    }
+
+    private func clipHistory(_ texts: [String] = []) -> (ClipbawdHistory, NSPasteboard) {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString))
+        let monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { nil }, secureInput: { false })
+        let history = ClipbawdHistory(monitor: monitor, pasteboard: pasteboard)
+        history.configure(ClipbawdSettings())
+        addTeardownBlock { @MainActor in
+            history.monitor.stop()
+            pasteboard.releaseGlobally()
+        }
+        for text in texts {
+            history.record(ClipCapture(types: [ClipboardTypes.plainText], text: text,
+                                       representations: [ClipRepresentation(type: ClipboardTypes.plainText, data: Data(text.utf8))]))
+        }
+        return (history, pasteboard)
+    }
+
+    /// The app on the temporary config with fake hotkeys, fake Settings openers and an injected menu.
+    private func appModel(register: @escaping (Hotkey, HotkeyService.Slot) -> HotkeyService.Status = { _, _ in .active },
+                          clips: [String] = []) -> (AppModel, StatusItemController, Spy) {
+        let spy = Spy()
+        let model = AppModel(presentsWindows: false, store: ConfigStore(url: dir.appendingPathComponent("config.json")),
+                             hotkeys: HotkeyService(register: register), clipbawd: clipHistory(clips).0,
+                             scheduleService: QuietSchedule(), openWindows: FakeOpenWindows(SampleWindows.all),
+                             accessibilityCheck: { true })
+        model.start()
+        model.update {
+            $0.items = [.url("n", "Project Notes", "https://example.com/notes"),
+                        Item(key: "g", label: "Demo group", action: .group([.url("d", "Docs", "https://example.com/docs"),
+                                                                            .url("e", "Examples", "https://example.com/examples")]))]
+            $0.schedule.showInSelecta = false
+        }
+        model.settingsOpener = { spy.settings += 1 }
+        model.settingsPageOpener = { spy.pages.append($0) }
+        let status = StatusItemController(model: model, makesStatusItem: false, openSettings: { spy.settings += 1 }, openWelcome: {})
+        status.presentMenu = { menu, _ in
+            spy.presented.append(menu)
+            spy.whilePresented(menu)
+        }
+        statusMenus.append(status)
+        return (model, status, spy)
+    }
+
+    private func waitUntil(_ message: String, _ condition: () async -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(3)
+        while !(await condition()) {
+            guard ContinuousClock.now < end else { return XCTFail("Timed out waiting for \(message)") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// Opens the panel of `kind` in the model and builds its real panel without showing it; nil for
+    /// Chatta, whose ⌘K is a SwiftUI shortcut beside its ⌘N.
+    private func open(_ kind: PanelKind, in model: AppModel) async throws -> BobukPanel? {
+        switch kind {
+        case .selecta:
+            model.leader.leaderPressed(at: 1)
+            model.leader.leaderReleased()
+            return model.leader.makePanel()
+        case .launcha:
+            model.launcha.open()
+            return model.launcha.makePanel()
+        case .clipbawd:
+            model.clipbawdPanel.open()
+            return model.clipbawdPanel.makePanel()
+        case .schedule:
+            model.schedule.open()
+            return model.schedule.makePanel()
+        case .emojja:
+            model.emojja.open()
+            return model.emojja.makePanel()
+        case .windowSwitch:
+            model.windowSwitch.open()
+            try await waitUntil("the windows") { !model.windowSwitch.state.rows.isEmpty }
+            return model.windowSwitch.makePanel()
+        case .chatta:
+            return nil
+        }
+    }
+
+    private func isOpen(_ kind: PanelKind, in model: AppModel) -> Bool {
+        switch kind {
+        case .selecta: model.leader.isOpen
+        case .launcha: model.launcha.isOpen
+        case .clipbawd: model.clipbawdPanel.isOpen
+        case .schedule: model.schedule.isOpen
+        case .emojja: model.emojja.isOpen
+        case .windowSwitch: model.windowSwitch.isOpen
+        case .chatta: true
+        }
+    }
+
+    /// What the panel's footer gear calls: the controller's `onShowActions`, or Chatta's `showActions`.
+    private func gear(_ kind: PanelKind, in model: AppModel) -> (() -> Void)? {
+        switch kind {
+        case .selecta: model.leader.onShowActions
+        case .launcha: model.launcha.onShowActions
+        case .clipbawd: model.clipbawdPanel.onShowActions
+        case .schedule: model.schedule.onShowActions
+        case .emojja: model.emojja.onShowActions
+        case .windowSwitch: model.windowSwitch.onShowActions
+        case .chatta: model.chatta.showActions
+        }
+    }
+
+    private func key(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = [], repeat isARepeat: Bool = false,
+                     in window: NSWindow? = nil) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                       windowNumber: window?.windowNumber ?? 0, context: nil, characters: characters,
+                                       charactersIgnoringModifiers: characters, isARepeat: isARepeat, keyCode: code))
+    }
+
+    private func commandK(repeat isARepeat: Bool = false, _ flags: NSEvent.ModifierFlags = .command) throws -> NSEvent {
+        try key(40, flags.contains(.shift) ? "K" : "k", flags, repeat: isARepeat)
+    }
+
+    private func item(_ title: String, in menu: NSMenu) -> NSMenuItem? {
+        for item in menu.items {
+            let shown = PanelActionMenu.title(of: item)
+            if shown == title || shown.hasPrefix(title + " (") { return item }
+            if let submenu = item.submenu, let found = self.item(title, in: submenu) { return found }
+        }
+        return nil
+    }
+
+    /// Chooses an item as a click does while the menu tracks: its action records the choice.
+    private func choose(_ title: String, in menu: NSMenu, file: StaticString = #filePath, line: UInt = #line) {
+        guard let item = item(title, in: menu), let owner = item.menu else {
+            return XCTFail("No \(title) in \(menu.items.map(\.title))", file: file, line: line)
+        }
+        owner.performActionForItem(at: owner.index(of: item))
+    }
+
+    private func titles(_ menu: NSMenu) -> [String] { menu.items.map { $0.isSeparatorItem ? "—" : PanelActionMenu.title(of: $0) } }
+
+    /// A menu built as `popUpActions` builds it, without tracking: a standalone panel's own part.
+    private func menu(_ kind: PanelKind, _ actions: [PanelMenuAction], settings: @escaping () -> Void = {}) -> PanelActionMenu {
+        PanelActionMenu(kind: kind, actions: actions, openSettings: settings, shared: [])
+    }
+
+    /// Chooses `title` in a standalone menu and runs it, as after the menu closed.
+    private func run(_ title: String, _ menu: PanelActionMenu, file: StaticString = #filePath, line: UInt = #line) {
+        choose(title, in: menu.menu, file: file, line: line)
+        menu.runChosen()
+    }
+
+    // MARK: Opening, tracking and Esc
+
+    func testCommandKAndTheGearOpenTheMenuOverEveryPanelWhichStaysOpen() async throws {
+        try XCTSkipUnless(KeyTranslator.latin(40) == "k", "⌘K is read by the Latin layout")
+        let (model, _, spy) = appModel()
+        for kind in PanelKind.allCases {
+            let panel = try await open(kind, in: model)
+            XCTAssertTrue(isOpen(kind, in: model), "\(kind)")
+            var during: [String] = []
+            spy.whilePresented = { _ in
+                during = ["tracking \(model.isMenuTracking)", "open \(self.isOpen(kind, in: model))",
+                          "suspended \(panel?.isDismissalSuspended ?? true)"]
+            }
+            let before = spy.presented.count
+            if let panel {
+                XCTAssertTrue(panel.performKeyEquivalent(with: try commandK()), "\(kind): ⌘K is taken")
+            } else {
+                model.chatta.showActions()
+            }
+            XCTAssertEqual(spy.presented.count, before + 1, "\(kind): ⌘K opens one menu")
+            XCTAssertEqual(spy.presented.last?.title, "\(kind.title) Actions")
+            XCTAssertEqual(during, ["tracking true", "open true", "suspended true"], "\(kind): the panel waits under the menu")
+            XCTAssertFalse(model.isMenuTracking)
+            XCTAssertTrue(isOpen(kind, in: model), "\(kind): Esc or a click outside leaves the panel open")
+            XCTAssertFalse(panel?.isDismissalSuspended ?? false, "\(kind): the panel takes keys again")
+
+            try XCTUnwrap(gear(kind, in: model), "\(kind)")()
+            XCTAssertEqual(spy.presented.count, before + 2, "\(kind): the gear opens the same menu")
+            XCTAssertEqual(titles(spy.presented[before + 1]), titles(spy.presented[before]))
+
+            if let panel {
+                // A held ⌘K opens no second menu; ⌥⌘K and ⌃⌘K are not the menu.
+                _ = panel.performKeyEquivalent(with: try commandK(repeat: true))
+                _ = panel.performKeyEquivalent(with: try commandK([.command, .option]))
+                _ = panel.performKeyEquivalent(with: try commandK([.command, .control]))
+                if kind != .launcha { _ = panel.performKeyEquivalent(with: try commandK([.command, .shift])) }
+                XCTAssertEqual(spy.presented.count, before + 2, "\(kind)")
+            }
+            spy.whilePresented = { _ in }
+        }
+    }
+
+    func testEscClosesOnlyTheMenuAndSelectaKeepsItsNestedPathAndSelection() async throws {
+        let (model, _, spy) = appModel()
+        let opened = try await open(.selecta, in: model)
+        let panel = try XCTUnwrap(opened as? LeaderPanel)
+        model.leader.select("g")
+        model.leader.session.moveSelection(by: 1)
+        let items = model.leader.session.items
+        XCTAssertEqual(model.leader.session.path, ["g"])
+        XCTAssertEqual(model.leader.session.selection, 1)
+        let escape = try key(VirtualKey.escape, "\u{1b}")
+        spy.whilePresented = { _ in
+            // AppKit gives keys to the tracking menu; one that reached the panel would do nothing.
+            panel.sendEvent(escape)
+            XCTAssertTrue(model.leader.isOpen, "Esc in the menu does not close selecta")
+            XCTAssertEqual(model.leader.session.path, ["g"])
+        }
+        model.leader.onShowActions?()
+        XCTAssertEqual(spy.presented.count, 1)
+        XCTAssertTrue(model.leader.isOpen)
+        XCTAssertEqual(model.leader.session.path, ["g"])
+        XCTAssertEqual(model.leader.session.items, items)
+        XCTAssertEqual(model.leader.session.selection, 1)
+        XCTAssertFalse(model.leader.keysSuspended)
+        // The keys work again: ↑ moves, Esc closes selecta.
+        panel.sendEvent(try key(VirtualKey.up, "\u{F700}", [.function, .numericPad]))
+        XCTAssertEqual(model.leader.session.selection, 0)
+        panel.sendEvent(escape)
+        XCTAssertFalse(model.leader.isOpen)
+    }
+
+    func testEscClosesOnlyTheMenuOverLaunchaWhichKeepsItsQuery() async throws {
+        let (model, _, spy) = appModel()
+        let opened = try await open(.launcha, in: model)
+        let panel = try XCTUnwrap(opened)
+        model.launcha.model.query = "ting-menu-demo"
+        spy.whilePresented = { menu in menu.cancelTracking() }
+        XCTAssertTrue(panel.performKeyEquivalent(with: try commandK()) || KeyTranslator.latin(40) != "k")
+        model.launcha.onShowActions?()
+        XCTAssertTrue(model.launcha.isOpen)
+        XCTAssertEqual(model.launcha.model.query, "ting-menu-demo")
+        XCTAssertFalse(panel.isDismissalSuspended)
+        XCTAssertFalse(model.isMenuTracking)
+        // The panel's own Esc works again and closes launcha.
+        panel.cancelOperation(nil)
+        XCTAssertFalse(model.launcha.isOpen)
+    }
+
+    func testAChosenItemRunsOnceAfterTheMenuClosed() async throws {
+        let (model, _, spy) = appModel(clips: ["alpha", "beta", "gamma"])
+        _ = try await open(.emojja, in: model)
+        let section = try XCTUnwrap(model.emojja.state.position?.section)
+        var whileTracking: Int?
+        spy.whilePresented = { menu in
+            self.choose("Next Group", in: menu)
+            whileTracking = model.emojja.state.position?.section
+        }
+        model.emojja.onShowActions?()
+        XCTAssertEqual(whileTracking, section, "nothing runs while the menu tracks")
+        XCTAssertEqual(model.emojja.state.position?.section, section + 1, "one group, once")
+        XCTAssertTrue(model.emojja.isOpen)
+        model.emojja.close()
+
+        _ = try await open(.clipbawd, in: model)
+        XCTAssertEqual(model.clipbawdPanel.state.results.map(\.title), ["gamma", "beta", "alpha"])
+        spy.whilePresented = { menu in self.choose("Remove from History", in: menu) }
+        model.clipbawdPanel.onShowActions?()
+        XCTAssertEqual(model.clipbawdPanel.state.results.map(\.title), ["beta", "alpha"], "removes one item")
+        XCTAssertTrue(model.clipbawdPanel.isOpen)
+    }
+
+    // MARK: Settings…
+
+    func testSettingsOpensThePanelsOwnPageAsCommandCommaDoes() async throws {
+        let (model, _, spy) = appModel()
+        let commaReadsLatin = KeyTranslator.latin(43) == ","
+        for kind in PanelKind.allCases {
+            spy.pages = []
+            let panel = try await open(kind, in: model)
+            spy.whilePresented = { menu in
+                XCTAssertEqual(self.item("Settings…", in: menu).flatMap(PanelActionMenu.keys(of:)), "⌘,")
+                self.choose("Settings…", in: menu)
+            }
+            try XCTUnwrap(gear(kind, in: model))()
+            XCTAssertEqual(spy.pages, [kind.settingsPage], "\(kind): \(kind.settingsPage.title)")
+            if kind != .chatta { XCTAssertFalse(isOpen(kind, in: model), "\(kind): Settings closes the launchers, as before") }
+            spy.whilePresented = { _ in }
+
+            // ⌘, still goes straight to the same page, without the menu.
+            guard commaReadsLatin, kind != .chatta else { continue }
+            let presented = spy.presented.count
+            let again = try await open(kind, in: model)
+            XCTAssertTrue(try XCTUnwrap(again ?? panel).performKeyEquivalent(with: try key(43, ",", .command)))
+            XCTAssertEqual(spy.pages, [kind.settingsPage, kind.settingsPage], "\(kind): ⌘,")
+            XCTAssertEqual(spy.presented.count, presented)
+        }
+        XCTAssertEqual(spy.settings, 0, "every panel has a page of its own")
+    }
+
+    // MARK: The status menu's items
+
+    func testTheStatusMenusItemsFollowTheActionsAndSettingsInItsOrder() async throws {
+        let (model, status, spy) = appModel()
+        let launchaKey = try XCTUnwrap(Hotkey(string: "ctrl+option+f13"))
+        model.update { $0.launcha.hotkey = launchaKey }
+        _ = try await open(.launcha, in: model)
+        model.launcha.onShowActions?()
+        let menu = try XCTUnwrap(spy.presented.last)
+        let all = titles(menu)
+        let settings = try XCTUnwrap(all.firstIndex(of: "Settings…"))
+        XCTAssertEqual(Array(all[..<settings]), ["Open", "Show in Finder", "Set Global Shortcut…", "—", "Jump to Files", "—"],
+                       "the selected row's actions, then the panel's")
+        let statusMenu = NSMenu()
+        status.menuNeedsUpdate(statusMenu)
+        let opens = titles(statusMenu).filter { $0.hasPrefix("Open ") }
+        XCTAssertEqual(opens.map { $0.components(separatedBy: " (").first! },
+                       ["Open launcha", "Open Clipbawd", "Open My Schedule", "Open Chatta", "Open Emojja"])
+        XCTAssertEqual(Array(all[(settings + 1)...]), ["—"] + opens + ["—", "Pause Ting", "—", "Tools"],
+                       "the status menu's items, in its order, without Fire Poppa, Switch Window or Quit")
+        XCTAssertEqual(all.filter { $0.hasPrefix("Open launcha") }, ["Open launcha (\(launchaKey.display))"], "its hotkey label")
+
+        let selectors = ["Open launcha": "openLauncha", "Open Clipbawd": "openClipbawd", "Open My Schedule": "openSchedule",
+                         "Open Chatta": "openChatta", "Open Emojja": "openEmojja", "Pause Ting": "togglePause",
+                         "Open Config File": "openConfig", "Configure Ting with Chatta": "configureWithChatta",
+                         "Copy Agent Prompt": "copyAgentPrompt", "Reload Config and Micro-apps": "reloadConfig"]
+        for (title, selector) in selectors {
+            let entry = try XCTUnwrap(item(title, in: menu), title)
+            let choice = try XCTUnwrap(PanelActionMenu.choice(of: entry), title)
+            XCTAssertEqual(choice.selector.map(NSStringFromSelector), selector, title)
+            if case .send(_, let target) = choice.kind { XCTAssertTrue(target === status, title) } else { XCTFail(title) }
+            XCTAssertTrue(entry.isEnabled, title)
+        }
+        XCTAssertEqual(item("Tools", in: menu)?.submenu.map(titles),
+                       ["Open Config File", "Configure Ting with Chatta", "Copy Agent Prompt", "Reload Config and Micro-apps"])
+        XCTAssertNil(item("Needs Attention", in: menu), "no problem, no Needs Attention")
+
+        // A chosen status item runs after the menu, as it does from the menu bar.
+        var pausedWhileTracking: Bool?
+        spy.whilePresented = { menu in
+            self.choose("Pause Ting", in: menu)
+            pausedWhileTracking = model.isPaused
+        }
+        model.launcha.onShowActions?()
+        XCTAssertEqual(pausedWhileTracking, false)
+        XCTAssertTrue(model.isPaused)
+        spy.whilePresented = { _ in }
+
+        // Paused: the panels cannot open; Pause Ting is checked. The same builder as the status menu.
+        let paused = PanelActionMenu(kind: .launcha, actions: [], openSettings: {}, shared: status.panelMenuItems())
+        for title in ["Open launcha", "Open Clipbawd", "Open My Schedule", "Open Chatta", "Open Emojja"] {
+            XCTAssertEqual(item(title, in: paused.menu)?.isEnabled, false, title)
+        }
+        XCTAssertEqual(item("Pause Ting", in: paused.menu)?.state, .on)
+        XCTAssertEqual(item("Pause Ting", in: paused.menu)?.isEnabled, true)
+        model.isPaused = false
+
+        // Clipbawd off: no item, as in the status menu.
+        model.update { $0.clipbawd.enabled = false }
+        let off = PanelActionMenu(kind: .launcha, actions: [], openSettings: {}, shared: status.panelMenuItems())
+        XCTAssertNil(item("Open Clipbawd", in: off.menu))
+        XCTAssertEqual(PanelActionMenu.keys(of: try XCTUnwrap(item("Settings…", in: off.menu))), "⌘,")
+    }
+
+    func testNeedsAttentionListsTheStatusMenusProblems() throws {
+        let (model, status, _) = appModel(register: { _, _ in .failed("Taken by another app.") })
+        model.update { $0.launcha.hotkey = Hotkey(string: "ctrl+option+f13") }
+        XCTAssertNotNil(model.launchaHotkeyProblem)
+        XCTAssertTrue(model.needsAttention)
+        let menu = PanelActionMenu(kind: .selecta, actions: model.leader.panelActions(), openSettings: {},
+                                   shared: status.panelMenuItems())
+        let all = titles(menu.menu)
+        let attention = try XCTUnwrap(item("Needs Attention", in: menu.menu))
+        XCTAssertEqual(all.suffix(2), ["Needs Attention", "Tools"])
+        let problems = try XCTUnwrap(attention.submenu)
+        XCTAssertTrue(problems.items.contains { $0.title.contains("Taken by another app.") })
+        XCTAssertFalse(problems.items.first?.isEnabled ?? true, "a problem is a note")
+        let open = try XCTUnwrap(item("Open Settings…", in: problems))
+        XCTAssertEqual(PanelActionMenu.choice(of: open)?.selector.map(NSStringFromSelector), "showSettings")
+        let statusMenu = NSMenu()
+        status.menuNeedsUpdate(statusMenu)
+        XCTAssertEqual(statusMenu.items.first { $0.title == "Needs Attention" }?.submenu.map(titles), problems.items.map {
+            $0.isSeparatorItem ? "—" : $0.title
+        }, "the same problems as the status menu")
+    }
+
+    // MARK: Each panel's actions against its keys
+
+    func testSelectaActionsDoWhatTheirKeysDo() throws {
+        let controller = LeaderController(presentsWindow: false)
+        var config = Config()
+        config.items = [.url("n", "Project Notes", "https://example.com/notes"),
+                        Item(key: "g", label: "Demo group", action: .group([.url("d", "Docs", "https://example.com/docs")]))]
+        controller.configure(config)
+        var ran: [String] = []
+        controller.onRun = { ran.append($0.key) }
+        let panel = controller.makePanel()
+        func open() {
+            controller.leaderPressed(at: Double(ran.count * 10 + 1))
+            controller.leaderReleased()
+        }
+        open()
+        XCTAssertEqual(menu(.selecta, controller.panelActions()).titles, ["Open", "—", "Settings…"])
+        run("Open", menu(.selecta, controller.panelActions()))
+        XCTAssertEqual(ran, ["n"])
+        open()
+        panel.sendEvent(try key(VirtualKey.returnKey, "\r"))
+        XCTAssertEqual(ran, ["n", "n"], "↩ runs the same binding")
+
+        open()
+        controller.select("g")
+        let group = menu(.selecta, controller.panelActions())
+        XCTAssertEqual(group.titles, ["Open", "—", "Back", "—", "Settings…"])
+        XCTAssertEqual(PanelActionMenu.keys(of: try XCTUnwrap(group.item(titled: "Back"))), "←")
+        run("Back", group)
+        XCTAssertEqual(controller.session.path, [])
+        controller.select("g")
+        panel.sendEvent(try key(VirtualKey.left, "\u{F702}", [.function, .numericPad]))
+        XCTAssertEqual(controller.session.path, [], "← goes up as Back does")
+        controller.close()
+    }
+
+    func testSelectaCalendarJumpsAndEventKeysFollowTheSelection() async throws {
+        let now = Date()
+        let service = QuietSchedule(now: now)
+        // A minute before the meeting: selecta shows it as the next event.
+        let glance = ScheduleGlance(events: try await service.load(from: now, to: now, calendarIDs: nil, meetingHosts: []).events,
+                                    now: now.addingTimeInterval(1_740))
+        let controller = LeaderController(presentsWindow: false)
+        var config = Config()
+        config.items = [.url("n", "Project Notes", "https://example.com/notes")]
+        config.schedule.selectaPosition = .bottom
+        controller.configure(config)
+        controller.readScheduleGlance = { glance }
+        var opened: [String] = []
+        controller.onOpenScheduleEvent = { opened.append($0); return false }
+        let panel = controller.makePanel()
+        controller.leaderPressed(at: 1)
+        controller.leaderReleased()
+        XCTAssertFalse(controller.session.scheduleRows.isEmpty)
+        let onBinding = menu(.selecta, controller.panelActions())
+        XCTAssertEqual(onBinding.titles, ["Open", "—", "Jump to Bindings", "Jump to Calendar", "—", "Settings…"])
+        XCTAssertEqual(PanelActionMenu.keys(of: try XCTUnwrap(onBinding.item(titled: "Jump to Calendar"))), "⌘↓")
+        run("Jump to Calendar", onBinding)
+        let event = try XCTUnwrap(controller.session.selectedScheduleRow?.event.id)
+        let onEvent = menu(.selecta, controller.panelActions())
+        XCTAssertFalse(onEvent.titles.contains("Open"), "an event has its own keys")
+        let openEvent = try XCTUnwrap(onEvent.item(titled: "Open Event"))
+        XCTAssertEqual(PanelActionMenu.keys(of: openEvent), controller.session.openScheduleShortcut.display, "the configured key")
+        XCTAssertEqual(onEvent.item(titled: "Jump to Bindings").flatMap(PanelActionMenu.keys(of:)), "⌘↑")
+        run("Open Event", onEvent)
+        XCTAssertEqual(opened, [event])
+        run("Jump to Bindings", menu(.selecta, controller.panelActions()))
+        XCTAssertEqual(controller.session.selectedItem?.key, "n")
+        // ⌘↓ through the panel's key equivalents lands on the same event.
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(VirtualKey.down, "\u{F701}", [.command, .function, .numericPad])))
+        XCTAssertEqual(controller.session.selectedScheduleRow?.event.id, event)
+        controller.close()
+    }
+
+    private func launchaModel() -> LaunchaModel {
+        let home = dir!
+        let report = home.appendingPathComponent("Demo report.txt")
+        FileManager.default.createFile(atPath: report.path, contents: Data("demo".utf8))
+        let notes = home.appendingPathComponent("Demo notes.txt")
+        FileManager.default.createFile(atPath: notes.path, contents: Data("demo".utf8))
+        let sites = (try? LowkeySite.decode(Data(#"{"sites":[{"alias":"demo","title":"Demo Home","startURL":"https://home.example.test"}]}"#.utf8))) ?? []
+        let model = LaunchaModel(opener: ActionRunner(locateLowkey: { nil }),
+            historyStore: LaunchaHistoryStore(url: home.appendingPathComponent("history.json")),
+            consent: LaunchaConsentStore(url: home.appendingPathComponent("consent.json")),
+            home: home, lowkeySites: { sites }, makeServices: { policy in
+                .init(index: LaunchaAppIndex(home: home, protectedFolders: policy, roots: []),
+                      spotlight: LaunchaSpotlight(home: home, protectedFolders: policy, debounce: .zero) { _ in [report] })
+            })
+        model.quicklinks = [Quicklink(name: "Demo Notes", link: notes.absoluteString),
+                            Quicklink(name: "Demo Site", link: "https://example.com/demo")]
+        return model
+    }
+
+    func testLaunchaActionsDoWhatTheirKeysDoAndRecordingKeepsCommandShiftK() async throws {
+        try XCTSkipUnless(KeyTranslator.latin(40) == "k", "⌘K is read by the Latin layout")
+        let model = launchaModel()
+        let controller = LaunchaController(model: model, presentsWindow: false)
+        var menus = 0
+        controller.onShowActions = { menus += 1 }
+        let panel = controller.makePanel()
+        controller.open()
+        defer { controller.close() }
+        model.query = "demo"
+        try await waitUntil("the file result") { model.rows.contains(where: \.isFile) }
+        func select(_ name: String) throws { model.select(try XCTUnwrap(model.rows.first { $0.name == name }).id) }
+
+        try select("Demo Notes")
+        let notes = menu(.launcha, controller.panelActions())
+        XCTAssertEqual(notes.titles, ["Open", "Show in Finder", "Set Global Shortcut…", "—", "Jump to Files", "—", "Settings…"])
+        XCTAssertEqual(["Show in Finder", "Set Global Shortcut…", "Jump to Files"].map { notes.item(titled: $0).flatMap(PanelActionMenu.keys(of:)) },
+                       ["⌘↩", "⌘⇧K", "⌘↓"])
+        XCTAssertTrue(["Open", "Show in Finder", "Set Global Shortcut…", "Jump to Files"].allSatisfy { notes.item(titled: $0)?.isEnabled == true })
+        run("Jump to Files", notes)
+        XCTAssertEqual(model.selectedRow?.name, "Demo report.txt")
+        try select("Demo Notes")
+        panel.sendEvent(try key(VirtualKey.down, "\u{F701}", [.command, .function, .numericPad]))
+        XCTAssertEqual(model.selectedRow?.name, "Demo report.txt", "⌘↓ jumps as Jump to Files does")
+        XCTAssertEqual(menu(.launcha, controller.panelActions()).item(titled: "Set Global Shortcut…")?.isEnabled, false,
+                       "a file takes no global shortcut")
+
+        try select("Demo Home")
+        let site = menu(.launcha, controller.panelActions())
+        XCTAssertEqual(site.item(titled: "Set Global Shortcut…")?.isEnabled, false, "a lowkey site takes no global shortcut")
+        XCTAssertEqual(site.item(titled: "Show in Finder")?.isEnabled, false)
+
+        // Set Global Shortcut… and ⇧⌘K start the same recorder for the selected row.
+        try select("Demo Notes")
+        run("Set Global Shortcut…", menu(.launcha, controller.panelActions()))
+        XCTAssertEqual(controller.chrome.shortcutEditor?.row.name, "Demo Notes")
+        controller.chrome.shortcutEditor?.cancel()
+        XCTAssertNil(controller.chrome.shortcutEditor)
+        XCTAssertTrue(panel.performKeyEquivalent(with: try commandK(.init([.command, .shift]))))
+        XCTAssertEqual(controller.chrome.shortcutEditor?.row.name, "Demo Notes")
+        XCTAssertEqual(menus, 0, "⇧⌘K records, it does not open the menu")
+        // While it records, ⌘K is a shortcut to record, not the menu.
+        _ = panel.performKeyEquivalent(with: try commandK())
+        XCTAssertEqual(menus, 0)
+        controller.chrome.shortcutEditor?.cancel()
+        XCTAssertTrue(panel.performKeyEquivalent(with: try commandK()))
+        XCTAssertEqual(menus, 1)
+    }
+
+    private func commandK(_ flags: NSEvent.ModifierFlags) throws -> NSEvent { try commandK(repeat: false, flags) }
+
+    func testClipbawdActionsDoWhatTheirKeysDo() throws {
+        let (history, pasteboard) = clipHistory(["alpha", "beta", "gamma"])
+        let controller = ClipbawdController(history: history, presentsWindow: false)
+        var toasts: [String] = []
+        controller.onToast = { toasts.append($0) }
+        let panel = controller.makePanel()
+        controller.open()
+        let first = menu(.clipbawd, controller.panelActions())
+        XCTAssertEqual(first.titles, ["Paste", "Paste as Plain Text", "Copy", "Remove from History", "—", "Settings…"])
+        XCTAssertEqual(first.item(titled: "Remove from History").flatMap(PanelActionMenu.keys(of:)), "⇧⌘⌫")
+        XCTAssertEqual(first.item(titled: "Paste as Plain Text").flatMap(PanelActionMenu.keys(of:)), "⇧↩")
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(VirtualKey.delete, "\u{7f}", [.command, .shift])))
+        XCTAssertEqual(history.history.search("").map(\.title), ["beta", "alpha"], "⇧⌘⌫ removes the selected item")
+        run("Remove from History", menu(.clipbawd, controller.panelActions()))
+        XCTAssertEqual(history.history.search("").map(\.title), ["alpha"], "Remove from History removes the next one, once")
+
+        run("Copy", menu(.clipbawd, controller.panelActions()))
+        XCTAssertEqual(pasteboard.string(forType: .string), "alpha")
+        XCTAssertFalse(controller.isOpen, "Copy closes, as ⌘↩ does")
+        controller.open()
+        pasteboard.clearContents()
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(VirtualKey.returnKey, "\r", .command)))
+        XCTAssertEqual(pasteboard.string(forType: .string), "alpha")
+        XCTAssertEqual(toasts, ["Copied alpha", "Copied alpha"])
+
+        controller.open()
+        run("Remove from History", menu(.clipbawd, controller.panelActions()))
+        let empty = menu(.clipbawd, controller.panelActions())
+        XCTAssertTrue(["Paste", "Paste as Plain Text", "Copy", "Remove from History"].allSatisfy { empty.item(titled: $0)?.isEnabled == false },
+                      "nothing to act on")
+        XCTAssertEqual(empty.item(titled: "Settings…")?.isEnabled, true)
+    }
+
+    func testEmojjaGroupsAndForgetDoWhatTheirKeysDo() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString))
+        addTeardownBlock { @MainActor in pasteboard.releaseGlobally() }
+        let controller = EmojjaController(presentsWindow: false, pasteboard: pasteboard,
+                                          catalog: EmojjaCatalog(data: "|One\na|a||\nb|b||\n|Two\nc|c||\n|Three\nd|d||"))
+        let panel = controller.makePanel()
+        controller.open()
+        let state = controller.state
+        XCTAssertEqual(state.position?.section, 0)
+        let groups = menu(.emojja, controller.panelActions())
+        XCTAssertEqual(groups.titles, ["Paste", "Paste and Keep Open", "Copy", "Forget as Recently Used", "—",
+                                       "Previous Group", "Next Group", "—", "Settings…"])
+        XCTAssertEqual(["Previous Group", "Next Group"].map { groups.item(titled: $0).flatMap(PanelActionMenu.keys(of:)) }, ["⌘←", "⌘→"])
+        XCTAssertEqual(groups.item(titled: "Forget as Recently Used")?.isEnabled, false, "nothing used yet")
+        panel.sendEvent(try key(VirtualKey.right, "\u{F703}", [.command, .function, .numericPad]))
+        XCTAssertEqual(state.position?.section, 1, "⌘→")
+        run("Next Group", menu(.emojja, controller.panelActions()))
+        XCTAssertEqual(state.position?.section, 2, "Next Group")
+        panel.sendEvent(try key(VirtualKey.left, "\u{F702}", [.command, .function, .numericPad]))
+        XCTAssertEqual(state.position?.section, 1, "⌘←")
+        run("Previous Group", menu(.emojja, controller.panelActions()))
+        XCTAssertEqual(state.position?.section, 0, "Previous Group")
+
+        run("Copy", menu(.emojja, controller.panelActions()))
+        XCTAssertEqual(pasteboard.string(forType: .string), "a")
+        XCTAssertEqual(state.recent, ["a"])
+        controller.open()
+        XCTAssertEqual(state.selected?.character, "a")
+        XCTAssertEqual(menu(.emojja, controller.panelActions()).item(titled: "Forget as Recently Used")?.isEnabled, true)
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(VirtualKey.delete, "\u{7f}", [.command, .shift])))
+        XCTAssertEqual(state.recent, [], "⇧⌘⌫ forgets")
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(VirtualKey.returnKey, "\r", .command)))
+        XCTAssertEqual(state.recent, ["a"], "⌘↩ copies, as Copy does")
+        controller.open()
+        run("Forget as Recently Used", menu(.emojja, controller.panelActions()))
+        XCTAssertEqual(state.recent, [], "Forget as Recently Used forgets once")
+        controller.close()
+    }
+
+    func testMyScheduleActionsDoWhatTheirKeysDo() async throws {
+        let service = QuietSchedule()
+        let model = ScheduleModel(service: service)
+        await model.refresh()
+        var opened: [URL] = []
+        let controller = ScheduleController(model: model, presentsWindow: false, canOpenAppURL: { _ in false },
+                                            openURL: { opened.append($0); return true })
+        let panel = controller.makePanel()
+        controller.open()
+        try await waitUntil("the refresh on open") { await service.loads >= 2 }
+        try await waitUntil("the first refresh") { !model.isLoading }
+        XCTAssertEqual(model.selectedEvent?.id, "sync")
+        let sync = menu(.schedule, controller.panelActions())
+        XCTAssertEqual(sync.titles, ["Join Meeting", "—", "Refresh", "—", "Settings…"])
+        XCTAssertEqual(sync.item(titled: "Refresh").flatMap(PanelActionMenu.keys(of:)), "⌘R")
+        run("Join Meeting", sync)
+        XCTAssertEqual(opened.map(\.host), ["meet.google.com"])
+        XCTAssertFalse(controller.isOpen)
+        controller.open()
+        model.selectEvent("sync")
+        panel.sendEvent(try key(VirtualKey.returnKey, "\r"))
+        XCTAssertEqual(opened.count, 2, "↩ joins as Join Meeting does")
+
+        controller.open()
+        model.selectEvent("lunch")
+        XCTAssertEqual(menu(.schedule, controller.panelActions()).item(titled: "Join Meeting")?.isEnabled, false,
+                       "an event without a meeting")
+
+        try await waitUntil("the panel's refreshes") { !model.isLoading }
+        let loads = await service.loads
+        run("Refresh", menu(.schedule, controller.panelActions()))
+        try await waitUntil("Refresh") { await service.loads == loads + 1 }
+        if KeyTranslator.latin(15) == "r" {
+            XCTAssertTrue(panel.performKeyEquivalent(with: try key(15, "r", .command)))
+            try await waitUntil("⌘R") { await service.loads == loads + 2 }
+        }
+        controller.close()
+    }
+
+    func testSwitchWindowActionsDoWhatTheirKeysDo() async throws {
+        let source = FakeOpenWindows(SampleWindows.all)
+        let controller = WindowSwitchController(source: source, access: AccessibilityAccess(check: { true }), presentsWindow: false)
+        let panel = controller.makePanel()
+        controller.open()
+        try await waitUntil("the windows") { !controller.state.isLoading && !controller.state.rows.isEmpty }
+        let start = try XCTUnwrap(controller.state.selection)
+        XCTAssertGreaterThan(controller.state.rows.count, start + 2, "room to move twice without wrapping")
+        let list = menu(.windowSwitch, controller.panelActions())
+        XCTAssertEqual(list.titles, ["Switch to Window", "—", "Previous Window", "Next Window", "—", "Settings…"])
+        XCTAssertEqual(["Previous Window", "Next Window"].map { list.item(titled: $0).flatMap(PanelActionMenu.keys(of:)) }, ["↑", "↓"])
+        panel.sendEvent(try key(VirtualKey.down, "\u{F701}", [.function, .numericPad]))
+        XCTAssertEqual(controller.state.selection, start + 1, "↓")
+        run("Next Window", menu(.windowSwitch, controller.panelActions()))
+        XCTAssertEqual(controller.state.selection, start + 2, "Next Window")
+        panel.sendEvent(try key(VirtualKey.up, "\u{F700}", [.function, .numericPad]))
+        XCTAssertEqual(controller.state.selection, start + 1, "↑")
+        run("Previous Window", menu(.windowSwitch, controller.panelActions()))
+        XCTAssertEqual(controller.state.selection, start, "Previous Window")
+
+        let window = try XCTUnwrap(controller.state.selected)
+        run("Switch to Window", menu(.windowSwitch, controller.panelActions()))
+        XCTAssertFalse(controller.isOpen, "switching closes, as ↩ does")
+        try await waitUntil("the switch") { source.switched == [window] }
+
+        let empty = WindowSwitchController(source: FakeOpenWindows([]), access: AccessibilityAccess(check: { true }), presentsWindow: false)
+        empty.open()
+        try await waitUntil("the empty list") { !empty.state.isLoading }
+        let nothing = menu(.windowSwitch, empty.panelActions())
+        XCTAssertTrue(["Switch to Window", "Previous Window", "Next Window"].allSatisfy { nothing.item(titled: $0)?.isEnabled == false })
+        empty.close()
+    }
+
+    func testChattaShowsItsSendKeyAndKeepsHistoryAndNewChatInTheMenu() throws {
+        let suite = try XCTUnwrap(UserDefaults(suiteName: "io.bobuk.ting.tests.panel-menu." + UUID().uuidString))
+        let theme = ThemeStore(defaults: suite, keys: ThemeStore.tingKeys, defaultAppearance: .dark, defaultPreset: .amber,
+                               appliesToApplication: false)
+        var shown = 0
+        let controller = ChattaController(theme: theme, configURL: dir.appendingPathComponent("config.json"),
+                                          microAppsFolderURL: { self.dir.appendingPathComponent("micro") }, presentsWindow: false,
+                                          showActions: { shown += 1 }, installedAgents: { [] })
+        XCTAssertEqual(controller.panelActions().footerHints.map { "\($0.keys) \($0.action)" }, ["⌘↩ send", "esc stop"])
+        let idle = menu(.chatta, controller.panelActions())
+        XCTAssertEqual(idle.titles, ["Send", "Previous Prompt", "New Chat", "—", "Settings…"])
+        XCTAssertEqual(idle.item(titled: "Send")?.isEnabled, false, "nothing to send")
+        XCTAssertEqual(idle.item(titled: "Previous Prompt")?.isEnabled, false, "no prompt sent yet")
+        XCTAssertEqual(idle.item(titled: "New Chat").flatMap(PanelActionMenu.keys(of:)), "⌘N")
+        controller.session.draft = "Hello"
+        XCTAssertEqual(menu(.chatta, controller.panelActions()).item(titled: "Send")?.isEnabled, true)
+        var settings = ChattaSettings()
+        settings.sendKey = .return
+        controller.configure(settings)
+        XCTAssertEqual(controller.panelActions().footerHints.map { "\($0.keys) \($0.action)" }, ["↩ send", "esc stop"],
+                       "the configured send key")
+        XCTAssertEqual(menu(.chatta, controller.panelActions()).item(titled: "Send").flatMap(PanelActionMenu.keys(of:)), "↩")
+        controller.showActions()
+        XCTAssertEqual(shown, 1, "the gear and ⌘K call the menu")
+        var opened = 0
+        run("Settings…", menu(.chatta, controller.panelActions(), settings: { opened += 1 }))
+        XCTAssertEqual(opened, 1)
+    }
+}
