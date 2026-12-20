@@ -38,10 +38,17 @@ final class PoppaServiceTests: XCTestCase {
 
     /// A temporary config and fake hotkeys: never the person's config, real hotkeys or confetti on screen.
     private func appModel(reduceMotion: Bool = false) -> (AppModel, HotkeyService) {
-        let hotkeys = HotkeyService(register: { _, _ in .active })
-        let model = AppModel(presentsWindows: false, store: ConfigStore(url: dir.appendingPathComponent("config.json")),
-                             hotkeys: hotkeys, poppa: show(reduceMotion: reduceMotion).0)
+        let (model, hotkeys, _) = appModelWithEnds(reduceMotion: reduceMotion)
         return (model, hotkeys)
+    }
+
+    /// The same, with the ends its show schedules.
+    private func appModelWithEnds(reduceMotion: Bool = false) -> (AppModel, HotkeyService, Ends) {
+        let hotkeys = HotkeyService(register: { _, _ in .active })
+        let (show, ends) = show(reduceMotion: reduceMotion)
+        let model = AppModel(presentsWindows: false, store: ConfigStore(url: dir.appendingPathComponent("config.json")),
+                             hotkeys: hotkeys, poppa: show)
+        return (model, hotkeys, ends)
     }
 
     private func group(_ layer: CALayer) throws -> CAAnimationGroup {
@@ -136,6 +143,58 @@ final class PoppaServiceTests: XCTestCase {
         XCTAssertEqual(show.scenes.count, 3)
         ends.pending[3].action()
         XCTAssertFalse(show.isFiring)
+    }
+
+    /// Four bursts fly at once on three synthetic displays; a fifth clears the oldest everywhere.
+    func testBurstLimitEvictsOldest() throws {
+        XCTAssertEqual(PoppaShow.maxBursts, 4)
+        let (model, _, ends) = appModelWithEnds()
+        model.update { $0.poppa = PoppaSettings(screens: .all, pieces: 50) }
+        let show = model.poppa
+        let displays = Self.threeScreens.all
+        var roots: [[CALayer]] = []
+        for _ in 0..<PoppaShow.maxBursts {
+            model.firePoppa()
+            roots.append(Array(show.scenes.suffix(displays.count).map(\.burst.root)))
+        }
+        // The first four coexist.
+        XCTAssertEqual(show.scenes.count, PoppaShow.maxBursts * displays.count)
+        XCTAssertTrue(roots.joined().allSatisfy { $0.sublayers?.count == 100 })
+
+        model.firePoppa()
+        roots.append(Array(show.scenes.suffix(displays.count).map(\.burst.root)))
+        XCTAssertEqual(ends.pending.count, PoppaShow.maxBursts + 1)
+        // The oldest is gone from every display at once.
+        XCTAssertTrue(roots[0].allSatisfy { $0.sublayers == nil && $0.superlayer == nil })
+        let survivors = Array(roots.dropFirst())
+        let snapshot = show.scenes.map(\.burst.root)
+        let check = { (what: String) in
+            XCTAssertEqual(Set(show.scenes.map(\.generation)).sorted(), [2, 3, 4, 5], what)
+            XCTAssertTrue(survivors.joined().allSatisfy { $0.sublayers?.count == 100 }, what)
+            for frame in displays {
+                // Each display keeps four bursts on one shared overlay (none presented here).
+                let here = show.scenes.filter { $0.frame == frame }
+                XCTAssertEqual(here.count, PoppaShow.maxBursts, what)
+                XCTAssertTrue(here.allSatisfy { $0.window === here.first?.window }, what)
+            }
+        }
+        check("after the fifth burst")
+
+        // The dropped burst's own end comes later and changes nothing.
+        ends.pending[0].action()
+        XCTAssertEqual(show.scenes.map(\.burst.root), snapshot)
+        check("after the stale end")
+
+        // Each survivor ends on its own.
+        for (index, burst) in survivors.enumerated() {
+            ends.pending[index + 1].action()
+            XCTAssertTrue(burst.allSatisfy { $0.sublayers == nil }, "burst \(index + 2)")
+            let left = survivors.dropFirst(index + 1)
+            XCTAssertTrue(left.joined().allSatisfy { $0.sublayers?.count == 100 }, "burst \(index + 2)")
+            XCTAssertEqual(show.scenes.count, left.count * displays.count)
+        }
+        XCTAssertFalse(show.isFiring)
+        XCTAssertTrue(show.scenes.isEmpty)
     }
 
     func testAllUsesEveryDisplayAndCurrentThePointer() {

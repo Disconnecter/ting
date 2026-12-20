@@ -288,9 +288,9 @@ hidden, so an older macOS shows fewer.
 Poppa fires two confetti cannons from the bottom corners of the screen, on every Space and over
 full-screen apps. Clicks and keys go through to the app in front. Fire it from Ting's menu (**Fire
 Poppa**), launcha (`poppa` or `confetti`), a **selecta** binding (`"open": "poppa"`) or the optional
-`poppa.hotkey`. Firing again adds a burst to those in the air; each burst ends when every piece
-has fallen off the screen, and a piece still in the air after a minute fades out. A preview from
-Settings replaces what is in the air.
+`poppa.hotkey`. Firing again adds a burst to those in the air, up to four at once; a fifth clears
+the oldest burst on every screen. Each burst ends when every piece has fallen off the screen, and a
+piece still in the air after a minute fades out. A preview from Settings replaces what is in the air.
 
 **Settings › Emojja & Poppa** tunes it, and each change saves and fires a preview:
 

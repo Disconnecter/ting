@@ -2,8 +2,8 @@
 // Two bursts from the bottom corners: a fast pop, air drag slows the pieces, then they flutter down.
 // Each piece flies on one Core Animation group whose keyframes are worked out once, when the burst starts;
 // the render server plays them, so nothing runs per frame on the main thread. A burst ends when its
-// longest animation does, and bursts fired meanwhile fly along with it; a piece still in the
-// air after a minute fades out. With Reduce Motion a few pieces stand still on each display and fade.
+// longest animation does, and bursts fired meanwhile fly along with it, up to `maxBursts` at once
+// (another one clears the oldest); a piece still in the air after a minute fades out. With Reduce Motion a few pieces stand still on each display and fade.
 //
 // The overlay is a `BobukPanel` of kind `.hud` (transparent, click-through, never key or main, on every
 // Space and over full-screen apps) raised to the screen-saver level.
@@ -37,6 +37,9 @@ final class PoppaShow {
         let window: BobukPanel?
         let burst: PoppaBurst
     }
+
+    /// Bursts in the air at once, across displays; another one clears the oldest.
+    static let maxBursts = 4
 
     /// Calls `action` once after `delay` seconds.
     typealias Schedule = (_ delay: TimeInterval, _ action: @escaping @MainActor @Sendable () -> Void) -> Void
@@ -75,7 +78,8 @@ final class PoppaShow {
         }
     }
 
-    /// Starts a burst with emoji in `skinTone`; those already in the air fly on.
+    /// Starts a burst with emoji in `skinTone`; those already in the air fly on, and past
+    /// `maxBursts` the oldest is cleared. Its overlay stays while the new burst uses it.
     func fire(_ settings: PoppaSettings, skinTone: EmojjaSkinTone) {
         let frames = Self.frames(for: settings.screens, in: displays())
         guard !frames.isEmpty else { return }
@@ -96,6 +100,12 @@ final class PoppaShow {
         }
         CATransaction.commit()
         scenes += added
+        // Generations only grow, so the smallest are the oldest bursts.
+        let active = Set(scenes.map(\.generation)).sorted()
+        if active.count > Self.maxBursts {
+            let dropped = Set(active.dropLast(Self.maxBursts))
+            remove { dropped.contains($0.generation) }
+        }
         let duration = added.map(\.burst.duration).max() ?? 0
         schedule(duration + 0.1) { [weak self] in self?.burstEnded(current) }
     }
