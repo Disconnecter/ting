@@ -179,4 +179,100 @@ import TingRuntime
             #expect(WidgetApproval.blockedWidgets(in: next, at: url) == ["one", "two"])
         }
     }
+
+    /// Launcha's approval panel lists the sources of a widget and of its enabled descendants.
+    private func tree(_ body: (URL, URL) throws -> Void) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let widgets = dir.appendingPathComponent("config.json.widgets")
+        let micro = dir.appendingPathComponent("config.json.micro")
+        try FileManager.default.createDirectory(at: widgets, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: micro, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for (block, source) in [("a", "micro: alpha"), ("b", "micro: beta"), ("clock", "system: clock"),
+                                ("d", "micro: alpha"), ("e", "micro: gamma"), ("f", "micro: delta"), ("h", "micro: zeta")] {
+            try Data("""
+            format: ting.widga.block/1
+            id: \(block)
+            description: Test
+            source:
+              \(source)
+            view:
+              text: "{value}"
+            """.utf8).write(to: widgets.appendingPathComponent(block + ".yaml"))
+        }
+        for id in ["alpha", "beta", "gamma", "delta", "zeta"] {
+            try Data("format: ting.microapp/2\nid: \(id)\ndescription: Test\ninput: none\nsteps:\n  - text: \(id)\n".utf8)
+                .write(to: micro.appendingPathComponent(id + ".yaml"))
+        }
+        try Data("""
+        format: ting.widga.layer/1
+        widgets:
+          - id: bar
+            relativeTo: screen:top
+            anchor: top
+            content: [a]
+            launcha: true
+          - id: kid
+            relativeTo: widget:bar:bottom
+            anchor: top
+            content: [b, clock]
+          - id: deep
+            relativeTo: widget:kid:bottom
+            anchor: top
+            content: [d, e]
+          - id: off
+            relativeTo: widget:bar:right
+            anchor: left
+            content: [f]
+          - id: offkid
+            relativeTo: widget:off:bottom
+            anchor: top
+            content: [b]
+          - id: other
+            relativeTo: screen:bottom
+            anchor: bottom
+            content: [h, a]
+        """.utf8).write(to: widgets.appendingPathComponent("layout.yaml"))
+        try body(widgets, micro)
+    }
+
+    @Test func enabledTreeIncludesHiddenAndUnlistedDescendantsButNotDisabledBranches() throws {
+        try tree { widgets, _ in
+            let catalog = WidgetCatalog.load(folder: widgets)
+            let layout = try #require(catalog.layout)
+            #expect(layout.enabledTree(of: "bar", disabled: []).map(\.id) == ["bar", "kid", "deep", "off", "offkid"])
+            #expect(layout.enabledTree(of: "bar", disabled: ["off"]).map(\.id) == ["bar", "kid", "deep"])
+            #expect(layout.enabledTree(of: "kid", disabled: ["off"]).map(\.id) == ["kid", "deep"])
+            #expect(layout.enabledTree(of: "offkid", disabled: ["off"]).isEmpty)
+            #expect(layout.enabledTree(of: "off", disabled: ["off"]).isEmpty)
+            #expect(layout.enabledTree(of: "missing", disabled: []).isEmpty)
+
+            // Repeated sources once, in layout order; no built-in clock; no unrelated widgets.
+            #expect(catalog.microSources(ofWidget: "bar", disabled: ["off"]) == ["alpha", "beta", "gamma"])
+            #expect(catalog.microSources(ofWidget: "bar", disabled: []) == ["alpha", "beta", "gamma", "delta"])
+            #expect(catalog.microSources(ofWidget: "deep", disabled: []) == ["alpha", "gamma"])
+            #expect(catalog.microSources(ofWidget: "other", disabled: []) == ["zeta", "alpha"])
+            #expect(catalog.microSources(ofWidget: "offkid", disabled: ["off"]).isEmpty)
+            #expect(catalog.microSources(ofWidget: "kid", disabled: ["kid"]).isEmpty)
+        }
+    }
+
+    @Test func oneBatchOfGrantsUnlocksTheTreeAndKeepsOtherGrants() throws {
+        try tree { widgets, micro in
+            let session = try WidgetSession(folder: widgets, micro: micro, maxTimeout: 300, disabledIDs: ["off"])
+            let url = widgets.appendingPathComponent("approvals.json")
+            try MicroAppApprovalFile.merge(at: url, grants: ["unrelated": "keep"])
+            #expect(WidgetApproval.blockedWidgets(in: session, at: url) == ["a", "b", "d", "e", "f", "h"])
+            // Ting hashes the micro-apps folder as the resident does, libraries included.
+            let programs = try WidgetSession.programs(in: micro)
+            let catalog = WidgetCatalog.load(folder: widgets)
+            let batch = Dictionary(uniqueKeysWithValues: catalog.microSources(ofWidget: "bar", disabled: ["off"]).map { id in
+                (id, programs[id]!.hash)
+            })
+            let saved = try MicroAppApprovalFile.merge(at: url, grants: batch)
+            #expect(saved.isApproved(id: "unrelated", hash: "keep"))
+            // delta (disabled branch) and zeta (unrelated widget) stay locked.
+            #expect(WidgetApproval.blockedWidgets(in: session, at: url) == ["f", "h"])
+        }
+    }
 }

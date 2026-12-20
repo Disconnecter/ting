@@ -138,7 +138,8 @@ import TingWidga
             guard let helper = helper ?? WidgetResident.executable else { throw CocoaError(.fileNoSuchFile) }
             try resident.start(helper: helper, widgets: catalog.folder, micro: model.microStore.folderURL,
                                maxTimeout: model.config.microApps.maxTimeout, disabled: Set(settings.disabled),
-                               suppressedFailures: Set(settings.suppressedFailures), hidden: nextHidden)
+                               suppressedFailures: Set(settings.suppressedFailures), hidden: nextHidden,
+                               approvals: model.microApprovalsURL)
             hidden = nextHidden
             model.retryWidgaBuilds = false
             editing = nextEditing

@@ -153,6 +153,8 @@ final class MicroAppFlowController: NSObject {
 
     private(set) var catalog = MicroAppCatalog()
     private let approvals: MicroAppApprovalStore
+    /// The approvals file of this flow, shared with Settings, the widget approval panel and the resident.
+    var approvalsURL: URL { approvals.url }
     private let values: MicroAppValueStore
     /// Whether the warning of the first link click was read.
     private let linkNotice: MicroAppLinkNoticeStore

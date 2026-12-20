@@ -30,6 +30,14 @@ public struct WidgetCatalog: Equatable, Sendable {
     public let layoutIssue: Issue?
 
     public var validDefinitions: [WidgetDefinition] { entries.compactMap(\.definition) }
+
+    /// The micro-apps that showing widget `id` runs: `WidgetLayout.microSources(of:disabled:blocks:)`
+    /// over the valid blocks of this catalog. Empty without a layout.
+    public func microSources(ofWidget id: String, disabled: Set<String>) -> [String] {
+        guard let layout else { return [] }
+        let blocks = Dictionary(validDefinitions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return layout.microSources(of: id, disabled: disabled, blocks: blocks)
+    }
     public var issues: [Issue] {
         [folderIssue, stylesIssue, layoutIssue].compactMap { $0 } + entries.compactMap(\.issue)
     }

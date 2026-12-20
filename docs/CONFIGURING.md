@@ -343,6 +343,8 @@ Accessibility access. See the [Widga guide](widgets/WIDGETS.md).
 
 For a Launcha toggle, set `launcha: true` on the requested widget in
 `layout.yaml`. Leave it omitted for widgets that should stay out of search.
+Opening a widget with unapproved micro-app sources from Launcha shows one
+approval panel for the widget and its enabled child widgets; approving shows it.
 
 In **Settings → Bindings**, choose **Toggle Widget** to add a Selecta binding.
 For example, these two items toggle one widget tree and all widgets respectively.

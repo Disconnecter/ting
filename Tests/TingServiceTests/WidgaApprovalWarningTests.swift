@@ -21,7 +21,8 @@ import TingCore
         let flow: MicroAppFlowController
     }
 
-    private func fixture(widga: Bool, block: Block) throws -> Fixture {
+    /// `layout` adds widget `w` holding the block, for Launcha's widget approval panel.
+    private func fixture(widga: Bool, block: Block, layout: Bool = false) throws -> Fixture {
         _ = NSApplication.shared
         let temp = try TemporaryDirectory()
         let config = try temp.file("config.json")
@@ -44,9 +45,13 @@ import TingCore
         if let source {
             let widgets = model.widgaStore.folderURL
             try FileManager.default.createDirectory(at: widgets, withIntermediateDirectories: true)
-            var yaml = "format: ting.widga.block/1\nid: block\ndescription: Test\nsource:\n  \(source)\n"
+            var yaml = "format: ting.widga.block/1\nid: card\ndescription: Test\nsource:\n  \(source)\n"
             if case .brokenMicro = block {} else { yaml += "view:\n  text: \"{value}\"\n" }
-            try Data(yaml.utf8).write(to: widgets.appendingPathComponent("block.yaml"))
+            try Data(yaml.utf8).write(to: widgets.appendingPathComponent("card.yaml"))
+            if layout {
+                try Data("format: ting.widga.layer/1\nwidgets:\n  - id: w\n    relativeTo: screen:top\n    anchor: top\n    content: [card]\n    launcha: true\n".utf8)
+                    .write(to: widgets.appendingPathComponent("layout.yaml"))
+            }
         }
         model.reload()
         return Fixture(temp: temp, model: model, flow: flow)
@@ -115,6 +120,39 @@ import TingCore
 
     func testBrokenBlockNamingTheAppStillShowsWidgaSentence() throws {
         try assertBoth(.widga, widga: false, block: .brokenMicro("sample"), "Widga off, broken block names sample")
+    }
+
+    /// The widget approval panel of Launcha shows the warning of the launch flow and of Settings for
+    /// each listed micro-app: the block `card` names `sample` and widget `w` holds it.
+    private func assertWidgetPanel(widga: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let fixture = try fixture(widga: widga, block: .micro("sample"), layout: true)
+        defer {
+            fixture.flow.close()
+            fixture.model.widgaStore.stopWatching()
+            fixture.temp.remove()
+        }
+        let model = fixture.model
+        // With Widga off the catalog loads only while Settings shows it.
+        if !widga { model.showWidgetCatalog(true) }
+        await model.widgaStore.pendingReload?.value
+        let review = try XCTUnwrap(model.widgetApprovalReview(for: "w"), file: file, line: line)
+        XCTAssertEqual(review.sources.map(\.id), ["sample"], file: file, line: line)
+        let panel = review.sources[0].warning
+        XCTAssertEqual(panel, .widga, file: file, line: line)
+        XCTAssertEqual(review.sharedWarning?.text, MicroAppApprovalWarning.widga.text, file: file, line: line)
+
+        let found = try warnings(widga: widga, block: .micro("sample"), file: file, line: line)
+        XCTAssertEqual(panel, found.flow, "widget panel and launch flow", file: file, line: line)
+        XCTAssertEqual(panel, found.review, "widget panel and Settings review", file: file, line: line)
+        XCTAssertEqual(panel, model.approvalWarning(forMicroAppID: "sample"), file: file, line: line)
+    }
+
+    func testWidgetApprovalPanelWithWidgaOnSharesTheWarning() async throws {
+        try await assertWidgetPanel(widga: true)
+    }
+
+    func testWidgetApprovalPanelWithWidgaOffAndReferencingBlockSharesTheWarning() async throws {
+        try await assertWidgetPanel(widga: false)
     }
 
     func testDecisionAndWordings() {

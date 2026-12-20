@@ -213,6 +213,37 @@ extension WidgetLayout {
         }
     }
 
+    /// `id` and its enabled descendants, parents first. Visibility and Launcha entries do not
+    /// matter; a disabled widget drops its whole branch. Empty when `id` itself is not enabled.
+    public func enabledTree(of id: String, disabled: Set<String>) -> [Widget] {
+        let enabled = Selection(widgets, disabled: disabled).widgets
+        guard enabled.contains(id) else { return [] }
+        var members: Set<String> = [id]
+        return widgets.filter { widget in
+            guard enabled.contains(widget.id) else { return false }
+            if widget.id == id { return true }
+            guard let parent = widget.parentID, members.contains(parent) else { return false }
+            members.insert(widget.id)
+            return true
+        }
+    }
+
+    /// The micro-app IDs that the blocks of `id` and of its enabled descendants name as
+    /// `source.micro`, once each, in layout order. Built-in `system` sources are not micro-apps.
+    public func microSources(of id: String, disabled: Set<String>,
+                             blocks: [String: WidgetDefinition]) -> [String] {
+        var seen = Set<String>()
+        var sources: [String] = []
+        for widget in enabledTree(of: id, disabled: disabled) {
+            for block in widget.content {
+                guard let source = blocks[block]?.source, source.system == nil,
+                      seen.insert(source.micro).inserted else { continue }
+                sources.append(source.micro)
+            }
+        }
+        return sources
+    }
+
     /// Hidden widgets stay searchable so Launcha can restore them.
     public func launchaIDs(disabled: Set<String>) -> [String] {
         let enabled = Selection(widgets, disabled: disabled).widgets

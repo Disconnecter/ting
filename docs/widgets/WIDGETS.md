@@ -81,9 +81,15 @@ and children independently. Disabled widgets and their descendants are
 excluded. Hidden widgets remain searchable. Toggling a child under a
 hidden parent changes its own switch and takes effect when the parent returns.
 
-Launcha uses the same visibility switch as Selecta. It does not launch a
-micro-app or grant approval. Keep source-only micro-apps out of search with
-`hidden: true` in their own YAML. Review locked sources in Settings → Micro-apps.
+Launcha uses the same visibility switch as Selecta and never launches a
+micro-app itself. When the widget or any enabled descendant, hidden or not,
+uses a micro-app whose current version is not approved, Launcha first opens
+one panel. It lists each such micro-app once with its file and code and the
+same warning as Settings → Micro-apps → Review…. ⌘↩ approves them all and
+shows the widget. Esc or Cancel changes nothing. A change to the files during
+the review approves nothing; open the widget again. Selecta bindings and the
+`widga` step never ask for approval. Keep source-only micro-apps out of search
+with `hidden: true` in their own YAML.
 
 When requested, add a Selecta binding in Settings → Bindings → Toggle Widget
 or add an item such as {"key":"m","label":"Middle","widget":"middle"}
@@ -350,7 +356,8 @@ re-enabling all subscribers. Adding another block to a paused stream
 shows the same error. A compiler timeout also pauses scheduled runs so
 earlier steps do not repeat. A timeout after launch follows normal retry rules.
 
-The user can choose Review… in Settings → Micro-apps. Approval is
+The user can choose Review… in Settings → Micro-apps, or open a locked
+widget from Launcha to review all its sources at once. Approval is
 shared across Ting. Enabled blocks can start approved programs automatically.
 Unapproved blocks display a yellow lock. Revoke affects all blocks using
 the micro-app and future interactive runs. Code and library changes require

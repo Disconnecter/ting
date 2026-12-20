@@ -88,7 +88,8 @@ final class AppModel {
     @ObservationIgnored let windowLayouts: WindowLayoutService
     /// Every toast: the ordinary notifications and the capsule of a `running_panel: toast` micro-app run.
     @ObservationIgnored private let toast: AppToasts
-    @ObservationIgnored private let launchaModel: LaunchaModel
+    /// Internal for tests that drive Launcha's callbacks.
+    @ObservationIgnored let launchaModel: LaunchaModel
     @ObservationIgnored let launcha: LaunchaController
     @ObservationIgnored let lowkey: LowkeyIntegration
     /// The clipboard history of this session.
@@ -121,6 +122,8 @@ final class AppModel {
     @ObservationIgnored private(set) var isMenuTracking = false
     /// The one open micro-app flow: approval, working state and result.
     @ObservationIgnored private let microFlow: MicroAppFlowController
+    /// Approves the micro-apps of a locked widget before Launcha shows it.
+    @ObservationIgnored private let widgetApprovals: WidgetApprovalPresenting
     /// The Accessibility window, and whether Ting may use Accessibility.
     @ObservationIgnored let accessibility: AccessibilityWindowController
     /// Held-key guard for the launcha hotkey: a repeat while held never toggles twice.
@@ -147,7 +150,8 @@ final class AppModel {
          scheduleService: (any ScheduleServing)? = nil, extendedKeys: (() -> ExtendedKeySource?)? = nil,
          openWindows: OpenWindowsSource? = nil, accessibilityCheck: (() -> Bool)? = nil,
          layoutService: WindowLayoutService? = nil, openAIChat: OpenAIChatSession? = nil, poppa: PoppaShow? = nil,
-         toastPresenter: ToastPresenting? = nil, microAppFlow: MicroAppFlowController? = nil) {
+         toastPresenter: ToastPresenting? = nil, microAppFlow: MicroAppFlowController? = nil,
+         widgetApprovals: WidgetApprovalPresenting? = nil) {
         self.presentsWindows = presentsWindows
         openAIChatSession = openAIChat
         // Tests (no windows) never read the keyboards or ask for Input Monitoring.
@@ -173,6 +177,7 @@ final class AppModel {
         }
         self.toast = AppToasts(presenter: toastPresenter ?? ToastController(theme: self.theme, mark: AnyView(TingMark(size: 12))))
         self.microFlow = microAppFlow ?? MicroAppFlowController()
+        self.widgetApprovals = widgetApprovals ?? WidgetApprovalPanel(presentsWindow: presentsWindows)
         self.store = store ?? ConfigStore()
         let environment = store.map { ["TING_CONFIG": $0.url.path] } ?? ProcessInfo.processInfo.environment
         // Tests (no windows) never watch the person's clipboard.
@@ -209,7 +214,7 @@ final class AppModel {
             runningAppIDs: presentsWindows ? { LaunchaModel.runningAppIDs() } : { LaunchaRunningApps() },
             windows: windowSource, windowsAccess: accessCheck)
         launcha = LaunchaController(model: launchaModel, presentsWindow: presentsWindows)
-        launchaModel.onToggleWidget = { [weak self] id in self?.toggleWidget(id) }
+        launchaModel.onToggleWidget = { [weak self] id in self?.activateWidgetFromLauncha(id) }
         launcha.onBeginShortcutRecording = { [weak self] owner in self?.beginHotkeyRecording(owner) }
         launcha.onEndShortcutRecording = { [weak self] owner in self?.endHotkeyRecording(owner) }
         launcha.onSaveShortcut = { [weak self] row, hotkey in
@@ -581,8 +586,11 @@ final class AppModel {
         return error
     }
 
+    /// The approvals file of the launch flow, Settings, the widget approval panel and the resident.
+    var microApprovalsURL: URL { microFlow.approvalsURL }
+
     func refreshMicroApprovals() {
-        let grants = MicroAppApprovalStore().approvals
+        let grants = MicroAppApprovalStore(url: microApprovalsURL).approvals
         guard grants != microApprovals else { return }
         microApprovals = grants
     }
@@ -599,9 +607,9 @@ final class AppModel {
         return .decide(id: id, widgaEnabled: enabled, widgetSources: enabled ? [] : widgaStore.microSources())
     }
 
-    func setMicroAppApproval(_ entry: MicroAppEntry, approved: Bool,
-                             at url: URL = MicroAppApprovalStore.defaultURL()) {
+    func setMicroAppApproval(_ entry: MicroAppEntry, approved: Bool, at url: URL? = nil) {
         guard let app = entry.app, !entry.contentHash.isEmpty else { return }
+        let url = url ?? microApprovalsURL
         // A sheet may outlive the version of the file that the user reviewed.
         guard microApps.contains(entry) else {
             toast.show("The micro-app changed. Review the current version.", kind: .warning)
@@ -665,6 +673,87 @@ final class AppModel {
     func toggleWidget(_ id: String) {
         do { _ = try widgetVisibility(id, .toggle) }
         catch { toast.show(String(describing: error), kind: .error) }
+    }
+
+    /// A widget row of Launcha. When showing the widget would run micro-apps without a grant for
+    /// their current version, one approval panel lists them all and a confirmation shows the
+    /// widget; otherwise the row toggles the widget like any other caller of `toggleWidget`.
+    func activateWidgetFromLauncha(_ id: String) {
+        guard config.widga.enabled, let review = widgetApprovalReview(for: id), !review.sources.isEmpty else {
+            toggleWidget(id)
+            return
+        }
+        widgetApprovals.present(review, showHeader: config.showPanelHeader,
+                                onApprove: { [weak self] in self?.approveWidgetSources(review) },
+                                onCancel: {})
+    }
+
+    /// The micro-apps that showing widget `id` would run without a grant for their current
+    /// version: the sources of its own blocks and of its enabled descendants, hidden or not, with
+    /// or without a Launcha entry. nil without a loaded layout.
+    func widgetApprovalReview(for id: String) -> WidgetApprovalReview? {
+        guard let catalog = widgaCatalog, catalog.layout != nil else { return nil }
+        let sources = Self.widgetSources(of: id, catalog: catalog, micro: microApps, disabled: Set(config.widga.disabled))
+            .filter { !microApprovals.isApproved(id: $0.app.id, hash: $0.entry.contentHash) }
+            .map { WidgetApprovalReview.Source(entry: $0.entry, app: $0.app, warning: approvalWarning(forMicroAppID: $0.app.id)) }
+        return WidgetApprovalReview(widgetID: id, sources: sources)
+    }
+
+    /// One confirmation of the widget approval panel. The files are read again first: when the
+    /// widget's sources, their code or their libraries changed during the review, nothing is
+    /// approved. Otherwise the whole batch joins the shared approvals file, which Settings and the
+    /// resident read, and the widget is shown. Returns whether the grants were saved.
+    @discardableResult
+    func approveWidgetSources(_ review: WidgetApprovalReview) -> Bool {
+        let url = microApprovalsURL
+        guard widgetReviewIsCurrent(review, approvalsAt: url) else {
+            toast.show("The micro-apps of widget \(review.widgetID) changed during the review. Nothing was approved; open the widget again to review them.",
+                       kind: .warning)
+            return false
+        }
+        do {
+            microApprovals = try MicroAppApprovalFile.merge(at: url, grants: review.grants)
+        } catch {
+            toast.show("Widget approval: \(error)", kind: .error)
+            return false
+        }
+        do { _ = try widgetVisibility(review.widgetID, .show) }
+        catch { toast.show(String(describing: error), kind: .error) }
+        return true
+    }
+
+    /// The working micro-apps that widget `id` and its enabled descendants name as their source.
+    private static func widgetSources(of id: String, catalog: WidgetCatalog, micro: [MicroAppEntry],
+                                      disabled: Set<String>) -> [(entry: MicroAppEntry, app: MicroApp)] {
+        var entries: [String: MicroAppEntry] = [:]
+        for entry in micro {
+            if let app = entry.app, !entry.contentHash.isEmpty, entries[app.id] == nil { entries[app.id] = entry }
+        }
+        return catalog.microSources(ofWidget: id, disabled: disabled).compactMap { source in
+            guard let entry = entries[source], let app = entry.app else { return nil }
+            return (entry, app)
+        }
+    }
+
+    /// Reads the micro-apps with their libraries, the widget files and the grants from disk: the
+    /// review still holds when every reviewed source belongs to the widget with the reviewed hash,
+    /// and every other source of the widget is already approved.
+    private func widgetReviewIsCurrent(_ review: WidgetApprovalReview, approvalsAt url: URL) -> Bool {
+        guard config.widga.enabled else { return false }
+        let libraries = MicroAppLibraries.read(folder: microStore.librariesURL)
+        guard let files = try? MicroAppFiles.readFiles(in: microStore.folderURL, libraries: libraries,
+                                                       maxTimeLimit: microStore.maxTimeLimit) else { return false }
+        let micro = MicroAppCatalog.build(hashed: files).entries
+        let catalog = WidgetCatalog.load(folder: widgaStore.folderURL, microIDs: Set(micro.compactMap { $0.app?.id }))
+        let current = Self.widgetSources(of: review.widgetID, catalog: catalog, micro: micro, disabled: Set(config.widga.disabled))
+        let hashes = Dictionary(current.map { ($0.app.id, $0.entry.contentHash) }, uniquingKeysWith: { first, _ in first })
+        guard review.sources.allSatisfy({ hashes[$0.id] == $0.hash }) else { return false }
+        let reviewed = review.grants
+        let grants = (try? Data(contentsOf: url)).map(MicroAppApprovals.decode) ?? MicroAppApprovals()
+        return current.allSatisfy { source in
+            reviewed[source.app.id] == source.entry.contentHash
+                || grants.isApproved(id: source.app.id, hash: source.entry.contentHash)
+        }
     }
 
     /// "visible" accounts for parent and global switches, independently of rendering.

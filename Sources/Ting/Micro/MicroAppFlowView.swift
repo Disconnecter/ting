@@ -149,7 +149,8 @@ private func formFooter(_ form: MicroAppForm) -> [String] {
     return footer
 }
 
-private struct Card<Content: View>: View {
+/// The card of the micro-app panels, also used by the widget approval panel of Launcha.
+struct Card<Content: View>: View {
     let title: String
     let showHeader: Bool
     var width: CGFloat = CGFloat(MicroAppPanelLayout.defaultCardWidth)
@@ -269,47 +270,8 @@ struct ApprovalBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(onCancel == nil ? "Run this micro-app?" : "Approve this micro-app?").font(.system(size: 15, weight: .semibold))
-            Text(warning.text)
-                .font(.system(size: 12)).foregroundStyle(Color.tingMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
-                GridRow {
-                    MonoLabel("name", size: 9, weight: .regular).foregroundStyle(Color.tingMuted)
-                    Text(app.shownName).font(.system(size: 12, weight: .medium))
-                }
-                GridRow {
-                    MonoLabel("file", size: 9, weight: .regular).foregroundStyle(Color.tingMuted)
-                    Text(file).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                }
-                if !app.tools.isEmpty {
-                    GridRow {
-                        MonoLabel("tools", size: 9, weight: .regular).foregroundStyle(Color.tingMuted)
-                        Text(app.tools.joined(separator: ", ")).font(.system(size: 12, design: .monospaced))
-                    }
-                }
-                if !app.requiredContext.isEmpty {
-                    GridRow {
-                        MonoLabel("reads", size: 9, weight: .regular).foregroundStyle(Color.tingMuted)
-                        Text(app.requiredContext.map(\.summary).joined(separator: ", ")).font(.system(size: 12))
-                    }
-                }
-                if app.readsClipboardHistory {
-                    GridRow {
-                        MonoLabel("reads", size: 9, weight: .regular).foregroundStyle(Color.tingMuted)
-                        Text("Clipbawd clipboard history; steps may send it to other services").font(.system(size: 12))
-                    }
-                }
-                if app.sendsInput {
-                    GridRow {
-                        MonoLabel("sends", size: 9, weight: .regular).foregroundStyle(Color.tingMuted)
-                        Text("key presses and text to the app in front").font(.system(size: 12))
-                    }
-                }
-            }
-            MonoLabel(app.command == nil ? "file" : "command", size: 9, weight: .regular).foregroundStyle(Color.tingMuted).padding(.top, 4)
-            SelectableText(text: app.approvalText, monospaced: true, takesFocus: false)
-                .frame(height: commandHeight)
-                .background(Color.tingInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+            ApprovalWarningText(warning: warning)
+            ApprovalDetails(app: app, file: file)
             HStack {
                 Spacer()
                 if let onCancel {
@@ -320,12 +282,6 @@ struct ApprovalBody: View {
                     .controlSize(.small)
             }
         }
-    }
-
-    /// Grows with the command, then scrolls.
-    private var commandHeight: CGFloat {
-        let lines = app.approvalText.split(separator: "\n", omittingEmptySubsequences: false).count
-        return min(300, max(44, CGFloat(lines) * 16 + 16))
     }
 }
 
