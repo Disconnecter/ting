@@ -17,7 +17,7 @@ GitHub. Thank you!
 | [daoktar](https://github.com/daoktar) | Micro-app icons (#40) |
 | [Dmitrii Kurunov](https://github.com/kdimtriCP) | ⌘V attaches an image in Chatta (BobukKit #2) |
 | [Alex](https://github.com/dreamw0rk) | Custom meeting servers, TrueConf and joining in the meeting app (#41) |
-| [lmn451](https://github.com/lmn451) | Respect Stage Manager in window layouts (#101), Toggle macOS Theme in the Micro-app Gallery (#102) |
+| [lmn451](https://github.com/lmn451) | Respect Stage Manager in window layouts (#101), Toggle macOS Theme in the Micro-app Gallery (#102), launcha stays responsive while Spotlight starts a search (#126) |
 | [Slava Mednikov](https://github.com/GektorGrom) | A symlinked config.json stays a link when Settings saves (#103) |
 | [Oleh Lomaka](https://github.com/olomix) | First, Center and Last Two Thirds (#109) |
 | [DK](https://github.com/Dimentium) | Widga desktop widgets backed by built-in sources and approved micro-apps (#117) |

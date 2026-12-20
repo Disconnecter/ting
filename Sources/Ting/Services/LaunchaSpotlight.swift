@@ -26,8 +26,8 @@ final class LaunchaSpotlight {
     }
     /// The most recent finished searches that `search` answers from without Spotlight.
     static let rememberedLimit = 32
-    /// Spotlight results read at most per search, newest first: ~5 µs each on the main thread.
-    static let inspectionLimit = 2000
+    /// Spotlight results read at most per search, newest first: ~5 µs each on the query queue.
+    nonisolated static let inspectionLimit = 2000
 
     struct State: Equatable, Sendable {
         enum Status: Equatable, Sendable { case idle, searching, results, empty, error(String) }
@@ -75,8 +75,22 @@ final class LaunchaSpotlight {
     private var generation = UUID()
     private var work: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
-    private var query: NSMetadataQuery?
-    private var observers: [NSObjectProtocol] = []
+    /// Starts a configured query and returns false when Spotlight refuses it. It runs on
+    /// `queryQueue`, never on the main actor: `start()` resolves every search scope, and that
+    /// can wait on a network volume or a permission prompt. Tests replace it to block or fail
+    /// startup without Spotlight; set it before `search`, which hands it to the query.
+    var startMetadataQuery: @Sendable (NSMetadataQuery) -> Bool = { $0.start() }
+    /// Serial: scope discovery, query startup, gathering notifications, result reads and cleanup
+    /// of every search of this instance. A blocked system call there cannot be interrupted, so
+    /// while one startup waits, the cleanup of its search and every later search wait behind it.
+    /// The main actor stays free, and the deadline still ends each search on time.
+    let queryQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+    private var query: Query?
     /// Oldest first, at most `rememberedLimit`.
     private var remembered: [Finished] = []
 
@@ -206,7 +220,7 @@ final class LaunchaSpotlight {
 
     /// Spotlight results read at most per search of several words, matching or not. One word
     /// reads on until 2000 names match: `img_` must find old `img_` names among new `img` ones.
-    static let readLimit = 2000
+    nonisolated static let readLimit = 2000
 
     func search(_ text: String) {
         cancel()
@@ -279,47 +293,96 @@ final class LaunchaSpotlight {
     }
 
     private func startQuery(_ text: String, layouts: [String], exact: Bool, token: UUID) {
-        // A layout that is only punctuation (`б` is `,`) matches nothing.
-        let spotlightTexts = layouts.map(Self.spotlightText).filter { !$0.isEmpty }
-        let severalWords = spotlightTexts.contains { $0.contains(" ") }
-        let scopes = Self.searchScopes(policy)
-        // An empty scope list would search the whole Mac.
-        guard !scopes.isEmpty else {
-            work = Task { [weak self] in await self?.complete([], text: text, token: token) }
-            return
-        }
-        let query = NSMetadataQuery()
-        query.predicate = Self.predicate(spotlightTexts)
-        query.searchScopes = scopes
-        // Recently changed files first, so the inspection limit drops old files, not late names.
-        query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
-        self.query = query
-        observers.append(NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering,
-                                                                object: query, queue: .main) { [weak self] _ in
+        let request = Query(queue: queryQueue)
+        query = request
+        request.start(policy: policy, layouts: layouts, exact: exact, startQuery: startMetadataQuery) { [weak self] result in
             Task { @MainActor [weak self] in
-                guard let self, self.generation == token, let query = self.query else { return }
-                query.disableUpdates()
-                // Keep only names with the full text, then bound inspection too, not just the number displayed.
-                // The name comes from the path: asking Spotlight for FSName costs ~0.3 ms a result.
-                var urls: [URL] = []
-                var truncated = false
-                for index in 0..<query.resultCount {
-                    // Short words (`a e`) match most names, and each read costs ~4 µs on the main thread.
-                    guard !severalWords || index < Self.readLimit else { truncated = true; break }
-                    guard let item = query.result(at: index) as? NSMetadataItem,
-                          let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
-                    guard exact || Self.nameContains((path as NSString).lastPathComponent, layouts) else { continue }
-                    guard urls.count < Self.inspectionLimit else {
-                        truncated = true
-                        break
-                    }
-                    urls.append(URL(fileURLWithPath: path))
+                guard let self, self.generation == token else { return }
+                self.query = nil
+                guard let (urls, truncated) = result else {
+                    return self.fail("Spotlight could not start the home search.", token: token)
                 }
-                self.stopQuery()
-                self.work = Task { [weak self] in await self?.complete(urls, text: text, token: token, truncated: truncated) }
+                self.work = Task { [weak self] in
+                    await self?.complete(urls, text: text, token: token, truncated: truncated)
+                }
             }
-        })
-        if !query.start() { fail("Spotlight could not start the home search.", token: token) }
+        }
+    }
+
+    /// One Spotlight search on `queryQueue`. Only that serial queue touches `metadata` and
+    /// `observer`; `cancel` may come from any thread and never waits for a blocked startup.
+    private final class Query: @unchecked Sendable {
+        typealias Completion = @Sendable (([URL], Bool)?) -> Void
+        private let queue: OperationQueue
+        private let cancellation = Progress(totalUnitCount: 1)
+        private var metadata: NSMetadataQuery?
+        private var observer: NSObjectProtocol?
+
+        init(queue: OperationQueue) { self.queue = queue }
+
+        func cancel() {
+            cancellation.cancel()
+            queue.addOperation { self.stop() }
+        }
+
+        private func stop() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            metadata?.stop()
+            metadata = nil
+        }
+
+        func start(policy: LaunchaPathPolicy, layouts: [String], exact: Bool,
+                   startQuery: @escaping @Sendable (NSMetadataQuery) -> Bool, completion: @escaping Completion) {
+            queue.addOperation { [self] in
+                guard !cancellation.isCancelled else { return }
+                let scopes = searchScopes(policy)
+                guard !cancellation.isCancelled else { return }
+                // An empty scope list would search the whole Mac.
+                guard !scopes.isEmpty else { return completion(([], false)) }
+                // A layout that is only punctuation (`б` is `,`) matches nothing.
+                let texts = layouts.map(spotlightText).filter { !$0.isEmpty }
+                let severalWords = texts.contains { $0.contains(" ") }
+                let query = NSMetadataQuery()
+                query.operationQueue = queue
+                query.predicate = predicate(texts)
+                query.searchScopes = scopes
+                // Recently changed files first, so the inspection limit drops old files, not late names.
+                query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
+                metadata = query
+                observer = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering,
+                                                                  object: query, queue: nil) { [weak self] _ in
+                    self?.queue.addOperation { [weak self] in
+                        self?.finish(layouts: layouts, exact: exact, severalWords: severalWords, completion: completion)
+                    }
+                }
+                if !startQuery(query) {
+                    stop()
+                    completion(nil)
+                }
+            }
+        }
+
+        private func finish(layouts: [String], exact: Bool, severalWords: Bool, completion: Completion) {
+            guard let query = metadata, !cancellation.isCancelled else { return }
+            query.disableUpdates()
+            var urls: [URL] = []
+            var truncated = false
+            // Keep only names with the full text, then bound inspection too, not just the number displayed.
+            // The name comes from the path: asking Spotlight for FSName costs ~0.3 ms a result.
+            for index in 0..<query.resultCount {
+                guard !cancellation.isCancelled else { return }
+                // Short words (`a e`) match most names, and each read costs ~4 µs.
+                guard !severalWords || index < readLimit else { truncated = true; break }
+                guard let item = query.result(at: index) as? NSMetadataItem,
+                      let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
+                guard exact || nameContains((path as NSString).lastPathComponent, layouts) else { continue }
+                guard urls.count < inspectionLimit else { truncated = true; break }
+                urls.append(URL(fileURLWithPath: path))
+            }
+            stop()
+            completion((urls, truncated))
+        }
     }
 
     /// `truncated`: Spotlight had more results than `urls`.
@@ -392,22 +455,15 @@ final class LaunchaSpotlight {
         stop()
         publish(State(status: .error(message), issues: issues))
     }
-    private func stopQuery() {
-        query?.stop()
-        query = nil
-        observers.forEach(NotificationCenter.default.removeObserver)
-        observers.removeAll()
-    }
     private func stop() {
         work?.cancel(); work = nil
         deadline?.cancel(); deadline = nil
-        stopQuery()
+        query?.cancel(); query = nil
     }
     private func publish(_ state: State) { self.state = state; onChange?(state) }
     deinit {
         work?.cancel()
         deadline?.cancel()
-        query?.stop()
-        observers.forEach(NotificationCenter.default.removeObserver)
+        query?.cancel()
     }
 }
