@@ -10,6 +10,70 @@ private final class SpotlightTexts: @unchecked Sendable {
     var all: [String] { lock.withLock { texts } }
 }
 
+/// Where `LaunchaSpotlight.startMetadataQuery` ran and which scopes its query had.
+private struct SpotlightStart: Sendable {
+    var onMainThread: Bool
+    /// On the query's own operation queue, which delivers its notifications too.
+    var onQueryQueue: Bool
+    var scopes: [String]
+
+    init(_ query: NSMetadataQuery) {
+        onMainThread = Thread.isMainThread
+        onQueryQueue = query.operationQueue != nil && query.operationQueue === OperationQueue.current
+        scopes = query.searchScopes.compactMap { ($0 as? URL)?.lastPathComponent }
+    }
+}
+
+/// Thread-safe record of Spotlight startups.
+private final class SpotlightStarts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var starts: [SpotlightStart] = []
+    func add(_ start: SpotlightStart) { lock.withLock { starts.append(start) } }
+    var all: [SpotlightStart] { lock.withLock { starts } }
+}
+
+/// A `startMetadataQuery` that blocks like `open` on an unanswered network volume until
+/// `release()`, then reports the end of gathering when it `starts`, or a refused start.
+private final class BlockedStart: @unchecked Sendable {
+    let entered: XCTestExpectation
+    private let succeeds: Bool
+    private let record = SpotlightStarts()
+    private let gate = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var released = false
+    private var blocking = false
+
+    init(entered: XCTestExpectation, starts: Bool) {
+        self.entered = entered
+        succeeds = starts
+    }
+
+    var calls: [SpotlightStart] { record.all }
+    var isBlocked: Bool { lock.withLock { blocking } }
+
+    var hook: @Sendable (NSMetadataQuery) -> Bool {
+        { [self] query in
+            record.add(SpotlightStart(query))
+            let wait = lock.withLock { blocking = !released; return blocking }
+            entered.fulfill()
+            // Bounded, so a test that never releases cannot hang the queue.
+            if wait { _ = gate.wait(timeout: .now() + 5) }
+            lock.withLock { blocking = false }
+            if succeeds { NotificationCenter.default.post(name: .NSMetadataQueryDidFinishGathering, object: query) }
+            return succeeds
+        }
+    }
+
+    /// Safe to call more than once.
+    func release() {
+        let first = lock.withLock { () -> Bool in
+            defer { released = true }
+            return !released
+        }
+        if first { gate.signal() }
+    }
+}
+
 final class LaunchaServiceTests: XCTestCase {
     private func temporary() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ting-services-" + UUID().uuidString)
@@ -292,56 +356,141 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertEqual(service.state.status, .idle)
     }
 
+    /// A service whose home has one searchable folder, so Spotlight gets a scope and starts.
     @MainActor
-    func testSpotlightTimeoutWhileStartupIsBlocked() async throws {
+    private func blockable(timeout: Duration = .seconds(10)) throws -> LaunchaSpotlight {
         let home = try temporary()
         try FileManager.default.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
-        let service = LaunchaSpotlight(home: home, debounce: .zero, timeout: .milliseconds(500))
-        let started = expectation(description: "query entered start")
-        let release = DispatchSemaphore(value: 0)
-        service.startMetadataQuery = { _ in
-            XCTAssertFalse(Thread.isMainThread)
-            started.fulfill()
-            XCTAssertEqual(release.wait(timeout: .now() + 3), .success)
-            return false
+        return LaunchaSpotlight(home: home, debounce: .zero, timeout: timeout)
+    }
+
+    /// Installs a startup that blocks until `release()`, and releases it when the test ends, even
+    /// after a failure, then waits for the query queue so no blocked call outlives the test.
+    @MainActor
+    private func blockStartup(_ service: LaunchaSpotlight, starts: Bool = false) -> BlockedStart {
+        let blocked = BlockedStart(entered: expectation(description: "query entered start"), starts: starts)
+        service.startMetadataQuery = blocked.hook
+        addTeardownBlock { @MainActor in
+            blocked.release()
+            await Self.settle(service)
         }
+        return blocked
+    }
+
+    /// Waits until the query queue ran everything queued so far and the main actor ran what
+    /// those operations sent it.
+    @MainActor
+    private static func settle(_ service: LaunchaSpotlight) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            service.queryQueue.addOperation { Task { @MainActor in done.resume() } }
+        }
+        for _ in 0..<5 { await Task.yield() }
+    }
+
+    @MainActor
+    func testSpotlightTimeoutWhileStartupIsBlocked() async throws {
+        let service = try blockable(timeout: .milliseconds(500))
+        let blocked = blockStartup(service, starts: true)
+        var statuses: [LaunchaSpotlight.State.Status] = []
+        service.onChange = { statuses.append($0.status) }
+        let begin = ContinuousClock.now
         service.search("old")
-        await fulfillment(of: [started], timeout: 2)
+        await fulfillment(of: [blocked.entered], timeout: 2)
+        XCTAssertEqual(blocked.calls.map(\.onMainThread), [false])
+        XCTAssertEqual(blocked.calls.map(\.onQueryQueue), [true])
+        XCTAssertEqual(blocked.calls.map(\.scopes), [["Projects"]])
         try await finished(service)
+        // The deadline ran on the main actor while startup was still blocked.
+        XCTAssertTrue(blocked.isBlocked)
+        XCTAssertLessThan(ContinuousClock.now - begin, .seconds(2))
         XCTAssertEqual(service.state.status, .error("Spotlight search timed out."))
+
+        // The next search queues behind the blocked one; the late results of "old" stay out.
         service.startMetadataQuery = { _ in false }
+        statuses.removeAll()
         service.search("new")
-        release.signal()
+        blocked.release()
         try await finished(service)
-        XCTAssertEqual(service.state.status, .error("Spotlight could not start the home search."))
+        await Self.settle(service)
+        XCTAssertEqual(statuses, [.idle, .searching, .error("Spotlight could not start the home search.")])
+    }
+
+    @MainActor
+    func testSpotlightStartupLeavesMainActorResponsive() async throws {
+        let service = try blockable()
+        let blocked = blockStartup(service)
+        service.search("slow")
+        await fulfillment(of: [blocked.entered], timeout: 2)
+        let begin = ContinuousClock.now
+        // Main-actor work, a sleep and a search Spotlight is not asked for all run meanwhile.
+        await Task { @MainActor in }.value
+        try await Task.sleep(for: .milliseconds(20))
+        service.search("!!")
+        XCTAssertEqual(service.state.status, .empty)
+        XCTAssertTrue(blocked.isBlocked)
+        XCTAssertLessThan(ContinuousClock.now - begin, .milliseconds(500))
+    }
+
+    @MainActor
+    func testSpotlightCancelsWhileStartupIsBlocked() async throws {
+        for starts in [true, false] {
+            let service = try blockable()
+            let blocked = blockStartup(service, starts: starts)
+            var statuses: [LaunchaSpotlight.State.Status] = []
+            service.onChange = { statuses.append($0.status) }
+            service.search("cancelled")
+            await fulfillment(of: [blocked.entered], timeout: 2)
+            let begin = ContinuousClock.now
+            service.cancel()
+            XCTAssertLessThan(ContinuousClock.now - begin, .milliseconds(100))
+            XCTAssertTrue(blocked.isBlocked)
+            XCTAssertEqual(service.state.status, .idle)
+            blocked.release()
+            await Self.settle(service)
+            // Neither late results (`starts`) nor a late failure publish after the cancel.
+            XCTAssertEqual(statuses, [.idle, .searching, .idle], "starts: \(starts)")
+        }
+    }
+
+    @MainActor
+    func testSpotlightLateStartupDoesNotReplaceNewerSearch() async throws {
+        for starts in [true, false] {
+            let service = try blockable()
+            let blocked = blockStartup(service, starts: starts)
+            service.search("old")
+            await fulfillment(of: [blocked.entered], timeout: 2)
+            // Only punctuation: answered at once, without the query queue.
+            service.search("!!")
+            XCTAssertEqual(service.state.status, .empty)
+            var statuses: [LaunchaSpotlight.State.Status] = []
+            service.onChange = { statuses.append($0.status) }
+            blocked.release()
+            await Self.settle(service)
+            XCTAssertEqual(statuses, [], "starts: \(starts)")
+            XCTAssertEqual(service.state.status, .empty)
+        }
     }
 
     @MainActor
     func testSpotlightFinishesOnBackgroundQueueAfterCancellation() async throws {
-        let home = try temporary()
-        try FileManager.default.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
-        let service = LaunchaSpotlight(home: home, debounce: .zero)
-        let started = expectation(description: "first query entered start")
-        let release = DispatchSemaphore(value: 0)
-        service.startMetadataQuery = { _ in
-            started.fulfill()
-            XCTAssertEqual(release.wait(timeout: .now() + 3), .success)
-            return false
-        }
+        let service = try blockable()
+        let blocked = blockStartup(service)
         service.search("first")
-        await fulfillment(of: [started], timeout: 2)
+        await fulfillment(of: [blocked.entered], timeout: 2)
         service.cancel()
         XCTAssertEqual(service.state.status, .idle)
+        let second = SpotlightStarts()
         service.startMetadataQuery = { query in
-            XCTAssertNotNil(query.operationQueue)
-            XCTAssertTrue(query.operationQueue === OperationQueue.current)
+            second.add(.init(query))
             NotificationCenter.default.post(name: .NSMetadataQueryDidFinishGathering, object: query)
             return true
         }
         service.search("second")
-        release.signal()
+        blocked.release()
         try await finished(service)
         XCTAssertEqual(service.state.status, .empty)
+        XCTAssertEqual(second.all.map(\.onMainThread), [false])
+        XCTAssertEqual(second.all.map(\.onQueryQueue), [true])
     }
 
     func testSpotlightScopesSkipLibraryHiddenAppsAndProtectedFolders() throws {

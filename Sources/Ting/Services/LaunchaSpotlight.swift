@@ -26,7 +26,7 @@ final class LaunchaSpotlight {
     }
     /// The most recent finished searches that `search` answers from without Spotlight.
     static let rememberedLimit = 32
-    /// Spotlight results read at most per search, newest first.
+    /// Spotlight results read at most per search, newest first: ~5 µs each on the query queue.
     nonisolated static let inspectionLimit = 2000
 
     struct State: Equatable, Sendable {
@@ -75,8 +75,16 @@ final class LaunchaSpotlight {
     private var generation = UUID()
     private var work: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
+    /// Starts a configured query and returns false when Spotlight refuses it. It runs on
+    /// `queryQueue`, never on the main actor: `start()` resolves every search scope, and that
+    /// can wait on a network volume or a permission prompt. Tests replace it to block or fail
+    /// startup without Spotlight; set it before `search`, which hands it to the query.
     var startMetadataQuery: @Sendable (NSMetadataQuery) -> Bool = { $0.start() }
-    private let queryQueue: OperationQueue = {
+    /// Serial: scope discovery, query startup, gathering notifications, result reads and cleanup
+    /// of every search of this instance. A blocked system call there cannot be interrupted, so
+    /// while one startup waits, the cleanup of its search and every later search wait behind it.
+    /// The main actor stays free, and the deadline still ends each search on time.
+    let queryQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         queue.qualityOfService = .userInitiated
@@ -301,6 +309,8 @@ final class LaunchaSpotlight {
         }
     }
 
+    /// One Spotlight search on `queryQueue`. Only that serial queue touches `metadata` and
+    /// `observer`; `cancel` may come from any thread and never waits for a blocked startup.
     private final class Query: @unchecked Sendable {
         typealias Completion = @Sendable (([URL], Bool)?) -> Void
         private let queue: OperationQueue
@@ -328,13 +338,16 @@ final class LaunchaSpotlight {
                 guard !cancellation.isCancelled else { return }
                 let scopes = searchScopes(policy)
                 guard !cancellation.isCancelled else { return }
+                // An empty scope list would search the whole Mac.
                 guard !scopes.isEmpty else { return completion(([], false)) }
+                // A layout that is only punctuation (`б` is `,`) matches nothing.
                 let texts = layouts.map(spotlightText).filter { !$0.isEmpty }
                 let severalWords = texts.contains { $0.contains(" ") }
                 let query = NSMetadataQuery()
                 query.operationQueue = queue
                 query.predicate = predicate(texts)
                 query.searchScopes = scopes
+                // Recently changed files first, so the inspection limit drops old files, not late names.
                 query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSContentChangeDateKey, ascending: false)]
                 metadata = query
                 observer = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering,
@@ -355,8 +368,11 @@ final class LaunchaSpotlight {
             query.disableUpdates()
             var urls: [URL] = []
             var truncated = false
+            // Keep only names with the full text, then bound inspection too, not just the number displayed.
+            // The name comes from the path: asking Spotlight for FSName costs ~0.3 ms a result.
             for index in 0..<query.resultCount {
                 guard !cancellation.isCancelled else { return }
+                // Short words (`a e`) match most names, and each read costs ~4 µs.
                 guard !severalWords || index < readLimit else { truncated = true; break }
                 guard let item = query.result(at: index) as? NSMetadataItem,
                       let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }

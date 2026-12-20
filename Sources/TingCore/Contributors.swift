@@ -35,7 +35,9 @@ public enum Contributors {
         Contributor(name: "daoktar", login: "daoktar", contributions: "Micro-app icons"),
         Contributor(name: "Dmitrii Kurunov", login: "kdimtriCP", contributions: "Images pasted into Chatta"),
         Contributor(name: "Alex", login: "dreamw0rk", contributions: "Custom meeting servers and TrueConf"),
-        Contributor(name: "lmn451", login: "lmn451", contributions: "Respect Stage Manager, Toggle macOS Theme"),
+        // Pull requests #101, #102 and #126.
+        Contributor(name: "lmn451", login: "lmn451",
+                    contributions: "Respect Stage Manager, Toggle macOS Theme, launcha responsive during Spotlight startup"),
         Contributor(name: "Slava Mednikov", login: "GektorGrom", contributions: "Symlinked config files"),
         Contributor(name: "Oleh Lomaka", login: "olomix", contributions: "Two-thirds window commands"),
         // Pull request #117.
