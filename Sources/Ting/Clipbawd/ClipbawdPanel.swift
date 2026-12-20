@@ -288,6 +288,8 @@ final class ClipbawdController: NSObject {
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         let view = ClipbawdView(state: state,
                                   onChoose: { [weak self] id, paste in self?.choose(id: id, paste: paste) },
+                                  onPasteAlternate: { [weak self] in self?.choose(paste: true, alternate: true) },
+                                  onRemove: { [weak self] in self?.removeSelected() },
                                   onDismiss: { [weak self] in self?.close() },
                                   onExclude: { [weak self] source in self?.exclude(source) },
                                   onOpenSettings: { [weak self] in self?.onOpenSettings?() })

@@ -148,6 +148,22 @@ final class LeaderSession {
     var hideScheduleTitles = false
 }
 
+/// A command of the leader menu's keys that its footer also offers.
+enum LeaderCommand: Equatable {
+    /// ↩: the selected binding (or a binding of the Return key itself).
+    case open
+    /// The join shortcut of the selected calendar event.
+    case joinMeeting
+    /// The open shortcut of the selected calendar event.
+    case openEvent
+    /// ⌘↑ / ⌘↓: the first row of the calendar or of the bindings.
+    case jump(SelectaSchedulePosition)
+    /// ← (and ⌫): one level up; at the top it closes.
+    case back
+    /// Esc: closes the menu.
+    case escape
+}
+
 /// Drives the leader panel with `LeaderMachine`.
 @MainActor
 final class LeaderController: NSObject {
@@ -329,16 +345,16 @@ final class LeaderController: NSObject {
 
     private func handleScheduleShortcut(_ event: NSEvent) -> Bool {
         if let direction = LeaderPanel.sectionJumpDirection(event) {
-            if !event.isARepeat { jumpToSection(toward: direction) }
+            if !event.isARepeat { perform(.jump(direction)) }
             return true
         }
         guard session.selection == nil || session.selectedScheduleRow != nil else { return false }
         if session.openScheduleShortcut.matches(event) {
-            if !event.isARepeat, let row = session.selectedScheduleRow { openScheduleEvent(row.event.id) }
+            if !event.isARepeat { perform(.openEvent) }
             return true
         }
         if session.joinScheduleShortcut.matches(event) {
-            if !event.isARepeat { joinMeeting() }
+            if !event.isARepeat { perform(.joinMeeting) }
             return true
         }
         return false
@@ -356,23 +372,58 @@ final class LeaderController: NSObject {
     private func handlePlainNavigation(_ event: NSEvent) -> Bool {
         switch event.keyCode {
         case VirtualKey.left:
-            apply(machine.handle(.back))
+            back()
             return true
         case VirtualKey.right:
             if let item = session.selectedItem, item.isGroup { select(item.key) }
             return true
         case VirtualKey.returnKey, VirtualKey.keypadEnter:
-            if let row = session.selectedWidgetRow {
-                openWidgetRow(row)
-                return true
-            }
-            if session.selection == nil || session.selectedScheduleRow != nil { return true }
-            guard !session.items.contains(where: { $0.key == "return" }) else { return false }
-            if let item = session.selectedItem { select(item.key) }
+            openSelection()
             return true
         default:
             return false
         }
+    }
+
+    /// A command of the keys, from a click on the footer: does what the key does now.
+    func perform(_ command: LeaderCommand) {
+        guard machine.isOpen, !keysSuspended else { return }
+        switch command {
+        case .open:
+            doubleTap.sequenceInput()
+            openSelection()
+        case .joinMeeting:
+            joinMeeting()
+        case .openEvent:
+            if let row = session.selectedScheduleRow { openScheduleEvent(row.event.id) }
+        case .jump(let direction):
+            jumpToSection(toward: direction)
+        case .back:
+            doubleTap.sequenceInput()
+            back()
+        case .escape:
+            doubleTap.sequenceInput()
+            apply(machine.handle(.escape))
+        }
+    }
+
+    /// ↩: a locked widget row opens its approval, Accessibility or reload; a selected event takes its
+    /// own shortcuts; a binding of the Return key wins over the selection.
+    private func openSelection() {
+        if let row = session.selectedWidgetRow {
+            openWidgetRow(row)
+            return
+        }
+        if session.selection == nil || session.selectedScheduleRow != nil { return }
+        if session.items.contains(where: { $0.key == "return" }) {
+            apply(machine.handle(.key("return")))
+        } else if let item = session.selectedItem {
+            select(item.key)
+        }
+    }
+
+    private func back() {
+        apply(machine.handle(.back))
     }
 
     /// ⇧ with a key picks its "shift+" binding when this menu has one (#73), else the plain key,
@@ -387,7 +438,7 @@ final class LeaderController: NSObject {
         case VirtualKey.escape:
             apply(machine.handle(.escape))
         case VirtualKey.delete, VirtualKey.forwardDelete:
-            apply(machine.handle(.back))
+            back()
         default:
             let flags = event.modifierFlags
             if flags.contains(.command) || flags.contains(.control) { return }
@@ -612,6 +663,7 @@ extension LeaderController {
         let view = LeaderMenuView(session: session,
                                   onSelect: { [weak self] key in self?.select(key) },
                                   onSelectSchedule: { [weak self] id in self?.openScheduleEvent(id) },
+                                  onCommand: { [weak self] command in self?.perform(command) },
                                   onSelectWidgetRow: { [weak self] row in self?.openWidgetRow(row) },
                                   onDismiss: { [weak self] in self?.close() },
                                   onOpenSettings: { [weak self] in self?.onOpenSettings?() })

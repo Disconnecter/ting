@@ -9,10 +9,8 @@ struct MicroAppFlowView: View {
     let session: MicroAppFlowSession
     let onApprove: () -> Void
     var onSubmitAnswer: () -> Void = {}
-    var onSubmitForm: () -> Void = {}
-    /// ⌘↩ in a choose list whose selected option has `copy` text.
-    var onCopyChoice: () -> Void = {}
-    let onCopyAll: () -> Void
+    /// A click on a footer command: `MicroAppFlowController.handle(_:)`, as its key.
+    let onKey: (MicroAppFlowPanel.Key) -> Void
     let onDismiss: () -> Void
     /// A click on a link of the output; the controller decides whether the link warning shows first.
     var onLink: (URL) -> Void = { _ in }
@@ -20,6 +18,7 @@ struct MicroAppFlowView: View {
     var onCancelLink: () -> Void = {}
 
     var body: some View {
+        let footer = Self.footerCommands(session: session, onKey: onKey)
         ZStack(alignment: .top) {
             // A click beside the card works like Esc.
             Color.clear
@@ -29,16 +28,13 @@ struct MicroAppFlowView: View {
             case .closed:
                 EmptyView()
             case .approval(let app, let file):
-                Card(title: app.shownName, showHeader: session.showHeader, footer: ["⌘↩ approve and run", "esc cancel"],
-                     footerActions: ["⌘↩ approve and run": onApprove, "esc cancel": onDismiss]) {
+                Card(title: app.shownName, showHeader: session.showHeader, footer: footer) {
                     ApprovalBody(app: app, file: file, warning: session.approvalWarning, onApprove: onApprove)
                 }
                 .padding(.top, 8)
             case .form:
                 if let model = session.form {
-                Card(title: model.app.shownName, showHeader: session.showHeader, footer: formFooter(model.form),
-                     footerActions: ["↩ run": onSubmitForm, "tab next": { model.focusNext(1) },
-                                     "⌘O options": { model.toggleOptional() }, "esc cancel": onDismiss]) {
+                Card(title: model.app.shownName, showHeader: session.showHeader, footer: footer) {
                     MicroAppFormBody(model: model, maxHeight: session.formMaxHeight)
                 }
                 .padding(.top, 8)
@@ -47,11 +43,7 @@ struct MicroAppFlowView: View {
                 if let model = session.interaction {
                     let cardWidth = model.isPreview || model.showsDetails
                         ? session.effectiveCardWidth : CGFloat(MicroAppPanelLayout.defaultCardWidth)
-                    let continueHint = model.isChoice || !model.multiline ? "↩ continue" : "⌘↩ continue"
-                    let copyHint = model.isChoice && model.selectedChoice?.copy != nil ? ["⌘↩ copy"] : []
-                    Card(title: app.shownName, showHeader: session.showHeader, width: cardWidth,
-                         footer: [continueHint] + copyHint + ["esc cancel"],
-                         footerActions: [continueHint: onSubmitAnswer, "⌘↩ copy": onCopyChoice, "esc cancel": onDismiss]) {
+                    Card(title: app.shownName, showHeader: session.showHeader, width: cardWidth, footer: footer) {
                         MicroAppInteractionBody(model: model, textSize: session.resultTextSize, cardWidth: cardWidth,
                                                 onSubmit: onSubmitAnswer)
                     }
@@ -60,8 +52,7 @@ struct MicroAppFlowView: View {
             case .working(let app):
                 let step = session.progress.flatMap { $0.count > 1 ? $0.label : nil }
                 Card(title: app.shownName, showHeader: session.showHeader, width: session.effectiveCardWidth,
-                     footer: session.pendingLink == nil ? ["esc stop"] : linkWarningFooter, isWorking: true, badge: step,
-                     footerActions: session.pendingLink == nil ? ["esc stop": onDismiss] : linkActions) {
+                     footer: footer, isWorking: true, badge: step) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let url = session.pendingLink {
                             LinkWarning(url: url, onOpen: onConfirmLink, onCancel: onCancelLink)
@@ -75,9 +66,7 @@ struct MicroAppFlowView: View {
                 .padding(.top, 8)
             case .result(let content):
                 Card(title: content.title, showHeader: session.showHeader, width: session.effectiveCardWidth,
-                     footer: session.pendingLink == nil ? ["↩ copy all and close", "⌘C copy", "esc close"] : linkWarningFooter,
-                     footerActions: session.pendingLink == nil
-                        ? ["↩ copy all and close": onCopyAll, "⌘C copy": copySelection, "esc close": onDismiss] : linkActions) {
+                     footer: footer) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let url = session.pendingLink {
                             LinkWarning(url: url, onOpen: onConfirmLink, onCancel: onCancelLink)
@@ -90,15 +79,55 @@ struct MicroAppFlowView: View {
             }
         }
     }
+
+    /// The footer of each state. A command sends its key to the controller, so a click does what
+    /// the key does now; Tab and ⌘C, which the panel leaves to its views, act on them the same way.
+    static func footerCommands(session: MicroAppFlowSession,
+                               onKey: @escaping (MicroAppFlowPanel.Key) -> Void) -> [PanelFooterCommand] {
+        func key(_ keys: String, _ action: String, spoken: String? = nil, _ key: MicroAppFlowPanel.Key) -> PanelFooterCommand {
+            PanelFooterCommand(keys, action, spoken: spoken) { onKey(key) }
+        }
+        if session.pendingLink != nil {
+            return [key("↩", "open link", .enter), key("esc", "cancel", spoken: "do not open the link", .escape)]
+        }
+        switch session.state {
+        case .closed:
+            return []
+        case .approval:
+            return [key("⌘↩", "approve and run", .commandEnter), key("esc", "cancel", .escape)]
+        case .form:
+            guard let model = session.form else { return [] }
+            var commands = [key("↩", "run", .enter)]
+            if !model.form.isSingleChoiceList {
+                if model.form.visibleIndexes.count > 1 || model.form.hasOptionalToggle {
+                    commands.append(.init("tab", "next", spoken: "next field") { model.focusNext(1) })
+                }
+                if model.form.hasOptionalToggle {
+                    commands.append(key("⌘O", "options", spoken: "show or hide the optional parameters", .toggleOptional))
+                }
+            }
+            commands.append(key("esc", "cancel", .escape))
+            return commands
+        case .interaction:
+            guard let model = session.interaction else { return [] }
+            var commands = model.isChoice || !model.multiline
+                ? [key("↩", "continue", .enter)] : [key("⌘↩", "continue", .commandEnter)]
+            if model.isChoice && model.selectedChoice?.copy != nil {
+                commands.append(key("⌘↩", "copy", spoken: "copy the link of the selected option", .commandEnter))
+            }
+            commands.append(key("esc", "cancel", .escape))
+            return commands
+        case .working:
+            return [key("esc", "stop", spoken: "stop the micro-app", .escape)]
+        case .result:
+            return [key("↩", "copy all and close", .enter),
+                    .init("⌘C", "copy", spoken: "copy the selected text", perform: copySelection),
+                    key("esc", "close", .escape)]
+        }
+    }
 }
 
-private let linkWarningFooter = ["↩ open link", "esc cancel"]
-
-private extension MicroAppFlowView {
-    var linkActions: [String: () -> Void] { ["↩ open link": onConfirmLink, "esc cancel": onCancelLink] }
-}
-
-/// ⌘C: copies the text selected in the output, the same as the key.
+/// ⌘C: copies the text selected in the output, as the key does through the panel.
 private func copySelection() {
     NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
 }
@@ -140,27 +169,16 @@ private struct LinkWarning: View {
     }
 }
 
-private func formFooter(_ form: MicroAppForm) -> [String] {
-    if form.isSingleChoiceList { return ["↩ run", "esc cancel"] }
-    var footer = ["↩ run"]
-    if form.visibleIndexes.count > 1 || form.hasOptionalToggle { footer.append("tab next") }
-    if form.hasOptionalToggle { footer.append("⌘O options") }
-    footer.append("esc cancel")
-    return footer
-}
-
 /// The card of the micro-app panels, also used by the widget approval panel of Launcha.
 struct Card<Content: View>: View {
     let title: String
     let showHeader: Bool
     var width: CGFloat = CGFloat(MicroAppPanelLayout.defaultCardWidth)
-    let footer: [String]
+    let footer: [PanelFooterCommand]
     /// A spinner after the title while the micro-app runs.
     var isWorking = false
     /// Shown at the right of the title, such as the step of a run.
     var badge: String?
-    /// Footer hints that also work with a click, keyed by their text.
-    var footerActions: [String: () -> Void] = [:]
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -181,19 +199,7 @@ struct Card<Content: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             content.padding(.top, 12)
-            Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            HStack(spacing: 14) {
-                ForEach(footer, id: \.self) { hint in
-                    if let action = footerActions[hint] {
-                        FooterHintButton(text: hint, action: action)
-                    } else {
-                        FooterHintLabel(text: hint).accessibilityHidden(true)
-                    }
-                }
-                Spacer()
-            }
-            .foregroundStyle(Color.tingMuted)
-            .padding(.top, 10)
+            PanelFooter(commands: footer)
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)
@@ -213,49 +219,6 @@ struct Card<Content: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("micro-app \(title)")
-    }
-}
-
-/// A footer hint as in the main menu's footer: the key (the text before the first space) in ink, the action muted.
-private struct FooterHintLabel: View {
-    let text: String
-    var highlighted = false
-
-    var body: some View {
-        let parts = text.split(separator: " ", maxSplits: 1).map(String.init)
-        HStack(spacing: 5) {
-            MonoLabel(parts[0], size: 9, weight: .medium, tracking: 1).foregroundStyle(Color.tingInk)
-            if parts.count > 1 {
-                MonoLabel(parts[1], size: 9, weight: .regular, tracking: 1)
-                    .foregroundStyle(highlighted ? Color.tingInk : Color.tingMuted)
-            }
-        }
-    }
-}
-
-/// A footer hint that works like its key on a click, with the hover plate of the launcha gear.
-private struct FooterHintButton: View {
-    let text: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            FooterHintLabel(text: text, highlighted: hovering)
-                .padding(.horizontal, 5)
-                .padding(.top, 3)
-                .padding(.bottom, 5)
-                .background(Color.tingInk.opacity(hovering ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 5))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        // With macOS keyboard navigation on, AppKit would focus a hint and ring it; the panel handles keys itself.
-        .focusable(false)
-        .padding(.horizontal, -5)
-        .padding(.top, -3)
-        .padding(.bottom, -5)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(text)
     }
 }
 

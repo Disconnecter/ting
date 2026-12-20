@@ -371,6 +371,9 @@ final class EmojjaController: NSObject {
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         let view = EmojjaView(state: state,
                               onChoose: { [weak self] position in self?.choose(position, paste: true) },
+                              onPasteKeepOpen: { [weak self] in self?.pasteKeepingOpen() },
+                              onCopy: { [weak self] in self?.choose(paste: false) },
+                              onForget: { [weak self] in self?.forgetSelected() },
                               onDismiss: { [weak self] in self?.close() },
                               onOpenSettings: { [weak self] in self?.onOpenSettings?() })
         let hosting = NSHostingView(rootView: view)

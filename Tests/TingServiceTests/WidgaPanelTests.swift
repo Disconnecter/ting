@@ -220,6 +220,24 @@ import TingWidga
         }
     }
 
+    /// The footer names what ↩ does on a locked row and runs it as the key does (#98).
+    func testFooterOfALockedWidgetRowApprovesAndJumpsLikeTheKeys() throws {
+        let controller = controller(position: .bottom)
+        var opened: [WidgetPanelRow] = []
+        controller.onOpenWidgetRow = { opened.append($0) }
+        controller.setWidgetRows(try rows(states: ["clock": .visible, "jobs": .needsApproval]))
+        func commands() -> [PanelFooterCommand] {
+            LeaderMenuView.footerCommands(session: controller.session, onCommand: { controller.perform($0) })
+        }
+        XCTAssertEqual(commands().map(\.text), ["↩ open", "⌘↑ bindings", "⌘↓ widgets", "esc close"])
+        try XCTUnwrap(commands().first { $0.text == "⌘↓ widgets" }).perform()
+        XCTAssertEqual(controller.session.selectedWidgetRow?.id, "jobs")
+        XCTAssertEqual(commands().map(\.text), ["↩ approve", "⌘↑ bindings", "⌘↓ widgets", "esc close"])
+        try XCTUnwrap(commands().first { $0.keys == "↩" }).perform()
+        XCTAssertEqual(opened.map(\.lock), [.approval(micro: "job-status")])
+        XCTAssertFalse(controller.isOpen)
+    }
+
     func testSectionHidesInGroupsAndKeepsTheSelection() throws {
         let controller = controller(position: .bottom)
         controller.setWidgetRows(try rows(states: ["jobs": .needsApproval]))

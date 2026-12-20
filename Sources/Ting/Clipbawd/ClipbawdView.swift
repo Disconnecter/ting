@@ -8,6 +8,10 @@ import BobukUI
 struct ClipbawdView: View {
     let state: ClipbawdState
     let onChoose: (_ id: Int?, _ paste: Bool) -> Void
+    /// ⇧↩: paste the selected item the other way.
+    let onPasteAlternate: () -> Void
+    /// ⇧⌘⌫: remove the selected item.
+    let onRemove: () -> Void
     let onDismiss: () -> Void
     let onExclude: (ClipSource) -> Void
     var onOpenSettings: (() -> Void)? = nil
@@ -18,11 +22,31 @@ struct ClipbawdView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
             ClipbawdCard(state: state, onChoose: onChoose, onDismiss: onDismiss,
-                         onExclude: onExclude, onOpenSettings: onOpenSettings)
+                         onExclude: onExclude, onOpenSettings: onOpenSettings,
+                         footer: Self.footerCommands(pastePlainText: state.pastePlainText, onChoose: onChoose,
+                                                     onPasteAlternate: onPasteAlternate, onRemove: onRemove,
+                                                     onDismiss: onDismiss))
                 .padding(.top, 8)
         }
         .tingPanelTextScale()
     }
+
+    /// The footer: ↩ and ⇧↩ name the way they paste with `clipbawd.pastePlainText`.
+    static func footerCommands(pastePlainText: Bool, onChoose: @escaping (_ id: Int?, _ paste: Bool) -> Void,
+                               onPasteAlternate: @escaping () -> Void, onRemove: @escaping () -> Void,
+                               onDismiss: @escaping () -> Void) -> [PanelFooterCommand] {
+        [.init("↩", pastePlainText ? "plain" : "paste", spoken: pastePlainText ? "paste as plain text" : "paste") {
+            onChoose(nil, true)
+         },
+         .init("⇧↩", pastePlainText ? "rich" : "plain",
+               spoken: pastePlainText ? "paste with formatting" : "paste as plain text", perform: onPasteAlternate),
+         .init("⌘↩", "copy") { onChoose(nil, false) },
+         .init("⇧⌘⌫", "remove", perform: onRemove),
+         .init("esc", "close", perform: onDismiss)]
+    }
+
+    /// Muted text beside the commands: the history is kept in memory only.
+    static let footerNote = "this session only"
 }
 
 private struct ClipbawdCard: View {
@@ -31,6 +55,7 @@ private struct ClipbawdCard: View {
     let onDismiss: () -> Void
     let onExclude: (ClipSource) -> Void
     let onOpenSettings: (() -> Void)?
+    let footer: [PanelFooterCommand]
     @Environment(\.panelTextScale) private var scale
 
     var body: some View {
@@ -50,20 +75,8 @@ private struct ClipbawdCard: View {
             }
             searchBox
             content.padding(.top, 12)
-            Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 12)
-            HStack(spacing: 10) {
-                ShortcutFooter([.init("↩", state.pastePlainText ? "plain" : "paste"),
-                                .init("⇧↩", state.pastePlainText ? "rich" : "plain"), .init("⌘↩", "copy"),
-                                .init("⇧⌘⌫", "remove"), .init("esc", "close")],
-                               palette: TingPickerStyle.palette)
-                MonoLabel("this session only", size: 9, weight: .regular, tracking: 1)
-                    .foregroundStyle(Color.tingMuted)
-                if let onOpenSettings {
-                    GlyphButton(.settings, label: "Settings", help: "Settings · ⌘,", palette: TingPickerStyle.palette,
-                                width: 22, height: 22, glyphSize: 13, action: onOpenSettings)
-                }
-            }
-            .padding(.top, 10)
+            PanelFooter(commands: footer, note: ClipbawdView.footerNote,
+                        settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)

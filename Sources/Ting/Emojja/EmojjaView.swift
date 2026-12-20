@@ -8,6 +8,12 @@ import BobukUI
 struct EmojjaView: View {
     let state: EmojjaState
     let onChoose: (EmojjaGrid.Position?) -> Void
+    /// ⌥↩: paste and stay open.
+    let onPasteKeepOpen: () -> Void
+    /// ⌘↩: copy without pasting.
+    let onCopy: () -> Void
+    /// ⇧⌘⌫: forget the selected item as recently used.
+    let onForget: () -> Void
     let onDismiss: () -> Void
     var onOpenSettings: (() -> Void)? = nil
 
@@ -16,9 +22,24 @@ struct EmojjaView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            EmojjaCard(state: state, onChoose: onChoose, onDismiss: onDismiss, onOpenSettings: onOpenSettings)
+            EmojjaCard(state: state, onChoose: onChoose, onDismiss: onDismiss, onOpenSettings: onOpenSettings,
+                       footer: Self.footerCommands(state: state, onChoose: onChoose, onPasteKeepOpen: onPasteKeepOpen,
+                                                   onCopy: onCopy, onForget: onForget, onDismiss: onDismiss))
                 .padding(.top, 8)
         }
+    }
+
+    /// The footer. ⌘← and ⌘→ jump to the previous and the next group, each its own target.
+    static func footerCommands(state: EmojjaState, onChoose: @escaping (EmojjaGrid.Position?) -> Void,
+                               onPasteKeepOpen: @escaping () -> Void, onCopy: @escaping () -> Void,
+                               onForget: @escaping () -> Void, onDismiss: @escaping () -> Void) -> [PanelFooterCommand] {
+        [.init("↩", "paste") { onChoose(nil) },
+         .init("⌥↩", "paste, stay", spoken: "paste and keep Emojja open", perform: onPasteKeepOpen),
+         .init("⌘↩", "copy", perform: onCopy),
+         .init("⌘←", "group", spoken: "previous group") { state.move(.previousSection) },
+         .init("⌘→", "group", spoken: "next group") { state.move(.nextSection) },
+         .init("⇧⌘⌫", "forget", spoken: "forget as recently used", perform: onForget),
+         .init("esc", "close", perform: onDismiss)]
     }
 }
 
@@ -45,6 +66,7 @@ private struct EmojjaCard: View {
     let onChoose: (EmojjaGrid.Position?) -> Void
     let onDismiss: () -> Void
     let onOpenSettings: (() -> Void)?
+    let footer: [PanelFooterCommand]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -59,13 +81,7 @@ private struct EmojjaCard: View {
             if state.query.isEmpty { groupBar.padding(.top, 10) }
             grid.padding(.top, 6)
             detail
-            Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↩", "paste"), .init("⌥↩", "paste, stay"), .init("⌘↩", "copy"), .init("⌘←→", "groups"),
-                            .init("⇧⌘⌫", "forget"), .init("esc", "close")],
-                           palette: TingPickerStyle.palette,
-                           settingsHelp: "Settings · ⌘,",
-                           onSettings: onOpenSettings)
-                .padding(.top, 10)
+            PanelFooter(commands: footer, settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, EmojjaLayout.padding)

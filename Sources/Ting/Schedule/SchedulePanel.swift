@@ -353,6 +353,8 @@ final class ScheduleController: NSObject {
                                 onOpenPrivacy: { [weak self] in self?.openPrivacySettings() },
                                 onSelect: { [weak self] id in self?.model.select(id) },
                                 onJoin: { [weak self] id in self?.join(rowID: id) },
+                                onJoinSelected: { [weak self] in self?.join() },
+                                onClose: { [weak self] in self?.close() },
                                 onOpenSettings: { [weak self] in self?.onOpenSettings?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []

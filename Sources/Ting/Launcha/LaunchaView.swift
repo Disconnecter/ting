@@ -28,6 +28,28 @@ struct LaunchaView: View {
     }
 }
 
+extension LaunchaView {
+    /// The footer: what each key does for the selected row. ⌘↩, ⌘↓ and ⌘⇧K show only when they can act.
+    static func footerCommands(model: LaunchaModel, onActivate: @escaping (_ reveal: Bool) -> Void,
+                               onEditShortcut: @escaping (LaunchaRow) -> Void,
+                               onDismiss: @escaping () -> Void) -> [PanelFooterCommand] {
+        var commands = [PanelFooterCommand("↩", "open") { onActivate(false) }]
+        if model.selectedRow?.revealURL != nil {
+            commands.append(.init("⌘↩", "reveal", spoken: "show in Finder") { onActivate(true) })
+        }
+        if model.canJumpToFiles {
+            commands.append(.init("⌘↓", "files", spoken: "jump to files") { model.selectFirstFile() })
+        }
+        if model.selectedRow?.shortcutTarget != nil {
+            commands.append(.init("⌘⇧K", "shortcut", spoken: "set global shortcut") {
+                if let row = model.selectedRow { onEditShortcut(row) }
+            })
+        }
+        commands.append(.init("esc", "pull up", spoken: "close") { onDismiss() })
+        return commands
+    }
+}
+
 private struct LaunchaCard: View {
     @Bindable var model: LaunchaModel
     let chrome: LaunchaChrome
@@ -63,16 +85,9 @@ private struct LaunchaCard: View {
                 notice(problem, symbol: "exclamationmark.triangle", color: .tingAmber)
             }
             notices
-            Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter([.init("↩", "open")]
-                            + (model.selectedRow?.revealURL == nil ? [] : [.init("⌘↩", "reveal")])
-                            + (model.canJumpToFiles ? [.init("⌘↓", "files")] : [])
-                            + (model.selectedRow?.shortcutTarget == nil ? [] : [.init("⌘⇧K", "shortcut")])
-                            + [.init("esc", "pull up")],
-                           palette: TingPickerStyle.palette,
-                           settingsHelp: "Settings · ⌘,",
-                           onSettings: onOpenSettings)
-                .padding(.top, 10)
+            PanelFooter(commands: LaunchaView.footerCommands(model: model, onActivate: onActivate,
+                                                             onEditShortcut: onEditShortcut, onDismiss: onDismiss),
+                        settings: onOpenSettings.map { PanelFooterSettings(action: $0) })
             }
         }
         .foregroundStyle(Color.tingInk)

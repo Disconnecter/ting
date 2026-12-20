@@ -786,13 +786,7 @@ final class MicroAppFlowController: NSObject {
         let view = MicroAppFlowView(session: session,
                                     onApprove: { [weak self] in self?.approve() },
                                     onSubmitAnswer: { [weak self] in self?.submitAnswer() },
-                                    onSubmitForm: { [weak self] in self?.submitForm() },
-                                    onCopyChoice: { [weak self] in self?.copyChoice() },
-                                    onCopyAll: { [weak self] in
-                                        guard let self, case .result(let content) = self.session.state else { return }
-                                        self.copyAll(content)
-                                        self.close()
-                                    },
+                                    onKey: { [weak self] key in self?.handle(key) },
                                     onDismiss: { [weak self] in self?.close() },
                                     onLink: { [weak self] url in self?.clickLink(url) },
                                     onConfirmLink: { [weak self] in self?.confirmLink() },

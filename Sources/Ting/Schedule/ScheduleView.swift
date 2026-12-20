@@ -9,14 +9,27 @@ struct ScheduleView: View {
     let onOpenPrivacy: () -> Void
     let onSelect: (String) -> Void
     let onJoin: (String) -> Void
+    /// ↩: join the selected event's meeting.
+    let onJoinSelected: () -> Void
+    let onClose: () -> Void
     let onOpenSettings: () -> Void
 
     var body: some View {
         ScheduleCard(model: model, onRefresh: onRefresh, onRequestAccess: onRequestAccess,
                      onOpenPrivacy: onOpenPrivacy, onSelect: onSelect, onJoin: onJoin,
-                     onOpenSettings: onOpenSettings)
+                     onOpenSettings: onOpenSettings,
+                     footer: Self.footerCommands(onJoinSelected: onJoinSelected, onRefresh: onRefresh, onClose: onClose))
             .tingPanelTextScale()
     }
+
+    static func footerCommands(onJoinSelected: @escaping () -> Void, onRefresh: @escaping () -> Void,
+                               onClose: @escaping () -> Void) -> [PanelFooterCommand] {
+        [.init("↩", "join", spoken: "join the selected meeting", perform: onJoinSelected),
+         .init("⌘R", "refresh", perform: onRefresh),
+         .init("esc", "close", perform: onClose)]
+    }
+
+    static let settingsLabel = "Schedule settings"
 }
 
 private struct ScheduleCard: View {
@@ -27,6 +40,7 @@ private struct ScheduleCard: View {
     let onSelect: (String) -> Void
     let onJoin: (String) -> Void
     let onOpenSettings: () -> Void
+    let footer: [PanelFooterCommand]
     @Environment(\.panelTextScale) private var scale
 
     var body: some View {
@@ -46,19 +60,9 @@ private struct ScheduleCard: View {
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 12)
-            HStack(spacing: 10) {
-                ShortcutFooter([.init("↩", "join"),
-                                .init("⌘R", "refresh"), .init("esc", "close")],
-                               palette: TingPickerStyle.palette)
-                Spacer(minLength: 0)
-                GlyphButton(.settings, label: "Schedule settings", help: "Schedule settings · ⌘,",
-                            palette: TingPickerStyle.palette, width: 22, height: 22, glyphSize: 13,
-                            action: onOpenSettings)
-                    // Arrows and Return belong to the event list: a focused gear would draw a ring.
-                    .focusable(false)
-            }
-            .padding(.top, 10)
+            PanelFooter(commands: footer,
+                        settings: PanelFooterSettings(label: ScheduleView.settingsLabel,
+                                                      help: "\(ScheduleView.settingsLabel) · ⌘,", action: onOpenSettings))
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)

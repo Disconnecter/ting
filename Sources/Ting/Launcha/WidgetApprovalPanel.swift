@@ -130,11 +130,16 @@ struct WidgetApprovalView: View {
     let onApprove: () -> Void
     let onCancel: () -> Void
 
+    /// The footer: each command calls what its key calls (`approve()` for ⌘↩, `dismiss` for Esc).
+    static func footerCommands(onApprove: @escaping () -> Void, onCancel: @escaping () -> Void) -> [PanelFooterCommand] {
+        [.init("⌘↩", "approve and show", spoken: "approve the widget and show it", perform: onApprove),
+         .init("esc", "cancel", perform: onCancel)]
+    }
+
     var body: some View {
         let shared = review.sharedWarning
         Card(title: "widget \(review.widgetID)", showHeader: showHeader, width: Self.width,
-             footer: ["⌘↩ approve and show", "esc cancel"],
-             footerActions: ["⌘↩ approve and show": onApprove, "esc cancel": onCancel]) {
+             footer: Self.footerCommands(onApprove: onApprove, onCancel: onCancel)) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.system(size: 15, weight: .semibold))
                 Text("Showing this widget runs the micro-apps below. One approval covers each version here, in Settings and in Widga.")
