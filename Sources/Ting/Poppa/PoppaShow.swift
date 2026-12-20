@@ -1,9 +1,9 @@
 // Poppa: fullscreen confetti over every screen or the one under the pointer, on every Space, click-through.
 // Two bursts from the bottom corners: a fast pop, air drag slows the pieces, then they flutter down.
 // Each piece flies on one Core Animation group whose keyframes are worked out once, when the burst starts;
-// the render server plays them, so nothing runs per frame on the main thread. The burst ends when its
-// longest animation does; a piece still in the air after a minute fades out. With Reduce Motion a few
-// pieces stand still on each display and fade.
+// the render server plays them, so nothing runs per frame on the main thread. A burst ends when its
+// longest animation does, and bursts fired meanwhile fly along with it; a piece still in the
+// air after a minute fades out. With Reduce Motion a few pieces stand still on each display and fade.
 //
 // The overlay is a `BobukPanel` of kind `.hud` (transparent, click-through, never key or main, on every
 // Space and over full-screen apps) raised to the screen-saver level.
@@ -28,8 +28,11 @@ final class PoppaShow {
                                         pointer: CGRect(x: 0, y: 0, width: 1440, height: 900))
     }
 
-    /// One display of a burst: its frame, its overlay (nil when no windows are presented) and its pieces.
+    /// One display of a burst: its frame, its overlay (shared by overlapping bursts, nil when no
+    /// windows are presented) and its pieces.
     struct Scene {
+        /// The burst it belongs to.
+        let generation: Int
         let frame: CGRect
         let window: BobukPanel?
         let burst: PoppaBurst
@@ -43,9 +46,10 @@ final class PoppaShow {
     private let reduceMotion: () -> Bool
     private let schedule: Schedule
     /// True while a burst is in the air.
-    private(set) var isFiring = false
+    var isFiring: Bool { !scenes.isEmpty }
+    /// Every burst in the air, oldest first.
     private(set) var scenes: [Scene] = []
-    /// Counts bursts, so the end of a burst that was stopped or replaced changes nothing.
+    /// Counts bursts, so each one's end removes only its own pieces.
     private(set) var generation = 0
 
     /// `presentsWindow` false builds the pieces and their animations but shows no window (tests).
@@ -71,47 +75,53 @@ final class PoppaShow {
         }
     }
 
-    /// Starts a burst with emoji in `skinTone`; one already running is replaced.
+    /// Starts a burst with emoji in `skinTone`; those already in the air fly on.
     func fire(_ settings: PoppaSettings, skinTone: EmojjaSkinTone) {
-        stop()
-        generation += 1
         let frames = Self.frames(for: settings.screens, in: displays())
         guard !frames.isEmpty else { return }
-        isFiring = true
+        generation += 1
+        let current = generation
         let still = reduceMotion()
         // The windows go up empty first, so the animations start in a layer tree that is on screen.
-        let windows = frames.map { presentsWindow ? Self.overlay(frame: $0) : nil }
+        let windows = frames.map { frame in
+            presentsWindow ? scenes.first { $0.frame == frame }?.window ?? Self.overlay(frame: frame) : nil
+        }
         windows.forEach { $0?.orderFrontRegardless() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        scenes = zip(frames, windows).map { frame, window in
+        let added = zip(frames, windows).map { frame, window in
             let burst = PoppaBurst(size: frame.size, settings: settings, skinTone: skinTone, still: still)
             window?.contentView?.layer?.addSublayer(burst.root)
-            return Scene(frame: frame, window: window, burst: burst)
+            return Scene(generation: current, frame: frame, window: window, burst: burst)
         }
         CATransaction.commit()
-        let current = generation
-        let duration = scenes.map(\.burst.duration).max() ?? 0
+        scenes += added
+        let duration = added.map(\.burst.duration).max() ?? 0
         schedule(duration + 0.1) { [weak self] in self?.burstEnded(current) }
     }
 
-    /// The scheduled end of burst `generation`: cleans up, unless that burst was already stopped or replaced.
+    /// The scheduled end of burst `generation`: removes its pieces, if they are still there.
     func burstEnded(_ generation: Int) {
-        guard generation == self.generation, isFiring else { return }
-        stop()
+        remove { $0.generation == generation }
     }
 
     func stop() {
-        isFiring = false
+        remove { _ in true }
+    }
+
+    /// Takes scenes down; an overlay goes once no burst left in the air uses it.
+    private func remove(where ended: (Scene) -> Bool) {
+        let gone = scenes.filter(ended)
+        guard !gone.isEmpty else { return }
+        scenes.removeAll(where: ended)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for scene in scenes {
+        for scene in gone {
             scene.burst.root.sublayers = nil
             scene.burst.root.removeFromSuperlayer()
-            scene.window?.orderOut(nil)
+            if !scenes.contains(where: { $0.window === scene.window }) { scene.window?.orderOut(nil) }
         }
         CATransaction.commit()
-        scenes = []
     }
 
     /// The click-through overlay of one display; not yet on screen.

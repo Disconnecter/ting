@@ -105,25 +105,25 @@ final class PoppaServiceTests: XCTestCase {
         XCTAssertEqual(slow.exitTime(below: -30, limit: 10), 10)
     }
 
-    func testEndCleansUpAndStaleEndsChangeNothing() throws {
+    func testBurstsOverlapAndEachEndRemovesOnlyItsOwn() throws {
         let (show, ends) = show()
         let settings = PoppaSettings(pieces: 50)
         show.fire(settings, skinTone: .none)
         let first = show.scenes.map(\.burst.root)
-        XCTAssertTrue(first.allSatisfy { $0.sublayers?.isEmpty == false })
 
-        // Fired again: the first burst is gone at once.
+        // Fired again: the first burst flies on.
         show.fire(settings, skinTone: .none)
-        XCTAssertTrue(first.allSatisfy { $0.sublayers == nil })
-        let second = show.scenes.map(\.burst.root)
+        XCTAssertEqual(show.scenes.count, 6)
+        XCTAssertTrue(first.allSatisfy { $0.sublayers?.count == 100 })
+        let second = show.scenes.suffix(3).map(\.burst.root)
         XCTAssertEqual(ends.pending.count, 2)
         ends.pending[0].action()
         XCTAssertTrue(show.isFiring, "the first burst's end leaves the second one")
+        XCTAssertTrue(first.allSatisfy { $0.sublayers == nil })
         XCTAssertTrue(second.allSatisfy { $0.sublayers?.count == 100 })
 
         ends.pending[1].action()
         XCTAssertFalse(show.isFiring)
-        XCTAssertTrue(show.scenes.isEmpty)
         XCTAssertTrue(second.allSatisfy { $0.sublayers == nil })
 
         // Stopped: its end comes later and must not touch the next burst.

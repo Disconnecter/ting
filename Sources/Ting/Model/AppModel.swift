@@ -1319,11 +1319,13 @@ final class AppModel {
     /// A burst of confetti. It takes no keys or clicks, so open panels stay open.
     func firePoppa() {
         guard !isPaused, !isRecordingHotkey else { return }
-        previewPoppa(config.poppa)
+        poppa.fire(config.poppa, skinTone: config.emojja.skinTone)
     }
 
     /// A burst with these settings, for Settings' Preview; emoji take Emojja's skin tone.
+    /// It replaces what is in the air, so only the new settings show.
     func previewPoppa(_ settings: PoppaSettings) {
+        poppa.stop()
         poppa.fire(settings, skinTone: config.emojja.skinTone)
     }
 
