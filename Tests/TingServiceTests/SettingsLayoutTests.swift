@@ -86,10 +86,12 @@ final class SettingsLayoutTests: XCTestCase {
         return (window, hosting)
     }
 
-    /// Resizes the body and waits, for at most two seconds, until SwiftUI has laid out the new width.
+    /// Resizes the body and waits until SwiftUI has laid out the new width. The wait ends as soon as the
+    /// layout settles; its limit only bounds a failure, so a busy machine's slow layout still passes.
     private func resize(_ window: ChromeWindow, hosting: NSView, bodyWidth: CGFloat) async throws {
         window.setContentSize(ChromeMetrics.windowSize(forBody: NSSize(width: bodyWidth, height: 600)))
-        let deadline = Date().addingTimeInterval(2)
+        let limit: TimeInterval = 20
+        let deadline = Date().addingTimeInterval(limit)
         var previous: [NSRect] = []
         while Date() < deadline {
             hosting.layoutSubtreeIfNeeded()
@@ -99,7 +101,7 @@ final class SettingsLayoutTests: XCTestCase {
             previous = frames
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTFail("Settings did not lay out a \(bodyWidth) pt body within 2 s (body \(hosting.bounds.width) pt)")
+        XCTFail("Settings did not lay out a \(bodyWidth) pt body within \(Int(limit)) s (body \(hosting.bounds.width) pt)")
     }
 
     /// The scroll view that encloses the marker view inside a form; fails when it is missing or ambiguous.

@@ -275,7 +275,8 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
 }
 
 /// Micro-apps settings: maximum allowed run timeout and result panel layout.
-/// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points, "runningPanelDelay": milliseconds}.
+/// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points, "runningPanelDelay": milliseconds,
+/// "keepPanelsFor": seconds}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Default maximum `timeout` a micro-app file may ask for, in seconds.
@@ -298,6 +299,11 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Allowed range of `runningPanelDelay`. Decoding clamps to it.
     public static let runningPanelDelayRange: ClosedRange<Int> = 0...2000
 
+    /// Default time a micro-app panel hidden by focus loss keeps its session, in seconds; 0 closes it.
+    public static let defaultKeepPanelsFor = 0
+    /// Allowed range of `keepPanelsFor`. Decoding clamps to it.
+    public static let keepPanelsForRange: ClosedRange<Int> = 0...180
+
     /// Longest `timeout` a micro-app file may ask for, in seconds. A micro-app still defaults to
     /// 60s and may set any whole number of seconds from 1 up to this limit.
     public var maxTimeout: Int = defaultMaxTimeout
@@ -308,11 +314,14 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// How long a run works with no panel before its working card shows, in milliseconds. A run
     /// that asks or finishes sooner goes straight to its question or result.
     public var runningPanelDelay: Int = defaultRunningPanelDelay
+    /// How long a working, result, form or question panel hidden by focus loss keeps its session, in
+    /// seconds; the same micro-app hotkey or launcha shows it again. 0 closes the panel on focus loss.
+    public var keepPanelsFor: Int = defaultKeepPanelsFor
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case maxTimeout, resultWidth, resultTextSize, runningPanelDelay
+        case maxTimeout, resultWidth, resultTextSize, runningPanelDelay, keepPanelsFor
     }
 
     public init(from decoder: Decoder) throws {
@@ -326,6 +335,8 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         resultTextSize = min(max(textSize, Self.resultTextSizeRange.lowerBound), Self.resultTextSizeRange.upperBound)
         let delay = try container.decodeIfPresent(Int.self, forKey: .runningPanelDelay) ?? defaults.runningPanelDelay
         runningPanelDelay = min(max(delay, Self.runningPanelDelayRange.lowerBound), Self.runningPanelDelayRange.upperBound)
+        let keep = try container.decodeIfPresent(Int.self, forKey: .keepPanelsFor) ?? defaults.keepPanelsFor
+        keepPanelsFor = min(max(keep, Self.keepPanelsForRange.lowerBound), Self.keepPanelsForRange.upperBound)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -334,6 +345,7 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         try container.encode(resultWidth, forKey: .resultWidth)
         try container.encode(resultTextSize, forKey: .resultTextSize)
         try container.encode(runningPanelDelay, forKey: .runningPanelDelay)
+        try container.encode(keepPanelsFor, forKey: .keepPanelsFor)
     }
 }
 

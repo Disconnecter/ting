@@ -158,12 +158,25 @@ and approval to the user.
   age cleanup is hourly and on restore/config changes. Limits apply in memory too; reuse does not reset age.
   `excludedApps` lists bundle identifiers whose copies are never kept,
   `ignoredPrefixes` lists case-sensitive starts of text that is never kept),
-  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13, "runningPanelDelay": 0}`; `maxTimeout` is
+  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13, "runningPanelDelay": 0, "keepPanelsFor": 0}`; `maxTimeout` is
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text;
   `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
-  run goes straight to its question or result; `0` shows the panel at once),
+  run goes straight to its question or result; `0` shows the panel at once;
+  `keepPanelsFor` is a whole number of seconds, 0–180 (default `0`, out-of-range values are clamped), that a
+  micro-app panel stays alive after a click elsewhere, set in **Settings › Micro-apps › Result panel and limits › Keep panel after focus loss**.
+  At `0` focus loss works as before: a form, question or result panel closes and a running micro-app keeps running
+  and brings its result to the front. Above `0` the Running, result, form and question panels hide instead and
+  Ting keeps that one flow in memory: the run goes on, its output, question and result arrive without showing a
+  window or taking focus, and typed form values, a typed answer and the selected choice stay. The same micro-app
+  hotkey, or the launcha hotkey, double tap or **Open launcha**, shows the kept panel again as it is now, without
+  restarting the run or opening launcha; the countdown stops and the next focus loss starts a full new one. The
+  micro-app's own `timeout` still stops the run, and its panel then shows the partial output with the timeout note.
+  A result that goes only to the clipboard or the app is delivered as before and ends the kept flow.
+  When the time runs out, or another micro-app starts, the kept flow is dropped: its run stops and an open question
+  is cancelled. Esc, ⌘W and the close button close the panel without keeping it, an approval panel always closes on
+  focus loss and is not approved, and kept panels are never saved to disk),
   `schedule` (`{"calendars": null, "meetingHosts": [], "showInSelecta": false, "hideEventTitles": false, "selectaPosition": "bottom", "selectaCurrentPercent": 50, "openTarget": "ting", "openShortcut": "cmd+return", "joinShortcut": "return", "hotkey": null}`;
   `null` includes every current and future EventKit calendar, while an array is an explicit selection managed in
   **Settings › My Schedule**. `meetingHosts` lists optional custom or self-hosted server objects such as

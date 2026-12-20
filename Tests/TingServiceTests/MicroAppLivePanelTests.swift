@@ -78,6 +78,57 @@ final class MicroAppLivePanelTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "start\none\ntwo")
     }
 
+    func testHiddenWorkingPanelKeepsTheLiveOutputAndTheResultWithoutShowing() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ting-live-kept-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let text = """
+        format: ting.microapp/2
+        name: Live
+        description: Prints slowly.
+        input: none
+        steps:
+          - command: echo one; sleep 0.5; echo two
+        output:
+          to: [panel]
+
+        """
+        let catalog = MicroAppCatalog.load([("live.yaml", text)])
+        let entry = try XCTUnwrap(catalog.entries.first)
+        let approvals = MicroAppApprovalStore(url: directory.appendingPathComponent("approvals.json"))
+        try approvals.approve(id: "live", hash: entry.contentHash)
+        var runner = MicroAppRunner()
+        runner.path = { "/usr/bin:/bin:/usr/sbin:/sbin" }
+        runner.environment = [:]
+        runner.workingDirectory = directory.path
+        let flow = MicroAppFlowController(approvals: approvals,
+                                          values: MicroAppValueStore(url: directory.appendingPathComponent("values.json")),
+                                          runner: runner, presentsWindow: false)
+        addTeardownBlock { @MainActor in flow.close() }
+        var config = Config()
+        config.microApps.keepPanelsFor = 60
+        flow.configure(config)
+        flow.setCatalog(catalog)
+        flow.start(id: "live")
+        // Each poll ends as soon as its condition holds; the limit only bounds a failure on a busy machine.
+        let started = Date().addingTimeInterval(20)
+        while flow.session.progress?.liveOutput?.contains("one") != true, Date() < started {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        flow.dismiss(.resignedKey)
+        XCTAssertTrue(flow.isRetained)
+        let shown = flow.presentations
+        let finished = Date().addingTimeInterval(20)
+        while case .working = flow.session.state, Date() < finished { try await Task.sleep(nanoseconds: 10_000_000) }
+        guard case .result(let content) = flow.session.state else { return XCTFail("expected the kept result") }
+        XCTAssertEqual(content.text, "one\ntwo")
+        XCTAssertEqual(flow.presentations, shown)
+        XCTAssertFalse(try XCTUnwrap(flow.flowPanel).isVisible)
+        XCTAssertTrue(flow.restore())
+        XCTAssertEqual(flow.presentations, shown + 1)
+    }
+
     func testConfiguredResultWidthAndTextSizeApplyToResultPanel() async throws {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ting-result-size-" + UUID().uuidString)

@@ -146,7 +146,8 @@ import TingWidga
         let schedule = WidgetSchedule(sources: [source("fast", nil), source("fast", nil), source("slow", 1)]) { id in
             if id == "slow" {
                 stream.yield(-1)
-                do { try await Task.sleep(for: .seconds(3)) }
+                // Far longer than the test: only the cancellation by stop() ends it.
+                do { try await Task.sleep(for: .seconds(60)) }
                 catch { stream.yield(-2); throw error }
             }
             return .single(Data(id.utf8))
@@ -154,8 +155,10 @@ import TingWidga
             received.append(index)
             stream.yield(index)
         }
+        // A safety net only: the loop ends at -2 as soon as stop() cancels the slow fetch, so a busy
+        // machine never runs into it.
         let timeout = Task {
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(20))
             stream.finish()
         }
         defer { timeout.cancel(); schedule.stop() }

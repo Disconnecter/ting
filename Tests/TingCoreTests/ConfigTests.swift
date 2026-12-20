@@ -291,7 +291,7 @@ import Testing
         #"{"launcha":"yes"}"#, #"{"launcha":{"hotkey":"nope"}}"#, #"{"launcha":{"doubleTap":"yes"}}"#,
         #"{"microApps":"yes"}"#, #"{"microApps":{"maxTimeout":"long"}}"#,
         #"{"microApps":{"resultWidth":"wide"}}"#, #"{"microApps":{"resultTextSize":"big"}}"#,
-        #"{"microApps":{"runningPanelDelay":"soon"}}"#])
+        #"{"microApps":{"runningPanelDelay":"soon"}}"#, #"{"microApps":{"keepPanelsFor":"long"}}"#])
     func invalidFormat(_ json: String) {
         #expect(throws: (any Error).self) {
             do { _ = try decode(json) }
@@ -327,6 +327,25 @@ import Testing
         #expect(high.resultWidth == MicroAppsSettings.resultWidthRange.upperBound)
         #expect(high.resultTextSize == MicroAppsSettings.resultTextSizeRange.upperBound)
         #expect(high.runningPanelDelay == MicroAppsSettings.runningPanelDelayRange.upperBound)
+    }
+    @Test(arguments: [(-1, 0), (0, 0), (45, 45), (180, 180), (181, 180)])
+    func keepPanelsForClamping(_ value: Int, _ expected: Int) throws {
+        let settings = try decode(#"{"microApps":{"keepPanelsFor":\#(value)}}"#).microApps
+        #expect(settings.keepPanelsFor == expected)
+        var config = Config()
+        config.microApps = settings
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)).microApps.keepPanelsFor == expected)
+    }
+    @Test func keepPanelsForDefaultAndEncoding() throws {
+        #expect(MicroAppsSettings.defaultKeepPanelsFor == 0)
+        #expect(MicroAppsSettings.keepPanelsForRange == 0...180)
+        #expect(try decode("{}").microApps.keepPanelsFor == 0)
+        #expect(try decode(#"{"microApps":{"maxTimeout":600}}"#).microApps.keepPanelsFor == 0)
+        var config = Config()
+        config.microApps.keepPanelsFor = 90
+        let encoded = try JSONSerialization.jsonObject(with: ConfigCodec.encode(config)) as? [String: Any]
+        #expect((encoded?["microApps"] as? [String: Any])?["keepPanelsFor"] as? Int == 90)
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
     }
     @Test func scheduleCompatibilityAndSelection() throws {
         #expect(try decode(#"{"schedule":{}}"#).schedule == ScheduleSettings())

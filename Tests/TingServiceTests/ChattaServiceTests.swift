@@ -186,7 +186,9 @@ final class ChattaServiceTests: XCTestCase {
         XCTAssertEqual(lines.count, 2)
         XCTAssertTrue(lines[0].contains("My task: add github binding"), lines[0])
         XCTAssertTrue(lines[0].contains("ting-widgets"), lines[0])
-        XCTAssertFalse(lines[0].contains("config.json.micro"), lines[0])
+        // The default setup prompt names the active profile (any `TING_CONFIG` of the test run), never
+        // this test's folder, which only the explicit prompt below uses.
+        XCTAssertFalse(lines[0].contains(dir.lastPathComponent), lines[0])
         XCTAssertFalse(lines[1].contains("ting-widgets"), lines[1])
         XCTAssertTrue(lines[1].contains("second follow up"), lines[1])
 

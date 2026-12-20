@@ -407,7 +407,10 @@ final class AppModel {
         hotkeys.onRelease = { [weak self] slot in self?.hotkeyReleased(slot) }
         hotkeys.onUnclaimedExtendedKey = { [weak self] event in self?.extendedKeyUnclaimed(event) }
         leader.onRun = { [weak self] item in self?.run(item) }
-        leader.onDoubleTap = { [weak self] in self?.launcha.open() }
+        leader.onDoubleTap = { [weak self] in
+            guard let self, !self.restoreMicroFlow() else { return }
+            self.launcha.open()
+        }
         runner.onPlaySound = { [weak self] in
             DispatchQueue.main.async { [weak self] in self?.playSound() }
         }
@@ -1248,13 +1251,26 @@ final class AppModel {
     // MARK: launcha
 
     func openLauncha() {
-        guard !isPaused, !isRecordingHotkey else { return }
+        guard !isPaused, !isRecordingHotkey, !restoreMicroFlow() else { return }
         leader.close()
         clipbawdPanel.close()
         emojja.close()
         windowSwitch.close()
         schedule.close()
         launcha.open()
+    }
+
+    /// launcha's hotkey, double tap and Open launcha show the micro-app flow kept after a focus loss
+    /// (`microApps.keepPanelsFor`) instead of launcha: its run is not restarted. false when none is kept.
+    private func restoreMicroFlow() -> Bool {
+        guard microFlow.isRetained else { return false }
+        leader.close()
+        launcha.close()
+        clipbawdPanel.close()
+        emojja.close()
+        windowSwitch.close()
+        schedule.close()
+        return microFlow.restore()
     }
 
     func openClipbawd() {
@@ -1656,6 +1672,7 @@ final class AppModel {
             emojja.close()
             windowSwitch.close()
             schedule.close()
+            if !launcha.isOpen, restoreMicroFlow() { return }
             launcha.toggle()
         case .clipbawd:
             guard config.clipbawd.enabled else { return skipPress(slot, "clipbawd off") }

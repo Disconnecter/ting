@@ -197,7 +197,8 @@ final class LaunchaModelTests: XCTestCase {
         return Fixture(model: model, opener: opener, calls: calls, history: historyURL, consent: consentURL)
     }
 
-    private func wait(_ message: String = "condition", timeout: Duration = .seconds(3),
+    /// Polls until `condition` holds; the limit only bounds a failure, so a busy machine's slow scan still passes.
+    private func wait(_ message: String = "condition", timeout: Duration = .seconds(20),
                       until condition: () -> Bool) async throws {
         let clock = ContinuousClock()
         let end = clock.now + timeout

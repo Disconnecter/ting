@@ -749,6 +749,13 @@ private struct MicroAppsSection: View {
             }
             Text("The Running panel shows only when a run takes longer. A quicker run goes straight to its question or result.")
                 .font(.caption).foregroundStyle(.secondary)
+            LabeledContent("Keep panel after focus loss") {
+                Stepper(value: model.binding(\.microApps.keepPanelsFor), in: MicroAppsSettings.keepPanelsForRange, step: 5) {
+                    Text(settings.keepPanelsFor == 0 ? "Off" : "\(settings.keepPanelsFor) s").monospacedDigit()
+                }
+            }
+            Text("A click elsewhere hides a running, result, form or question panel for this long; the same micro-app hotkey or launcha shows it again. Off closes it.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Maximum run timeout") {
                 TextField("", value: Binding(get: { settings.maxTimeout }, set: { value in
                     let range = MicroAppsSettings.maxTimeoutRange

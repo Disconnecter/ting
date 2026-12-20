@@ -2,6 +2,8 @@ import TingRuntime
 // One micro-app start: approval panel → context → parameter panel → working state → result (panel,
 // clipboard, the app or a mix).
 // Only one flow is open at a time; a new start closes the open one and stops its command.
+// With `microApps.keepPanelsFor`, a focus loss hides the panel and keeps the flow for that long: its run
+// goes on, and the same micro-app hotkey or launcha shows it again (`restore()`).
 import AppKit
 import BobukUI
 import SwiftUI
@@ -204,6 +206,34 @@ final class MicroAppFlowController: NSObject {
     private(set) var workingCardShown = false
     /// The micro-app id the open flow started from; nil when closed or started from a file.
     private var startedID: String?
+    /// How long a flow hidden by focus loss is kept (`microApps.keepPanelsFor`). Zero closes the
+    /// panels on focus loss, as before.
+    var keepPanelsFor: Duration = .seconds(MicroAppsSettings.defaultKeepPanelsFor)
+    /// Calls `fire` once after `delay` unless the returned cancel runs first. A fake clock in tests.
+    var scheduleExpiry: @MainActor (_ delay: Duration, _ fire: @escaping @MainActor () -> Void) -> (() -> Void) = { delay, fire in
+        let task = Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            fire()
+        }
+        return { task.cancel() }
+    }
+    /// Runs the micro-app with the prepared runner (its `interact` and `keyboard` set). A fake in tests.
+    var execute: @MainActor (_ runner: MicroAppRunner, _ app: MicroApp, _ values: [String: String], _ stdin: String?,
+                             _ context: MicroAppContext,
+                             _ progress: @escaping @Sendable (MicroAppRunProgress) -> Void) async -> MicroAppRunResult = {
+        await $0.run($1, values: $2, stdin: $3, context: $4, progress: $5)
+    }
+    /// The flow was hidden by focus loss and is kept: its panel is off screen, its run, question,
+    /// form and result go on in `session` without showing it, until `restore()`, expiry or a close.
+    private(set) var isRetained = false
+    /// Bumped by every retain, restore and close, so a stale expiry does nothing.
+    private var retention = 0
+    private var cancelExpiry: (() -> Void)?
+    /// How many times the panel was put on screen with keyboard focus (or would be, without a window).
+    private(set) var presentations = 0
+    /// Set while the controller itself hides the panel: that loss of key status is no focus loss.
+    private var orderingOut = false
 
     init(approvals: MicroAppApprovalStore? = nil, values: MicroAppValueStore? = nil, runner: MicroAppRunner = MicroAppRunner(),
          pasteboard: NSPasteboard = .general, presentsWindow: Bool = true, contextReader: MicroAppContextReading? = nil,
@@ -236,6 +266,7 @@ final class MicroAppFlowController: NSObject {
         session.resultCardWidth = CGFloat(config.microApps.resultWidth)
         session.resultTextSize = CGFloat(config.microApps.resultTextSize)
         runningPanelDelay = .milliseconds(config.microApps.runningPanelDelay)
+        keepPanelsFor = .seconds(config.microApps.keepPanelsFor)
         if let panel, isOpen {
             applyPanelWidth(for: session.state, panel: panel)
         } else {
@@ -253,8 +284,12 @@ final class MicroAppFlowController: NSObject {
               title: id)
     }
 
-    /// The hotkey of `id`: closes its open flow, or starts it.
+    /// The hotkey of `id`: shows its kept flow again, closes its open flow, or starts it.
     func toggle(id: String) {
+        if isRetained && startedID == id {
+            restore()
+            return
+        }
         if isOpen && startedID == id {
             close()
             return
@@ -287,7 +322,9 @@ final class MicroAppFlowController: NSObject {
     }
 
     /// Closes any panel and stops a running command, silently. The clipboard stays as it was.
+    /// A kept flow is dropped: its run stops and its open question gets a cancellation.
     func close() {
+        endRetention()
         generation += 1
         cancelWorkingReveal()
         task?.cancel()
@@ -299,7 +336,7 @@ final class MicroAppFlowController: NSObject {
         pendingHash = ""
         startedID = nil
         session.state = .closed
-        panel?.orderOut(nil)
+        orderOutPanel()
         hideStatus()
     }
 
@@ -326,7 +363,7 @@ final class MicroAppFlowController: NSObject {
         if panel?.isVisible == true {
             // The state first: hiding the panel resigns its key status.
             session.state = .closed
-            panel?.orderOut(nil)
+            orderOutPanel()
         }
         generation += 1
         let current = generation
@@ -406,8 +443,9 @@ final class MicroAppFlowController: NSObject {
                 }
             }
         }
+        let execute = self.execute
         task = Task { [weak self] in
-            let result = await runner.run(app, values: values, stdin: stdin, context: context, progress: progress)
+            let result = await execute(runner, app, values, stdin, context, progress)
             guard let self, self.generation == current, !Task.isCancelled else { return }
             self.task = nil
             // A `keys` or `paste` step without Accessibility: the Accessibility window says what to do.
@@ -477,7 +515,7 @@ final class MicroAppFlowController: NSObject {
         guard generation == current else { throw CancellationError() }
         // The keys go to the app: the working card must not come back and take the focus.
         cancelWorkingReveal()
-        panel?.orderOut(nil)
+        orderOutPanel()
         do {
             try await keyboard.send(action, to: target)
         } catch where error.needsAccessibility {
@@ -701,7 +739,7 @@ final class MicroAppFlowController: NSObject {
         cancelWorkingReveal()
         // The state first: hiding the panel resigns its key status.
         session.state = .working(app)
-        panel?.orderOut(nil)
+        orderOutPanel()
         let current = generation
         let delay = runningPanelDelay
         workingReveal = Task { [weak self] in
@@ -717,7 +755,7 @@ final class MicroAppFlowController: NSObject {
     private func showStatus(_ app: MicroApp) {
         cancelWorkingReveal()
         session.state = .working(app)
-        panel?.orderOut(nil)
+        orderOutPanel()
         statusShown = true
         onStatus?(.running(app.shownName))
     }
@@ -752,9 +790,11 @@ final class MicroAppFlowController: NSObject {
             panel.multilineInput = session.interaction?.multiline ?? false
             panel.choosing = session.interaction?.isChoice ?? false
         }
-        guard presentsWindow else {
+        // A kept flow takes its question or result quietly: no window, no focus.
+        guard presentsWindow, !isRetained else {
             applyPanelWidth(for: state, panel: panel)
             session.state = state
+            if !isRetained { presentations += 1 }
             return
         }
         let requested = desiredCardWidth(for: state)
@@ -774,6 +814,7 @@ final class MicroAppFlowController: NSObject {
         }
         session.formMaxHeight = CGFloat(MicroAppFormLayout.maxFormHeight(panelHeight: Double(panel.frame.height)))
         session.state = state
+        presentations += 1
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
@@ -798,14 +839,58 @@ final class MicroAppFlowController: NSObject {
         return panel
     }
 
-    /// A click elsewhere closes the approval (refused) and the result panel. A running command
-    /// keeps running; its result comes back to the front. Esc and ⌘W act as Esc in the flow.
+    /// A click elsewhere always closes the approval (refused). With `keepPanelsFor` at zero it closes
+    /// the form, question and result panels, and a running command keeps running with its result
+    /// coming back to the front. Above zero those panels and the Running panel hide and the flow is
+    /// kept (`retain()`). Esc and ⌘W act as Esc in the flow.
     func dismiss(_ reason: BobukPanel.DismissReason) {
         guard reason == .resignedKey else { return handle(.escape) }
+        guard !orderingOut, !isRetained else { return }
         switch session.state {
-        case .approval, .form, .interaction, .result: close()
-        case .working, .closed: break
+        case .approval: close()
+        case .form, .interaction, .result: keepPanelsFor > .zero ? retain() : close()
+        case .working: if keepPanelsFor > .zero { retain() }
+        case .closed: break
         }
+    }
+
+    // MARK: Kept flow
+
+    /// Hides the panel and keeps the flow for `keepPanelsFor`; then it closes as Esc would.
+    private func retain() {
+        endRetention()
+        isRetained = true
+        cancelWorkingReveal()
+        orderOutPanel()
+        let token = retention
+        cancelExpiry = scheduleExpiry(keepPanelsFor) { [weak self] in
+            guard let self, self.isRetained, self.retention == token else { return }
+            self.close()
+        }
+    }
+
+    /// Shows the kept flow again as it is now: the run is not restarted. false when none is kept.
+    @discardableResult
+    func restore() -> Bool {
+        guard isRetained else { return false }
+        endRetention()
+        show(session.state)
+        return true
+    }
+
+    /// Ends a kept flow's expiry; the next focus loss starts a fresh one.
+    private func endRetention() {
+        retention += 1
+        isRetained = false
+        cancelExpiry?()
+        cancelExpiry = nil
+    }
+
+    /// Hides the panel; its loss of key status is not the person's click elsewhere.
+    private func orderOutPanel() {
+        orderingOut = true
+        defer { orderingOut = false }
+        panel?.orderOut(nil)
     }
 }
 
