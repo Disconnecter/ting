@@ -6,6 +6,7 @@ import AppKit
 import Foundation
 import Observation
 import TingCore
+import TingWidga
 import BobukUI
 
 /// One line in the launcha list.
@@ -392,6 +393,9 @@ final class LaunchaModel {
     @ObservationIgnored var widgetIDs: [String] = [] {
         didSet { if widgetIDs != oldValue, isOpen { recompute(keepSelection: true) } }
     }
+    /// Live previews of the `launcha: true` widgets by ID, from Ting's memory. Updated only
+    /// while the panel is open; a row without one keeps its plain detail.
+    var widgetPreviews: [String: WidgetPanelRow] = [:]
     @ObservationIgnored private var microApps: [LaunchaMicroCandidate] = []
     @ObservationIgnored private var microFolder: URL?
     @ObservationIgnored private var lowkeySites: [LowkeySite] = []

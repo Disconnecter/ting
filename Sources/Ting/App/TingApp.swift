@@ -72,5 +72,5 @@ enum SettingsOpener {
         latin == "," && flags.intersection([.command, .shift, .option, .control]) == .command
     }
 
-    static func open(page: SettingsPage? = nil) { controller.show(page: page) }
+    static func open(page: SettingsPage? = nil, target: String? = nil) { controller.show(page: page, target: target) }
 }

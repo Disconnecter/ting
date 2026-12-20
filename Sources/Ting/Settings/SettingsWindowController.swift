@@ -10,10 +10,13 @@ import TingCore
 @Observable
 final class SettingsNavigation {
     var page: SettingsPage = .general
+    /// What the page shows first, such as `micro:<id>` on Micro-apps.
+    var target: String?
     var requestID = 0
 
-    func select(_ page: SettingsPage) {
+    func select(_ page: SettingsPage, target: String? = nil) {
         self.page = page
+        self.target = target
         requestID += 1
     }
 }
@@ -54,9 +57,9 @@ final class SettingsWindowController {
 
     var window: NSWindow? { hosted.window }
 
-    func show(page: SettingsPage? = nil, activate: Bool = true) {
+    func show(page: SettingsPage? = nil, target: String? = nil, activate: Bool = true) {
         if let page {
-            navigation.select(page)
+            navigation.select(page, target: target)
         } else if !hosted.isOpen {
             navigation.page = .general
         }

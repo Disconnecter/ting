@@ -1,6 +1,22 @@
 import Foundation
 import Darwin
+import os
 import TingWidga
+
+/// The block definitions that panel records are bound with, read by the stdout reader off
+/// the main thread.
+final class WidgetPanelDefinitions: Sendable {
+    private let lock = OSAllocatedUnfairLock<[String: WidgetDefinition]>(initialState: [:])
+
+    func set(_ definitions: [String: WidgetDefinition]) { lock.withLock { $0 = definitions } }
+    func get() -> [String: WidgetDefinition] { lock.withLock { $0 } }
+
+    /// Binds a record for display; nil when it has no data, no definition or does not bind.
+    func bind(_ item: WidgetPanelData) -> WidgetSnapshot? {
+        guard let data = item.data, let widget = lock.withLock({ $0[item.id] }) else { return nil }
+        return try? WidgetSnapshot(widget: widget, data: data)
+    }
+}
 
 /// One child owned by this Ting process.
 @MainActor final class WidgetResident {
@@ -13,6 +29,9 @@ import TingWidga
     }
     private var stopping = false
     var onStatus: (([String: WidgetRuntimeState]) -> Void)?
+    /// A panel record, already bound off the main thread (nil when it does not bind).
+    var onPanelData: ((WidgetPanelData, WidgetSnapshot?) -> Void)?
+    let panelDefinitions = WidgetPanelDefinitions()
     private let readDock: @Sendable (Set<String>) async throws -> [String: Data]
 
     init(readDock: @escaping @Sendable (Set<String>) async throws -> [String: Data] = { [dock = DockBadges()] ids in
@@ -72,6 +91,7 @@ import TingWidga
         control = Control(input: controlPipe.fileHandleForWriting)
         child = process
         let output = statusPipe.fileHandleForReading
+        let definitions = panelDefinitions
         statusReader = Task.detached(priority: .utility) { [weak self] in
             defer { try? output.close() }
             do {
@@ -92,6 +112,10 @@ import TingWidga
                         await self?.receive(states, from: process)
                     } else if let request = try? decoder.decode(WidgetBadgeRequest.self, from: line) {
                         await self?.requestBadges(request, from: process)
+                    } else if let item = WidgetPanelData.decode(line: line) {
+                        // Bind here, never on the main thread: an open panel only reads the result.
+                        let snapshot = definitions.bind(item)
+                        await self?.receive(item, snapshot: snapshot, from: process)
                     }
                 }
             } catch { return }
@@ -133,6 +157,11 @@ import TingWidga
     private func receive(_ states: [String: WidgetRuntimeState], from process: Process) {
         guard child === process, !stopping else { return }
         onStatus?(states)
+    }
+
+    private func receive(_ item: WidgetPanelData, snapshot: WidgetSnapshot?, from process: Process) {
+        guard child === process, !stopping else { return }
+        onPanelData?(item, snapshot)
     }
 
     // Keep draining status messages during AX calls. The resident awaits

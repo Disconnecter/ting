@@ -4,6 +4,7 @@ import AppKit
 import BobukUI
 import SwiftUI
 import TingCore
+import TingWidga
 import BobukSystem
 
 final class LeaderPanel: BobukPanel {
@@ -102,11 +103,14 @@ final class LeaderSession {
         return rows
     }
 
-    var rowCount: Int { items.count + scheduleRows.count }
+    /// Live widget rows of the Selecta section, kept while the menu is open (`LeaderWidgetSection`).
+    var widgetPanelRows: [WidgetPanelRow] = []
+
+    var rowCount: Int { items.count + sectionCount }
 
     var selectedItem: Item? {
         guard let selection else { return nil }
-        let index = schedulePosition == .top ? selection - scheduleRows.count : selection
+        let index = schedulePosition == .top ? selection - sectionCount : selection
         return items.indices.contains(index) ? items[index] : nil
     }
 
@@ -118,7 +122,7 @@ final class LeaderSession {
 
     func selectionIndex(forItemKey key: String?) -> Int? {
         guard let key, let index = items.firstIndex(where: { $0.key == key }) else { return nil }
-        return schedulePosition == .top ? scheduleRows.count + index : index
+        return schedulePosition == .top ? sectionCount + index : index
     }
 
     func selectionIndex(forScheduleEventID eventID: String?) -> Int? {
@@ -162,6 +166,8 @@ final class LeaderController: NSObject {
     var refreshScheduleGlance: (() -> Void)?
     var onJoinMeeting: ((ScheduleGlance.Join) -> Bool)?
     var onOpenScheduleEvent: ((String) -> Bool)?
+    /// Return on a locked widget row: open its approval, Accessibility or reload Widga.
+    var onOpenWidgetRow: ((WidgetPanelRow) -> Void)?
 
     private var machine = LeaderMachine(items: [])
     private var doubleTap = LeaderDoubleTap()
@@ -198,6 +204,7 @@ final class LeaderController: NSObject {
     func configure(_ config: Config) {
         let selectedKey = session.selectedItem?.key
         let selectedScheduleEventID = session.selectedScheduleRow?.event.id
+        let selectedWidgetRowID = session.selectedWidgetRow?.id
         machine.items = config.items
         AppIcons.prepare(config.items)
         if !machine.isOpen {
@@ -226,6 +233,8 @@ final class LeaderController: NSObject {
         }
         if let selectedScheduleEventID, machine.isOpen {
             session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
+        } else if let selectedWidgetRowID, machine.isOpen {
+            session.selection = session.selectionIndex(forWidgetRowID: selectedWidgetRowID)
         } else if session.selection != nil || !machine.isOpen {
             session.selection = session.selectionIndex(forItemKey: selectedKey) ?? 0
         }
@@ -353,6 +362,10 @@ final class LeaderController: NSObject {
             if let item = session.selectedItem, item.isGroup { select(item.key) }
             return true
         case VirtualKey.returnKey, VirtualKey.keypadEnter:
+            if let row = session.selectedWidgetRow {
+                openWidgetRow(row)
+                return true
+            }
             if session.selection == nil || session.selectedScheduleRow != nil { return true }
             guard !session.items.contains(where: { $0.key == "return" }) else { return false }
             if let item = session.selectedItem { select(item.key) }
@@ -424,6 +437,7 @@ final class LeaderController: NSObject {
         doubleTap.sequenceInput()
         let index = direction == session.schedulePosition
             ? session.selectionIndex(forScheduleEventID: session.scheduleRows.first?.event.id)
+                ?? session.selectionIndex(forWidgetRowID: session.selectableWidgetRows.first?.id)
             : session.selectionIndex(forItemKey: session.items.first?.key)
         guard let index else { return }
         session.selection = index
@@ -474,12 +488,15 @@ extension LeaderController {
         guard machine.isOpen, session.path.isEmpty else { return }
         let selectedKey = session.selectedItem?.key
         let selectedScheduleEventID = session.selectedScheduleRow?.event.id
+        let selectedWidgetRowID = session.selectedWidgetRow?.id
         let previous = session.scheduleGlance
         let glance = readScheduleGlance?()
         if previous != glance { session.scheduleGlance = glance }
         // Never retarget Enter to a different row when a selected event disappears.
         if let selectedScheduleEventID {
             session.selection = session.selectionIndex(forScheduleEventID: selectedScheduleEventID)
+        } else if let selectedWidgetRowID {
+            session.selection = session.selectionIndex(forWidgetRowID: selectedWidgetRowID)
         } else if let selection = session.selection {
             session.selection = session.selectionIndex(forItemKey: selectedKey) ?? selection
         }
@@ -535,7 +552,7 @@ extension LeaderController {
         if !showNow { DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: work) }
     }
 
-    private func resizePanel() {
+    func resizePanel() {
         fitPanel()
         // SwiftUI may lay out the new rows only after this key press: a menu that kept the height
         // of a short group drew the root clipped inside it (#76). Check again once it has.
@@ -595,6 +612,7 @@ extension LeaderController {
         let view = LeaderMenuView(session: session,
                                   onSelect: { [weak self] key in self?.select(key) },
                                   onSelectSchedule: { [weak self] id in self?.openScheduleEvent(id) },
+                                  onSelectWidgetRow: { [weak self] row in self?.openWidgetRow(row) },
                                   onDismiss: { [weak self] in self?.close() },
                                   onOpenSettings: { [weak self] in self?.onOpenSettings?() })
         let hosting = NSHostingView(rootView: view)

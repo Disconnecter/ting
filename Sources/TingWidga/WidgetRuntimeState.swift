@@ -1,4 +1,6 @@
-/// A resident reports only panel state. Source data stays in the renderer.
+/// The state of one block, reported by the resident in its state map.
+/// Source data stays in the resident, except the records of blocks in widgets marked
+/// `selecta` or `launcha`: those reach Ting as `WidgetPanelData` lines for its panels.
 public enum WidgetRuntimeState: String, Codable, Sendable {
     case needsApproval, waiting, retrying, visible, hidden, hiddenByStyle, failed
     case invalidJSON, bindingFailed, tooLarge, invalidSize, timeout, stepFailed

@@ -104,11 +104,25 @@ scheduling and source processes. One block can appear in multiple widgets.
 Each instance gets a panel and shares the subscription and rendered data.
 
 Ting sends switches, reloads, approval changes, retries, drag mode and badge replies over a
-private control pipe. Approval changes signal the resident to reread the shared grants without reloading YAML. The resident reports status categories and badge
-requests over stdout. Control messages are newline-delimited JSON limited
-to 64 KiB. Source data stays in the resident. Ting checks badge requests
+private control pipe. Approval changes signal the resident to reread the shared grants without reloading YAML. The resident reports status categories, badge
+requests and panel data over stdout. Control messages are newline-delimited JSON limited
+to 64 KiB. Ting checks badge requests
 against the enabled layout. Ting continues receiving status updates while it
 reads the Dock. A newer badge request cancels the previous read.
+
+Source data stays in the resident, except for blocks of enabled widgets
+marked `selecta: true` or `launcha: true`. The resident picks those blocks from the
+layout and sends their records as `{"panelData":{"id":…,"data":…,"at":…}}`
+lines: only changes, at most one line per block per second (the latest
+record wins). A record above 32 KiB is replaced by a size marker; the
+desktop is not affected. An unchanged record of a scheduled micro-app only
+refreshes its time, once per interval. Ting binds the records off the main
+thread and keeps the last good one per block in memory, never on disk or in
+the log. Selecta and Launcha read only that copy: opening them never waits
+and never starts a source. They redraw only while open. Both processes draw
+blocks with the shared [TingWidgaUI](../../Sources/TingWidgaUI) renderer.
+After a resident restart the copy stays, dimmed, until fresh records arrive.
+Turning Widga off clears it.
 
 The [scheduler](../../Sources/TingWidgets/WidgetSchedule.swift) shares
 finite runs and keeps individual deadlines. Up to three micro-apps can run

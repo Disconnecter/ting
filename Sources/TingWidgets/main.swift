@@ -92,6 +92,8 @@ if let folder {
         report(issue.message)
         status = 1
     }
+    // Warnings only: the layout still works.
+    for warning in catalog.layout?.panelWarnings ?? [] { report("layout.yaml: warning: \(warning)") }
     if status == 0 { print("\(catalog.entries.count) widget file(s) checked") }
     exit(status)
 }

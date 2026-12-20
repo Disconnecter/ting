@@ -80,6 +80,36 @@ To let Launcha toggle a widget, add `launcha: true` to that widget in
 and children independently. Disabled widgets and their descendants are
 excluded. Hidden widgets remain searchable. Toggling a child under a
 hidden parent changes its own switch and takes effect when the parent returns.
+The Launcha row shows the widget's live data under its name.
+
+To show live data in Selecta, add `selecta: true` to a widget. Selecta lists
+up to four such widgets, in layout order, beside the My Schedule rows and
+on the same side. Each row draws the widget's own content along its axis.
+Children need their own flag. Rows scale down to fit, then clip on the
+right. They are view only. Settings → Widga and the checker warn about more
+than four. The section also shows widgets hidden from the desktop.
+
+Add `desktop: false` to keep a widget off the desktop while its sources
+run for Selecta or Launcha. Its children stay off the desktop too. Without
+`selecta` or `launcha` such a widget is shown nowhere; the checker warns.
+Ting 0.8.0 and older reject these keys as `unknown key`; update Ting first.
+
+Panels never start sources or grant approval. They show the last data the
+resident already has, as follows.
+
+- A widget waiting for its first result shows its ID and a gray block.
+- An unapproved micro-app shows a lock. Select it with the arrows and press
+  Return: the same approval panel as in Launcha lists the widget's
+  micro-apps, and confirming approves them and shows the widget. With nothing
+  to list there, Settings → Micro-apps opens instead. A Dock badge block
+  without Accessibility access opens the Allow prompt instead.
+- A failed source keeps its last data, dimmed, with an orange dot and its
+  age, such as `12 min ago`. A scheduled source is dimmed when its data is
+  more than twice its interval old. Quiet streams, the clock and badges are not.
+- Blocks with Errors off show no failure marks, as on the desktop.
+- A widget whose blocks are all hidden by their style has no row.
+- With Widga off there is no section. After repeated resident failures one
+  row offers Reload.
 
 Launcha uses the same visibility switch as Selecta and never launches a
 micro-app itself. When the widget or any enabled descendant, hidden or not,
@@ -121,6 +151,8 @@ Keep the widget enabled and hide it with Selecta. Its approved sources keep
 running while Ting and Widga are active. Show it again to see the latest
 results without waiting for the next check. Disabling the last widget using
 a block releases its subscription. Selecta visibility resets when Ting quits.
+For a dashboard that lives only in Selecta, set `selecta: true` and
+`desktop: false` on the widget instead. That choice survives a restart.
 
 For example, a micro-app can read job states from a service with an HTTP GET
 and return `{"backup":"ok","sync":"running"}`. Set `interval: 5m` on the

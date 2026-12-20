@@ -14,13 +14,13 @@ struct Field {
         try fields(allowed)
     }
 
-    func fields(_ allowed: [String]) throws -> [String: Field] {
+    func fields(_ allowed: [String], unknownHint: String? = nil) throws -> [String: Field] {
         guard case .mapping(let entries, _) = node else { throw error("expected a mapping") }
         var result: [String: Field] = [:]
         for entry in entries {
             let child = "\(path).\(entry.key)"
             guard allowed.contains(entry.key) else {
-                throw YAMLError(line: entry.keyLine, message: "\(child): unknown key")
+                throw YAMLError(line: entry.keyLine, message: "\(child): unknown key" + (unknownHint.map { ". \($0)" } ?? ""))
             }
             result[entry.key] = Field(node: entry.value, path: child)
         }

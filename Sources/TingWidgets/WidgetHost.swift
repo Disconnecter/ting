@@ -24,6 +24,11 @@ enum WidgetSizing {
         self?.blocks[id]?.receive(event)
     }
     private lazy var badges = WidgetBadgeClient(writer: reporter)
+    // Records of blocks in `selecta` or `launcha` widgets go to Ting for its panels.
+    private lazy var panels = WidgetPanelWriter { [reporter] items in
+        let lines = items.compactMap { try? $0.line() }
+        reporter.async { for line in lines { try? FileHandle.standardOutput.write(contentsOf: line) } }
+    }
     private var scheduledIDs: [String] = []
     private var revisions: [String: String] = [:]
     private var hidden: Set<String>
@@ -199,6 +204,10 @@ enum WidgetSizing {
             } else {
                 block = WidgetBlockController(entry)
                 block.onStatusChange = { [weak self] in self?.reportStatus() }
+                block.onRecord = { [weak self, source = entry.source] id, data, at in
+                    self?.panels.offer(id: id, data: data, at: at, source: source)
+                }
+                block.onRecordsReset = { [weak self] id in self?.panels.reset(id) }
             }
             block.setEditing(isEditing)
             block.setFailureSuppressed(suppressedFailureIDs.contains(entry.id))
@@ -441,8 +450,18 @@ enum WidgetSizing {
             block.onLayoutChange = { [weak self] in self?.requestLayout() }
         }
         if isEditing { highlightTree() }
+        markPanelBlocks()
         reconcileSchedule()
         layoutSurfaces()
+    }
+
+    /// The resident decides itself which blocks Ting's panels see: the content of enabled
+    /// widgets marked `selecta` or `launcha`. A newly marked block sends its last record.
+    private func markPanelBlocks() {
+        for id in panels.mark(session.layer.panelBlocks(disabled: requestedSwitches)) {
+            guard let block = blocks[id], block.canRun, let record = block.lastRecord else { continue }
+            panels.offer(id: id, data: record.data, at: record.at, source: block.source)
+        }
     }
 
     private func setSuppressedFailureIDs(_ requested: Set<String>) {

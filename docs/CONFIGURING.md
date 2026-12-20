@@ -343,6 +343,11 @@ Accessibility access. See the [Widga guide](widgets/WIDGETS.md).
 
 For a Launcha toggle, set `launcha: true` on the requested widget in
 `layout.yaml`. Leave it omitted for widgets that should stay out of search.
+Its Launcha row then shows the widget's live data under its name.
+`selecta: true` adds the widget to a live section in Selecta, beside My
+Schedule (at most four widgets). `desktop: false` keeps a widget off the
+desktop while its sources run for those panels. Ting 0.8.0 and older reject
+both keys as `unknown key`; update Ting first.
 Opening a widget with unapproved micro-app sources from Launcha shows one
 approval panel for the widget and its enabled child widgets; approving shows it.
 

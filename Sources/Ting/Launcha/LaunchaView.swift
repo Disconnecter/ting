@@ -3,6 +3,7 @@
 import AppKit
 import SwiftUI
 import TingCore
+import TingWidga
 import BobukUI
 
 struct LaunchaView: View {
@@ -214,12 +215,15 @@ private struct ResultList: View {
         let fileLayouts = model.fileLayouts(of: model.query.trimmingCharacters(in: .whitespacesAndNewlines))
         let shortcuts = chrome.hotkeys
         let running = model.running
+        let previews = model.widgetPreviews
+        let contentHeight = LaunchaRow.listHeight(rows, previews: previews) * scale
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         ResultRow(row: row, preparedQuery: preparedQuery, fileLayouts: fileLayouts, selected: index == selection, icons: chrome.icons,
-                                  shortcut: row.shortcutTarget.flatMap { shortcuts[$0] }, running: row.isApp && running.contains(row.id)) {
+                                  shortcut: row.shortcutTarget.flatMap { shortcuts[$0] }, running: row.isApp && running.contains(row.id),
+                                  preview: row.widgetPreview(in: previews)) {
                             model.select(row.id)
                             onActivate(false)
                         }
@@ -229,8 +233,8 @@ private struct ResultList: View {
                 // Rows keep their place; the scroller sits in the gutter at the card's edge.
                 .padding(.horizontal, 12)
             }
-            .scrollIndicators(CGFloat(rows.count) * Self.rowHeight * scale > chrome.maxListHeight ? .automatic : .never)
-            .frame(height: min(CGFloat(rows.count) * Self.rowHeight * scale, chrome.maxListHeight))
+            .scrollIndicators(contentHeight > chrome.maxListHeight ? .automatic : .never)
+            .frame(height: min(contentHeight, chrome.maxListHeight))
             .padding(.horizontal, -20)
             .onChange(of: selection) {
                 // No animation: also right for Reduce Motion.
@@ -249,6 +253,23 @@ private struct ResultList: View {
 }
 
 extension LaunchaRow {
+    /// A widget row with a live preview is this tall (unscaled): its name and the preview below.
+    static let widgetPreviewRowHeight: CGFloat = 52
+
+    /// The live preview of a widget row; a locked one shows its lock as the detail instead.
+    func widgetPreview(in previews: [String: WidgetPanelRow]) -> WidgetPanelRow? {
+        guard case .widget(let id) = kind else { return nil }
+        return previews[id]
+    }
+
+    /// The unscaled height of the list: preview rows are taller than the others.
+    static func listHeight(_ rows: [LaunchaRow], previews: [String: WidgetPanelRow]) -> CGFloat {
+        rows.reduce(0) { total, row in
+            total + (row.widgetPreview(in: previews)?.lock == nil && row.widgetPreview(in: previews) != nil
+                ? widgetPreviewRowHeight : PickerMetrics.rowHeight)
+        }
+    }
+
     /// Character offsets of the first of `layouts` in `name`, matched as the file search does; nil
     /// when `name` contains none of them.
     static func literalPositions(of layouts: [String], in name: String) -> [Int]? {
@@ -270,6 +291,8 @@ private struct ResultRow: View {
     let shortcut: Hotkey?
     /// An app that is already open: a dot under its icon, as in the Dock.
     let running: Bool
+    /// The live preview of a widget row.
+    var preview: WidgetPanelRow?
     let action: () -> Void
     @Environment(\.panelTextScale) private var scale
 
@@ -332,12 +355,18 @@ private struct ResultRow: View {
                                     design: row.isCalculation ? .monospaced : nil)
                         .lineLimit(1).truncationMode(.middle)
                         .textSelection(.disabled)
-                    if !row.detail.isEmpty {
+                    if let preview, preview.lock == nil {
+                        LaunchaWidgetPreview(row: preview)
+                    } else if let message = preview?.message {
+                        Label(message, systemImage: "lock.fill").scaledFont(size: 10.5)
+                            .foregroundStyle(Color.tingAmber).lineLimit(1).truncationMode(.middle)
+                    } else if !row.detail.isEmpty {
                         Text(row.detail).scaledFont(size: 10.5)
                             .foregroundStyle(row.isWorking ? Color.tingMuted : Color.tingAmber)
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
+                .frame(height: preview.map { $0.lock == nil ? LaunchaRow.widgetPreviewRowHeight * scale : nil } ?? nil)
                 Spacer(minLength: 8)
                 if let shortcut {
                     Text(shortcut.display).scaledFont(size: 10, design: .monospaced)
@@ -512,5 +541,28 @@ private struct RowIcon: View {
         .frame(width: 24 * scale, height: 24 * scale)
         .accessibilityHidden(true)
         .task(id: url) { image = await icons.icon(for: url) }
+    }
+}
+
+/// A Launcha widget row shows the widget under its name, at most 32 points high.
+private struct LaunchaWidgetPreview: View {
+    static let height: CGFloat = 32
+    let row: WidgetPanelRow
+    @Environment(\.panelTextScale) private var scale
+
+    var body: some View {
+        HStack(spacing: 6) {
+            WidgetPanelPreview(row: row, maxHeight: Self.height * scale)
+                .opacity(row.isStale ? 0.5 : 1)
+            if let age = row.age {
+                Text(WidgetPanels.ageText(age)).scaledFont(size: 10, weight: .semibold, design: .monospaced)
+                    .foregroundStyle(Color.tingMuted).fixedSize()
+            }
+            if row.hasFailure {
+                Circle().fill(Color.orange).frame(width: 7 * scale, height: 7 * scale)
+                    .accessibilityLabel("Source failed")
+            }
+        }
+        .frame(height: Self.height * scale)
     }
 }

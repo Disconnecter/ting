@@ -25,7 +25,7 @@ struct SettingsRoot: View {
         self.navigation = navigation
         _page = State(initialValue: navigation?.page ?? page)
         _query = State(initialValue: query)
-        _target = State(initialValue: target)
+        _target = State(initialValue: navigation?.target ?? target)
     }
 
     var body: some View {
@@ -52,7 +52,7 @@ struct SettingsRoot: View {
             if let requested = navigation?.page {
                 page = requested
                 query = ""
-                target = nil
+                target = navigation?.target
             }
         }
     }

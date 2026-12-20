@@ -25,6 +25,10 @@ struct WidgaOutline: View {
                                enabled: enabled, parentEnabled: widget.parentID.map(active.widgets.contains) ?? true)
                     .padding(.leading, CGFloat(min(row.depth, 8)) * 16)
             }
+            ForEach(layer.panelWarnings, id: \.self) { warning in
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(Color.tingAmber).textSelection(.enabled)
+            }
         } else if catalog.layoutIssue == nil {
             Text("No widgets. Define widgets in layout.yaml.").font(.caption).foregroundStyle(.secondary)
         }
@@ -48,6 +52,12 @@ private struct WidgaWidgetRow: View {
     @Environment(AppModel.self) private var model
     @State private var draft: ContentDraft?
 
+    /// Where the widget shows besides the desktop, as set in layout.yaml.
+    static func panels(_ widget: WidgetLayout.Widget) -> [String] {
+        [widget.selecta ? "in selecta" : nil, widget.launcha ? "in launcha" : nil,
+         widget.desktop ? nil : "no desktop window"].compactMap { $0 }
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if widget.parentID != nil {
@@ -55,7 +65,7 @@ private struct WidgaWidgetRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(widget.id).fontWeight(.medium).lineLimit(1).help(widget.id)
-                let content = widget.content.joined(separator: " · ")
+                let content = (widget.content + Self.panels(widget)).joined(separator: " · ")
                 Text(verbatim: content)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).help(content)
             }

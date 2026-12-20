@@ -16,6 +16,9 @@ import TingWidga
     private var retry: Task<Void, Never>?
     private var failures: [ContinuousClock.Instant] = []
     private var waitingForStop = false
+    /// What the panel cache was last fitted to: the catalog revision and the switches.
+    private var panelScope: (revision: Int, disabled: Set<String>)?
+    private var panelTask: Task<Void, Never>?
 
     init(model: AppModel, helper: URL? = nil) {
         self.model = model
@@ -44,9 +47,22 @@ import TingWidga
         }
         model.retryWidget = { [weak resident] id in resident?.send(.retry(id: id)) }
         resident.onStatus = { [weak model] states in model?.widgaStates = states }
+        resident.onPanelData = { [weak model] item, snapshot in
+            guard let model else { return }
+            let old = model.widgaPanelData[item.id]
+            if let next = WidgetPanelEntry.merge(old, item, snapshot: snapshot), next != old {
+                model.widgaPanelData[item.id] = next
+            }
+        }
         resident.onExit = { [weak self] intentional in
             guard let self else { return }
             self.model.widgaStates = [:]
+            // Keep the panel data: dimmed until a new resident sends fresh records.
+            self.model.widgaPanelData = self.model.widgaPanelData.mapValues {
+                var entry = $0
+                entry.previousRun = true
+                return entry
+            }
             if intentional {
                 if self.waitingForStop { self.sync() }
             } else {
@@ -80,6 +96,35 @@ import TingWidga
         }
     }
 
+    /// After a reload or a switch: bind panel records with the current definitions and drop the
+    /// blocks no panel shows any more. Deferred, so the observed `sync` never reads the cache.
+    private func fitPanelData(_ catalog: WidgetCatalog) {
+        let scope = (revision: model.widgaRevision, disabled: Set(model.config.widga.disabled))
+        guard panelScope?.revision != scope.revision || panelScope?.disabled != scope.disabled else { return }
+        let catalogChanged = panelScope?.revision != scope.revision
+        panelScope = scope
+        let definitions = Dictionary(catalog.entries.compactMap { entry in
+            entry.isPlaced ? entry.definition.map { ($0.id, $0) } : nil
+        }, uniquingKeysWith: { first, _ in first })
+        resident.panelDefinitions.set(definitions)
+        let marked = catalog.layout?.panelBlocks(disabled: scope.disabled) ?? []
+        panelTask?.cancel()
+        panelTask = Task { [weak model] in
+            guard let model, !Task.isCancelled else { return }
+            let kept = model.widgaPanelData.filter { marked.contains($0.key) }
+            if kept.count != model.widgaPanelData.count { model.widgaPanelData = kept }
+            guard catalogChanged, !kept.isEmpty else { return }
+            let rebound = await Task.detached(priority: .utility) {
+                WidgetPanelEntry.rebind(kept, definitions: definitions)
+            }.value
+            guard !Task.isCancelled else { return }
+            // A record that arrived meanwhile is newer than the rebound copy.
+            for (id, entry) in rebound where model.widgaPanelData[id]?.at == entry.at && model.widgaPanelData[id] != entry {
+                model.widgaPanelData[id] = entry
+            }
+        }
+    }
+
     private func restartWithCurrentSettings() {
         waitingForStop = true
         applied = nil
@@ -99,8 +144,12 @@ import TingWidga
             model.setWidgaEditing(false)
             model.widgaStates = [:]
             model.widgaStopped = false
+            panelTask?.cancel()
+            panelScope = nil
+            model.widgaPanelData = [:]
             return
         }
+        fitPanelData(catalog)
         let nextRevision = model.widgaRevision
         let nextApprovals = model.microApprovals
         let nextEditing = model.widgaEditing

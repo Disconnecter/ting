@@ -26,6 +26,10 @@ public struct WidgetLayout: Equatable, Sendable {
         public let gap: Double
         public let content: [String]
         public let launcha: Bool
+        /// The widget is a section row in Selecta (`selecta: true`).
+        public let selecta: Bool
+        /// False keeps the widget off the desktop. Its sources still run for the panels.
+        public let desktop: Bool
         public let root: String
         public var parentID: String? {
             switch target {
@@ -49,6 +53,12 @@ public struct WidgetLayout: Equatable, Sendable {
         return owners
     }
 
+    static let widgetKeys = ["id", "relativeTo", "anchor", "offset", "content", "axis", "gap", "level",
+                             "launcha", "selecta", "desktop"]
+    /// Older Tings reject keys they do not know. Say so instead of a bare "unknown key".
+    static let newerTingHint = "Widgets accept \(widgetKeys.joined(separator: ", ")). " +
+        "A layout written for a newer Ting may use more; update Ting or remove the key."
+
     public static func parse(_ yaml: String, blockIDs: Set<String>? = nil) throws -> Self {
         guard yaml.utf8.count <= MicroAppChecker.maxFileSize else {
             throw YAMLError(line: 1, message: MicroAppChecker.tooLargeMessage)
@@ -65,7 +75,7 @@ public struct WidgetLayout: Equatable, Sendable {
         var contents: [String: [String]] = [:]
         var order: [String] = []
         for field in try list.list() {
-            let f = try field.fields(["id", "relativeTo", "anchor", "offset", "content", "axis", "gap", "level", "launcha"])
+            let f = try field.fields(Self.widgetKeys, unknownHint: Self.newerTingHint)
             guard let id = try f["id"]?.string(), let ids = try f["content"]?.identifiers(),
                   !ids.isEmpty, f["relativeTo"] != nil, f["anchor"] != nil else {
                 throw field.error("expected id, relativeTo, anchor and nonempty content")
@@ -133,7 +143,8 @@ public struct WidgetLayout: Equatable, Sendable {
             let placement = try Widget(id: id, target: target, point: point,
                 position: .init(area: area, level: level, anchor: anchor, dx: dx, dy: dy),
                 vertical: axis == "vertical", gap: f["gap"]?.number() ?? 0, content: ids,
-                launcha: f["launcha"]?.boolean() ?? false, root: parent?.root ?? id)
+                launcha: f["launcha"]?.boolean() ?? false, selecta: f["selecta"]?.boolean() ?? false,
+                desktop: f["desktop"]?.boolean() ?? true, root: parent?.root ?? id)
             resolved[id] = placement
             sorted.append(placement)
         }
@@ -208,6 +219,8 @@ extension WidgetLayout {
                 blocks.formUnion(widget.content)
                 guard !hidden.contains(WidgaSettings.allWidgets), !hidden.contains(widget.id) else { continue }
                 if let parent = widget.parentID, !visible.contains(parent) { continue }
+                // `desktop: false` is a permanent hide for the desktop only. The widget stays enabled.
+                guard widget.desktop else { continue }
                 visible.insert(widget.id)
             }
         }
@@ -248,6 +261,41 @@ extension WidgetLayout {
     public func launchaIDs(disabled: Set<String>) -> [String] {
         let enabled = Selection(widgets, disabled: disabled).widgets
         return widgets.compactMap { $0.launcha && enabled.contains($0.id) ? $0.id : nil }
+    }
+
+    /// Selecta shows at most this many widget rows. Settings and `ting-widgets check` warn about more.
+    public static let selectaLimit = 4
+
+    /// Enabled widgets with `selecta: true`, in layout order, at most `selectaLimit`.
+    public func selectaIDs(disabled: Set<String>) -> [String] {
+        let enabled = Selection(widgets, disabled: disabled).widgets
+        return Array(widgets.compactMap { $0.selecta && enabled.contains($0.id) ? $0.id : nil }.prefix(Self.selectaLimit))
+    }
+
+    /// The marked widgets past the Selecta limit; empty when all fit.
+    public var selectaOverflow: [String] {
+        Array(widgets.filter(\.selecta).map(\.id).dropFirst(Self.selectaLimit))
+    }
+
+    /// Layout choices that work but probably do not do what was meant. Shown by Settings and
+    /// `ting-widgets check`.
+    public var panelWarnings: [String] {
+        var warnings: [String] = []
+        let overflow = selectaOverflow
+        if !overflow.isEmpty {
+            warnings.append("Selecta shows at most \(Self.selectaLimit) widgets. Not shown: \(overflow.joined(separator: ", ")).")
+        }
+        for widget in widgets where !widget.desktop && !widget.selecta && !widget.launcha {
+            warnings.append("\(widget.id) has desktop: false without selecta or launcha. Its sources run, but it is shown nowhere.")
+        }
+        return warnings
+    }
+
+    /// Blocks whose data the resident sends to Ting for the panels: the content of enabled widgets
+    /// marked `selecta` (within the limit) or `launcha`. Other blocks never leave the resident.
+    public func panelBlocks(disabled: Set<String>) -> Set<String> {
+        let shown = Set(selectaIDs(disabled: disabled) + launchaIDs(disabled: disabled))
+        return Set(widgets.filter { shown.contains($0.id) }.flatMap(\.content))
     }
 
     public var outline: [(widget: Widget, depth: Int)] {

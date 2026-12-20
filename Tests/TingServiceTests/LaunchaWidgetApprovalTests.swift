@@ -505,6 +505,30 @@ import XCTest
         XCTAssertFalse(f.model.isMicroAppApproved(try f.entry("alpha")))
     }
 
+    /// #124: Return on a locked Selecta or Launcha row opens this same panel; Settings is the
+    /// fallback when the panel has nothing to list.
+    func testLockedPanelRowOpensTheWidgetApproval() async throws {
+        let f = try await fixture()
+        defer { f.remove() }
+        var settings: [String] = []
+        f.model.microAppReviewOpener = { settings.append($0) }
+        var input = try XCTUnwrap(WidgaPanels.input(f.model))
+        input.states = ["a": .needsApproval, "clock": .needsApproval]
+        let previews = WidgetPanels.launchaPreviews(input)
+        let bar = try XCTUnwrap(previews["bar"])
+        XCTAssertEqual(bar.lock, .approval(micro: "alpha"))
+        f.model.openWidgetRow(bar)
+        XCTAssertEqual(f.approvals.reviews.map(\.widgetID), ["bar"])
+        XCTAssertTrue(settings.isEmpty)
+        f.approvals.approve()
+        try await wait("alpha approved") { f.model.isMicroAppApproved(try f.entry("alpha")) }
+        // Nothing left to review for `plain` (a built-in source): Settings → Micro-apps instead.
+        let plain = try XCTUnwrap(previews["plain"])
+        f.model.openWidgetRow(plain)
+        XCTAssertEqual(f.approvals.reviews.count, 1)
+        XCTAssertEqual(settings.count, 1)
+    }
+
     private func wait(_ label: String, _ condition: () throws -> Bool) async throws {
         for _ in 0..<150 {
             if try condition() { return }

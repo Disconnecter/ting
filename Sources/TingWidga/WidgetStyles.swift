@@ -185,3 +185,11 @@ public struct WidgetStyles: Sendable, Equatable {
         return try WidgetRule(conditions: conditions, style: presentation(f))
     }
 }
+
+extension WidgetStyle {
+    /// An explicit block dimension (including fit) takes precedence over the style.
+    public func dimensions(for root: WidgetDefinition?) -> (width: Double?, height: Double?) {
+        (root?.width.isExplicit == true ? root?.width.points : width,
+         root?.height.isExplicit == true ? root?.height.points : height)
+    }
+}

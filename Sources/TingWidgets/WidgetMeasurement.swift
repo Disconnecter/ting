@@ -1,14 +1,6 @@
 import AppKit
 import TingWidga
 
-extension WidgetStyle {
-    /// An explicit block dimension (including fit) takes precedence over the style.
-    func dimensions(for root: WidgetDefinition?) -> (width: Double?, height: Double?) {
-        (root?.width.isExplicit == true ? root?.width.points : width,
-         root?.height.isExplicit == true ? root?.height.points : height)
-    }
-}
-
 /// Per window, keep only the last font check. The window owns the previous snapshot and size.
 struct WidgetMeasurement {
     private var checkedFont: NSFont?

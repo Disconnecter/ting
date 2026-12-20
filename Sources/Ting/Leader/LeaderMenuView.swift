@@ -3,12 +3,14 @@
 import AppKit
 import SwiftUI
 import TingCore
+import TingWidga
 import BobukUI
 
 struct LeaderMenuView: View {
     let session: LeaderSession
     let onSelect: (String) -> Void
     var onSelectSchedule: (String) -> Void = { _ in }
+    var onSelectWidgetRow: (WidgetPanelRow) -> Void = { _ in }
     let onDismiss: () -> Void
     var onOpenSettings: (() -> Void)? = nil
 
@@ -19,7 +21,7 @@ struct LeaderMenuView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
             SoundList(session: session, onSelect: onSelect, onSelectSchedule: onSelectSchedule,
-                      onOpenSettings: onOpenSettings)
+                      onSelectWidgetRow: onSelectWidgetRow, onOpenSettings: onOpenSettings)
                 // With macOS keyboard navigation on, AppKit focuses a row or the gear when the panel
                 // becomes key and draws its ring beside Ting's own selection, which ↑↓ move (#46).
                 .focusEffectDisabled()
@@ -33,8 +35,12 @@ private struct SoundList: View {
     let session: LeaderSession
     let onSelect: (String) -> Void
     let onSelectSchedule: (String) -> Void
+    let onSelectWidgetRow: (WidgetPanelRow) -> Void
     let onOpenSettings: (() -> Void)?
     @Environment(\.panelTextScale) private var scale
+
+    /// My Schedule and the widgets form one section beside the bindings.
+    private var hasSection: Bool { !session.scheduleRows.isEmpty || !session.widgetRows.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -54,8 +60,8 @@ private struct SoundList: View {
             }
             .padding(.vertical, 14)
             VStack(spacing: 1) {
-                if session.schedulePosition == .top { scheduleRows }
-                if session.schedulePosition == .top, !session.scheduleRows.isEmpty, !session.items.isEmpty {
+                if session.schedulePosition == .top { sectionRows }
+                if session.schedulePosition == .top, hasSection, !session.items.isEmpty {
                     ScheduleSectionDivider()
                 }
                 if session.items.isEmpty {
@@ -67,10 +73,10 @@ private struct SoundList: View {
                 ForEach(session.items, id: \.key) { item in
                     Row(item: item, microApps: session.microApps, selected: session.selectedItem?.key == item.key) { onSelect(item.key) }
                 }
-                if session.schedulePosition == .bottom, !session.scheduleRows.isEmpty, !session.items.isEmpty {
+                if session.schedulePosition == .bottom, hasSection, !session.items.isEmpty {
                     ScheduleSectionDivider()
                 }
-                if session.schedulePosition == .bottom { scheduleRows }
+                if session.schedulePosition == .bottom { sectionRows }
             }
             .padding(.horizontal, -8)
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
@@ -98,21 +104,34 @@ private struct SoundList: View {
                 hints.append(.init(session.joinScheduleShortcut.display, "join"))
             }
             hints.append(.init(session.openScheduleShortcut.display, "open"))
+        } else if let row = session.selectedWidgetRow {
+            hints.append(.init("↩", row.lock == .stopped ? "reload" : row.lock == .accessibility ? "allow" : "approve"))
         } else {
             hints.append(.init("↩", "open"))
         }
-        if !session.scheduleRows.isEmpty {
+        if !session.scheduleRows.isEmpty || !session.selectableWidgetRows.isEmpty {
             let calendarAtTop = session.schedulePosition == .top
+            let section = session.scheduleRows.isEmpty ? "widgets" : "calendar"
             if calendarAtTop || !session.items.isEmpty {
-                hints.append(.init("⌘↑", calendarAtTop ? "calendar" : "bindings"))
+                hints.append(.init("⌘↑", calendarAtTop ? section : "bindings"))
             }
             if !calendarAtTop || !session.items.isEmpty {
-                hints.append(.init("⌘↓", calendarAtTop ? "bindings" : "calendar"))
+                hints.append(.init("⌘↓", calendarAtTop ? "bindings" : section))
             }
         }
         if !session.path.isEmpty { hints.append(.init("←", "back")) }
         hints.append(.init("esc", "close"))
         return hints
+    }
+
+    @ViewBuilder private var sectionRows: some View {
+        scheduleRows
+        if !session.scheduleRows.isEmpty, !session.widgetRows.isEmpty { ScheduleSectionDivider() }
+        ForEach(session.widgetRows) { row in
+            LeaderWidgetRowView(row: row, selected: session.selectedWidgetRow?.id == row.id) {
+                onSelectWidgetRow(row)
+            }
+        }
     }
 
     private var scheduleRows: some View {

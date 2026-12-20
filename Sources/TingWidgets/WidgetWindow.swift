@@ -133,6 +133,12 @@ import TingWidga
     var canRun: Bool { isEnabled && !blocked }
     private var latest: Data?
     var onStatusChange: (() -> Void)?
+    /// Every record the source produced, before deduplication: the panel feed decides what Ting gets.
+    var onRecord: ((String, Data, Date) -> Void)?
+    /// The subscription ended or its approval changed: the next record is new to the panels too.
+    var onRecordsReset: ((String) -> Void)?
+    /// The last record and when it arrived, to send again when a widget becomes marked.
+    private(set) var lastRecord: (data: Data, at: Date)?
     var runtimeState: WidgetRuntimeState {
         if blocked { return .needsApproval }
         if retrying { return .retrying }
@@ -213,6 +219,8 @@ import TingWidga
             deferred = nil
             current = nil
             latest = nil
+            lastRecord = nil
+            onRecordsReset?(id)
             sourceFailed = false
             if hasFailure { failure = nil } else { refreshSurface() }
         }
@@ -240,6 +248,9 @@ import TingWidga
             handle(error)
         case .success(let data):
             sourceFailed = false
+            let now = Date()
+            lastRecord = (data, now)
+            onRecord?(id, data, now)
             if delivery == nil, !hasFailure, !retrying, alreadyBound(data) { return }
             latest = data
             enqueue(data)

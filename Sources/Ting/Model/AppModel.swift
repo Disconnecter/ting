@@ -41,6 +41,10 @@ final class AppModel {
     private(set) var widgaRevision = 0
     var widgaStates: [String: WidgetRuntimeState] = [:]
     var widgaStopped = false
+    /// The last records of blocks in `selecta` and `launcha` widgets, by block ID, as the resident
+    /// sent them. Memory only: never written to disk or the log. Panels read only this.
+    var widgaPanelData: [String: WidgetPanelEntry] = [:]
+    @ObservationIgnored private(set) lazy var widgaPanels = WidgaPanels(model: self)
     @ObservationIgnored var retryWidget: (String) -> Void = { _ in }
     private(set) var microApprovals = MicroAppApprovals()
     /// Session-only layout editing mode. Dragging is disabled by default and is never persisted.
@@ -118,6 +122,10 @@ final class AppModel {
     /// Shows the Settings window; tests replace it so they never activate the app.
     @ObservationIgnored var settingsOpener: () -> Void = { SettingsOpener.open() }
     @ObservationIgnored var settingsPageOpener: (SettingsPage) -> Void = { SettingsOpener.open(page: $0) }
+    /// Settings → Micro-apps on one micro-app, where Review… approves it.
+    @ObservationIgnored var microAppReviewOpener: (String) -> Void = {
+        SettingsOpener.open(page: .microApps, target: "micro:\($0)")
+    }
     /// True while the gear menu tracks: the launchers stay open but take no keys or hotkeys.
     @ObservationIgnored private(set) var isMenuTracking = false
     /// The one open micro-app flow: approval, working state and result.
@@ -404,8 +412,19 @@ final class AppModel {
             DispatchQueue.main.async { [weak self] in self?.playSound() }
         }
         leader.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher() }
-        leader.onVisibilityChange = { [weak self] open in self?.prepareSound(open) }
-        launcha.onVisibilityChange = { [weak self] open in self?.prepareSound(open) }
+        leader.onVisibilityChange = { [weak self] open in
+            self?.prepareSound(open)
+            self?.widgaPanels.setSelectaOpen(open)
+        }
+        launcha.onVisibilityChange = { [weak self] open in
+            self?.prepareSound(open)
+            self?.widgaPanels.setLaunchaOpen(open)
+        }
+        widgaPanels.onSelectaRows = { [weak leader] rows in leader?.setWidgetRows(rows) }
+        widgaPanels.onLaunchaPreviews = { [weak launchaModel] previews in
+            if launchaModel?.widgetPreviews != previews { launchaModel?.widgetPreviews = previews }
+        }
+        leader.onOpenWidgetRow = { [weak self] row in self?.openWidgetRow(row) }
         leader.readScheduleGlance = { [weak schedule] in schedule?.glance() }
         leader.refreshScheduleGlance = { [weak schedule] in schedule?.refreshGlanceIfNeeded() }
         leader.onJoinMeeting = { [weak self] target in
@@ -777,6 +796,27 @@ final class AppModel {
         let hidden = hiddenWidgetIDs.contains(id)
         let visible = all ? !hidden : WidgetLayout.Selection(widgets, disabled: disabled, hidden: hiddenWidgetIDs).visible.contains(id)
         return (hidden, visible)
+    }
+
+    /// Return on a locked widget row in Selecta. Panels never grant or bypass an approval: they
+    /// open the widget approval panel that Launcha uses (#123), whose confirmation approves the
+    /// widget's sources and shows it; the resident rereads the grants as usual. Settings →
+    /// Micro-apps is the fallback when there is nothing to review there.
+    func openWidgetRow(_ row: WidgetPanelRow) {
+        switch row.lock {
+        case .approval(let micro):
+            launcha.close()
+            if config.widga.enabled, let review = widgetApprovalReview(for: row.id), !review.sources.isEmpty {
+                widgetApprovals.present(review, showHeader: config.showPanelHeader,
+                                        onApprove: { [weak self] in self?.approveWidgetSources(review) },
+                                        onCancel: {})
+            } else {
+                microAppReviewOpener(micro)
+            }
+        case .accessibility: accessibility.show()
+        case .stopped: reloadWidgaCatalog()
+        case nil: break
+        }
     }
 
     func setWidgetEnabled(_ enabled: Bool, id: String) {
