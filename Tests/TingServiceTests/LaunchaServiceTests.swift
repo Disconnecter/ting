@@ -292,6 +292,58 @@ final class LaunchaServiceTests: XCTestCase {
         XCTAssertEqual(service.state.status, .idle)
     }
 
+    @MainActor
+    func testSpotlightTimeoutWhileStartupIsBlocked() async throws {
+        let home = try temporary()
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
+        let service = LaunchaSpotlight(home: home, debounce: .zero, timeout: .milliseconds(500))
+        let started = expectation(description: "query entered start")
+        let release = DispatchSemaphore(value: 0)
+        service.startMetadataQuery = { _ in
+            XCTAssertFalse(Thread.isMainThread)
+            started.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 3), .success)
+            return false
+        }
+        service.search("old")
+        await fulfillment(of: [started], timeout: 2)
+        try await finished(service)
+        XCTAssertEqual(service.state.status, .error("Spotlight search timed out."))
+        service.startMetadataQuery = { _ in false }
+        service.search("new")
+        release.signal()
+        try await finished(service)
+        XCTAssertEqual(service.state.status, .error("Spotlight could not start the home search."))
+    }
+
+    @MainActor
+    func testSpotlightFinishesOnBackgroundQueueAfterCancellation() async throws {
+        let home = try temporary()
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
+        let service = LaunchaSpotlight(home: home, debounce: .zero)
+        let started = expectation(description: "first query entered start")
+        let release = DispatchSemaphore(value: 0)
+        service.startMetadataQuery = { _ in
+            started.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 3), .success)
+            return false
+        }
+        service.search("first")
+        await fulfillment(of: [started], timeout: 2)
+        service.cancel()
+        XCTAssertEqual(service.state.status, .idle)
+        service.startMetadataQuery = { query in
+            XCTAssertNotNil(query.operationQueue)
+            XCTAssertTrue(query.operationQueue === OperationQueue.current)
+            NotificationCenter.default.post(name: .NSMetadataQueryDidFinishGathering, object: query)
+            return true
+        }
+        service.search("second")
+        release.signal()
+        try await finished(service)
+        XCTAssertEqual(service.state.status, .empty)
+    }
+
     func testSpotlightScopesSkipLibraryHiddenAppsAndProtectedFolders() throws {
         let home = try temporary()
         for folder in ["Library", ".hidden", "Projects", "Desktop", "Tool.app"] {
