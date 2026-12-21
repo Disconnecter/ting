@@ -4,7 +4,7 @@ Notes for the next Ting release. The release Ticket moves them into `docs/releas
 
 ## Changed
 
-- **launcha: an exact name or alias comes first.** When the query is a whole name or a whole alias, that result ranks first, ahead of running status and usage: `dt` finds the quicklink with alias `dt` even if you open DeepL Translator more often, and `safari` finds Safari before a running 1Password for Safari. Other matches keep their order (#127, Pavel Alay).
+- **launcha: an exact name or alias comes first.** When the query is a whole name or a whole alias, that result ranks first, ahead of running status and usage: `dt` finds the quicklink with alias `dt` even if you open DeepL Translator more often, and `safari` finds Safari before a running 1Password for Safari. Other matches keep their order (#127, [Pavel Alay](https://github.com/pavel-alay)).
 
 ## Fixed
 
