@@ -111,7 +111,7 @@ final class MicroAppInteractionRunnerTests: XCTestCase {
         description: Ask in a library.
         steps:
           - ask: Answer
-          - command: cat
+          - command: sleep 0.2; cat
         """)])
         let app = try MicroAppChecker.check("""
         format: ting.microapp/2
@@ -120,12 +120,14 @@ final class MicroAppInteractionRunnerTests: XCTestCase {
         steps:
           - call: dialog
             timeout: 1
-          - command: cat
+          - command: sleep 0.2; cat
             stream: true
         """, fileName: "nested.yaml", libraries: libraries).get()
         var runner = runner()
-        runner.timeLimit = 0.2
-        runner.interact = { _ in try await Task.sleep(for: .milliseconds(350)); return "nested" }
+        // The wait is longer than both budgets, which still leave a busy Mac time to start the two commands. Each
+        // command outlasts the 0.05 s that a step gets even when its budget is spent.
+        runner.timeLimit = 1
+        runner.interact = { _ in try await Task.sleep(for: .milliseconds(1_200)); return "nested" }
         let result = await runner.run(app)
         guard case .success(let output) = result else { return XCTFail("\(result)") }
         XCTAssertEqual(output.stdout, "nested")
