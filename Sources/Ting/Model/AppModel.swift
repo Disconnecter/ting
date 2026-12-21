@@ -618,7 +618,7 @@ final class AppModel {
         if microAppIssues != catalog.issues { microAppIssues = catalog.issues }
         loadedMicroApps = catalog
         // A micro-app file that came or went turns its hotkey on or off.
-        if HotkeyAssignments(config, microApps: catalog).micros != assignments.micros {
+        if assignments.needsMicroRefresh(to: HotkeyAssignments(config, microApps: catalog)) {
             rebuildAssignments()
             applyHotkey()
         }

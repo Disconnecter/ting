@@ -91,6 +91,8 @@ public struct HotkeyAssignments: Sendable {
     /// every micro-app hotkey.
     public init(_ config: Config, microApps: MicroAppCatalog? = nil) {
         let catalog = microApps?.folderIssue == nil ? microApps : nil
+        // The config without the hotkeys of missing micro-apps: those keys are free for the kinds below.
+        var present = config
         if config.leaders.isEmpty {
             issues.append(ConfigIssue(kind: .missingLeader, sequence: [], message: "No leader key yet."))
         }
@@ -107,11 +109,13 @@ public struct HotkeyAssignments: Sendable {
         }
 
         var microKeys: Set<Hotkey> = []
+        present.microHotkeys = []
         for shortcut in config.microHotkeys {
             if shortcut.hasTarget, let catalog, catalog.resolve(shortcut.micro) == .missing {
                 missingMicros.append(shortcut)
                 continue
             }
+            present.microHotkeys.append(shortcut)
             let reason: String
             if !shortcut.hasTarget {
                 reason = "Name the micro-app to start."
@@ -201,7 +205,7 @@ public struct HotkeyAssignments: Sendable {
             let reason: String
             if !shortcut.hasValidTarget {
                 reason = AppShortcutRules.Problem.invalidTarget.description
-            } else if let reserved = AppShortcutRules.problem(for: shortcut.hotkey, in: config) {
+            } else if let reserved = AppShortcutRules.problem(for: shortcut.hotkey, in: present) {
                 reason = reserved.description
             } else if let window = windows.first(where: { $0.hotkey == shortcut.hotkey }) {
                 reason = AppShortcutRules.Problem.window(window.command.title).description
@@ -217,5 +221,18 @@ public struct HotkeyAssignments: Sendable {
             }
             issues.append(ConfigIssue(kind: .appHotkey, sequence: [], message: "\(shortcut.name): \(reason)"))
         }
+    }
+
+    /// Whether a micro-app file that came or went changes this plan into `next`, for the same config.
+    /// `micros` alone is not enough: a hotkey on a reserved key is in neither plan's `micros`, but its
+    /// issue shows only while its file exists.
+    public func needsMicroRefresh(to next: HotkeyAssignments) -> Bool {
+        micros != next.micros || missingMicros != next.missingMicros
+    }
+
+    /// The "missing" rows of Settings › Micro-apps: one per micro-app id, in config order, with its first key.
+    public static func missingMicroRows(_ missing: [MicroShortcut]) -> [MicroShortcut] {
+        var ids: Set<String> = []
+        return missing.filter { ids.insert($0.micro).inserted }
     }
 }

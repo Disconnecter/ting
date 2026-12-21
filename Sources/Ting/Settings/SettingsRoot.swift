@@ -689,7 +689,7 @@ private struct MicroAppsSection: View {
                     }
                     MicroAppList(entries: [selected], missing: [])
                 } else {
-                    MicroAppList(entries: model.microApps, missing: model.missingMicroHotkeys)
+                    MicroAppList(entries: model.microApps, missing: HotkeyAssignments.missingMicroRows(model.missingMicroHotkeys))
                 }
                 Text("Approval applies throughout Ting. Enabled blocks may start approved micro-apps automatically. Revoke stops their widget sources.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -797,6 +797,7 @@ extension MicroAppEntry {
 private struct MicroAppList: View {
     @Environment(AppModel.self) private var model
     let entries: [MicroAppEntry]
+    /// One row per missing id (`HotkeyAssignments.missingMicroRows`).
     let missing: [MicroShortcut]
 
     var body: some View {
@@ -845,7 +846,7 @@ private struct MicroAppList: View {
                 .accessibilityElement(children: .contain)
             }
             // A hotkey whose micro-app file is gone: off, and only here can it be removed.
-            ForEach(Array(missing.enumerated()), id: \.offset) { _, shortcut in
+            ForEach(missing, id: \.micro) { shortcut in
                 GridRow {
                     Text("—").foregroundStyle(.secondary)
                     Text("—").foregroundStyle(.secondary)

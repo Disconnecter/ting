@@ -49,6 +49,87 @@ final class MicroShortcutTests: XCTestCase {
         XCTAssertEqual(HotkeyAssignments(config, microApps: unreadable).missingMicros, [])
     }
 
+    private func catalog(working ids: [String]) -> MicroAppCatalog {
+        MicroAppCatalog.build(ids.map { ($0 + ".yaml", MicroAppChecker.check("""
+            format: ting.microapp/2
+            description: d
+            input: none
+            command: x
+            """, fileName: $0 + ".yaml")) })
+    }
+
+    func testAnAppGetsTheKeyOfAMissingMicroAppUntilTheFileIsBack() throws {
+        let config = try ConfigCodec.decode(Data(#"""
+            {"leader": "home",
+             "microHotkeys": [{"micro": "sort", "hotkey": "cmd+f12"}],
+             "appHotkeys": [{"id": "app:Editor", "name": "Editor", "path": "/Applications/Editor.app", "hotkey": "cmd+f12"}]}
+            """#.utf8))
+        let saved = config
+
+        let missing = HotkeyAssignments(config, microApps: catalog(working: []))
+        XCTAssertEqual(missing.applications, config.appHotkeys)
+        XCTAssertEqual(missing.micros, [])
+        XCTAssertEqual(missing.missingMicros, config.microHotkeys)
+        XCTAssertEqual(missing.issues, [])
+
+        let restored = HotkeyAssignments(config, microApps: catalog(working: ["sort"]))
+        XCTAssertEqual(restored.micros, config.microHotkeys)
+        XCTAssertEqual(restored.missingMicros, [])
+        XCTAssertEqual(restored.applications, [])
+        XCTAssertEqual(restored.issues.map(\.message), ["Editor: \(AppShortcutRules.Problem.micro)"])
+        XCTAssertTrue(missing.needsMicroRefresh(to: restored))
+        XCTAssertTrue(restored.needsMicroRefresh(to: missing))
+
+        // The config keeps both entries and the editor still refuses the saved key.
+        XCTAssertEqual(config, saved)
+        XCTAssertEqual(try ConfigCodec.decode(ConfigCodec.encode(config)), saved)
+        var edited = config
+        XCTAssertThrowsError(try AppShortcutRules.assign(config.appHotkeys[0], in: &edited)) {
+            XCTAssertEqual($0 as? AppShortcutRules.Problem, .micro)
+        }
+        XCTAssertEqual(edited, saved)
+    }
+
+    func testAMissingFileOnAReservedKeyRefreshesThePlanThoughMicrosStayTheSame() {
+        var config = Config()
+        config.leader = key("home")
+        config.microHotkeys = [MicroShortcut(micro: "sort", hotkey: key("home"))]
+        let present = HotkeyAssignments(config, microApps: catalog(working: ["sort"]))
+        let missing = HotkeyAssignments(config, microApps: catalog(working: []))
+        XCTAssertEqual(present.micros, [])
+        XCTAssertEqual(missing.micros, [])
+        XCTAssertEqual(present.issues.map(\.kind), [.microHotkey])
+        XCTAssertEqual(missing.issues, [])
+        XCTAssertTrue(present.needsMicroRefresh(to: missing))
+        XCTAssertTrue(missing.needsMicroRefresh(to: present))
+        XCTAssertFalse(present.needsMicroRefresh(to: present))
+        XCTAssertFalse(missing.needsMicroRefresh(to: missing))
+        XCTAssertEqual(present.launchers[.leader], key("home"))
+        XCTAssertEqual(missing.launchers[.leader], key("home"))
+    }
+
+    func testMissingRowsAreOnePerIdAndRemovalKeepsOtherIds() {
+        var config = Config()
+        config.leader = key("home")
+        let second = MicroShortcut(micro: "second", hotkey: key("cmd+f10"))
+        config.microHotkeys = [MicroShortcut(micro: "first", hotkey: key("cmd+f9")), second,
+                               MicroShortcut(micro: "first", hotkey: key("cmd+f11"))]
+        let plan = HotkeyAssignments(config, microApps: catalog(working: []))
+        XCTAssertEqual(plan.missingMicros, config.microHotkeys)
+        XCTAssertEqual(HotkeyAssignments.missingMicroRows(plan.missingMicros), [config.microHotkeys[0], second])
+
+        // Both keys of the id come back with its file.
+        let restored = HotkeyAssignments(config, microApps: catalog(working: ["first"]))
+        XCTAssertEqual(restored.micros.map(\.hotkey), [key("cmd+f9"), key("cmd+f11")])
+        XCTAssertEqual(HotkeyAssignments.missingMicroRows(restored.missingMicros), [second])
+
+        // ✕ on the row removes both keys of the id and nothing else.
+        MicroShortcutRules.assign(nil, to: "first", in: &config)
+        XCTAssertEqual(config.microHotkeys, [second])
+        let removed = HotkeyAssignments(config, microApps: catalog(working: []))
+        XCTAssertEqual(HotkeyAssignments.missingMicroRows(removed.missingMicros), [second])
+    }
+
     func testMicroKeysWinOverAppsAndBlockTheEditor() {
         var config = Config()
         config.leader = key("home")
