@@ -54,6 +54,8 @@ final class AppModel {
     private(set) var microAppIssues: [MicroAppIssue] = []
     /// Micro-app hotkeys macOS refused, such as a key another app holds, by micro-app id.
     private(set) var microHotkeyProblems: [String: String] = [:]
+    /// Micro-app hotkeys whose micro-app has no file: off, kept in the config, listed in Settings to remove.
+    private(set) var missingMicroHotkeys: [MicroShortcut] = []
     /// Quicklink hotkeys macOS refused, by hotkey.
     private(set) var quicklinkHotkeyProblems: [Hotkey: String] = [:]
     /// Session-only: the leader is off while paused.
@@ -83,6 +85,8 @@ final class AppModel {
     @ObservationIgnored private var extendedKeyListener: (owner: ObjectIdentifier, handler: (ExtendedKeyEvent) -> Void)?
     @ObservationIgnored private var activeAppShortcuts: [AppShortcut] = []
     @ObservationIgnored private var activeMicroShortcuts: [MicroShortcut] = []
+    /// The micro-apps folder as last loaded; nil before the first load, when every micro-app hotkey counts.
+    @ObservationIgnored private var loadedMicroApps: MicroAppCatalog?
     @ObservationIgnored private var activeWindowShortcuts: [WindowShortcut] = []
     @ObservationIgnored private var activeLayouts: [WindowLayout] = []
     @ObservationIgnored private var activeQuicklinks: [Quicklink] = []
@@ -612,6 +616,12 @@ final class AppModel {
         launchaModel.setMicroApps(catalog.launchaCandidates(bindings: config.items), folder: microStore.folderURL)
         if microApps != catalog.entries { microApps = catalog.entries }
         if microAppIssues != catalog.issues { microAppIssues = catalog.issues }
+        loadedMicroApps = catalog
+        // A micro-app file that came or went turns its hotkey on or off.
+        if assignments.needsMicroRefresh(to: HotkeyAssignments(config, microApps: catalog)) {
+            rebuildAssignments()
+            applyHotkey()
+        }
         guard config.widga.enabled || showingWidgetCatalog else { return }
         // Explicit reloads still revalidate all files, including layout and styles.
         switch previous.map({ widgaStore.refreshNeeded(from: $0, to: catalog) }) ?? .catalog {
@@ -1554,8 +1564,7 @@ final class AppModel {
     private func apply(_ next: Config, reloadMicroApps: Bool = true) {
         let previous = config
         config = next
-        assignments = HotkeyAssignments(next)
-        issues = assignments.issues + ConfigValidator.bindingIssues(in: next)
+        rebuildAssignments()
         runner.prepare(next.items)
         leader.configure(next)
         launcha.configure(next)
@@ -1607,6 +1616,13 @@ final class AppModel {
         if next.launchAtLogin != previous.launchAtLogin {
             loginItemError = LoginItem.setReportingError(next.launchAtLogin, openSettingsIfNeeded: false)
         }
+    }
+
+    /// The hotkey plan of `config`; hotkeys of micro-apps the loaded folder does not have stay off.
+    private func rebuildAssignments() {
+        assignments = HotkeyAssignments(config, microApps: loadedMicroApps)
+        issues = assignments.issues + ConfigValidator.bindingIssues(in: config)
+        if missingMicroHotkeys != assignments.missingMicros { missingMicroHotkeys = assignments.missingMicros }
     }
 
     private func applyHotkey() {

@@ -680,16 +680,16 @@ private struct MicroAppsSection: View {
             Text(model.microApps.isEmpty ? "No micro-apps."
                  : "\(working) working, \(broken) broken.")
                 .font(.caption).foregroundStyle(.secondary)
-            if !model.microApps.isEmpty {
+            if !model.microApps.isEmpty || !model.missingMicroHotkeys.isEmpty {
                 if let target, let selected = model.microApps.first(where: { "micro:\($0.bindingID)" == target && !$0.isBroken }) {
                     HStack {
                         Text("Widga · \(selected.bindingID)").font(.caption).textSelection(.enabled)
                         Spacer()
                         Button("Show all micro-apps") { self.target = nil }.controlSize(.small)
                     }
-                    MicroAppList(entries: [selected])
+                    MicroAppList(entries: [selected], missing: [])
                 } else {
-                    MicroAppList(entries: model.microApps)
+                    MicroAppList(entries: model.microApps, missing: HotkeyAssignments.missingMicroRows(model.missingMicroHotkeys))
                 }
                 Text("Approval applies throughout Ting. Enabled blocks may start approved micro-apps automatically. Revoke stops their widget sources.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -774,7 +774,8 @@ private struct MicroAppsSection: View {
     }
 }
 
-/// Every file of the micro-apps folder with its name, id and state, and the hotkey of each working one.
+/// Every file of the micro-apps folder with its name, id and state, and the hotkey of each working one;
+/// then the hotkeys of micro-apps that have no file.
 extension MicroAppEntry {
     var stepTypes: [String] {
         app?.steps.map { step in
@@ -796,6 +797,8 @@ extension MicroAppEntry {
 private struct MicroAppList: View {
     @Environment(AppModel.self) private var model
     let entries: [MicroAppEntry]
+    /// One row per missing id (`HotkeyAssignments.missingMicroRows`).
+    let missing: [MicroShortcut]
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 9, verticalSpacing: 4) {
@@ -842,6 +845,22 @@ private struct MicroAppList: View {
                 .font(.caption)
                 .accessibilityElement(children: .contain)
             }
+            // A hotkey whose micro-app file is gone: off, and only here can it be removed.
+            ForEach(missing, id: \.micro) { shortcut in
+                GridRow {
+                    Text("—").foregroundStyle(.secondary)
+                    Text("—").foregroundStyle(.secondary)
+                    Text(shortcut.micro).font(.system(size: 11, design: .monospaced)).lineLimit(1)
+                    Text("—").foregroundStyle(.secondary)
+                    Label("missing", systemImage: "questionmark.folder")
+                        .foregroundStyle(Color.tingAmber)
+                        .help("No file of the micro-apps folder has this id. Its hotkey is off until the file comes back.")
+                    Text("—").foregroundStyle(.secondary)
+                    MicroHotkeyCell(micro: shortcut.micro)
+                }
+                .font(.caption)
+                .accessibilityElement(children: .contain)
+            }
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -858,6 +877,9 @@ struct MicroHotkeyCell: View {
 
     /// Why the saved hotkey does not work: a config issue or a key macOS refused.
     private var problem: String? {
+        if model.missingMicroHotkeys.contains(where: { $0.micro == micro }) {
+            return "Off: no micro-app has the id \(micro). Remove the hotkey, or add the file back."
+        }
         if let reason = model.microHotkeyProblems[micro] { return reason }
         let prefix = micro + ": "
         return model.issues.first { $0.kind == .microHotkey && $0.message.hasPrefix(prefix) }

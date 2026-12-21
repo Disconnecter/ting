@@ -551,6 +551,7 @@ Find an app's bundle identifier with
 `microHotkeys` is an optional list, empty by default. Each entry starts a
 micro-app with one global shortcut, without the leader. In Settings › Micro-apps,
 click a working micro-app's Hotkey cell and press the shortcut; ✕ removes it.
+If a micro-app file is missing, its hotkey is off, stays in the config, comes back with the file, and can be removed in Settings › Micro-apps.
 Or select the micro-app in launcha and press Command-Shift-K.
 The editor keeps one hotkey per micro-app and refuses a key that a Ting hotkey,
 an app or another micro-app already holds.
@@ -570,8 +571,9 @@ approval panel on first use, and the app in front is the app of `context` and
 and stops a running command; another micro-app's hotkey replaces it. A micro-app may have several hotkeys; each hotkey starts one
 micro-app. Both leaders, `launcha.hotkey`, the enabled clipbawd hotkey, the
 chatta, emojja, poppa and My Schedule hotkeys are reserved, and a micro-app hotkey wins over an `appHotkeys`
-entry with the same key in a hand-written file, which is then disabled;
-launcha's editor refuses such a key. Invalid, reserved or duplicate entries produce validation issues, and
+entry with the same key in a hand-written file, which is then disabled, but only
+while the micro-app's file exists: while it is missing, the app gets the key;
+launcha's editor refuses such a key in both cases. Invalid, reserved or duplicate entries produce validation issues, and
 `ting-micro check-config` also reports ids that do not load. Pausing Ting or
 recording a shortcut suspends micro-app hotkeys too. Holding one starts the
 micro-app only once until release.
