@@ -328,6 +328,9 @@ public struct LaunchaMatch: Equatable, Sendable {
         self.score = score
     }
 
+    /// The query is the whole name or a whole alias.
+    var isExact: Bool { quality == .exact }
+
     /// 0: the query appears as typed (exact … substring); 1: scattered letters; 2: typos.
     /// An empty query is tier 0.
     var tier: Int {
@@ -371,14 +374,17 @@ public struct LaunchaRanking: Sendable {
 public enum LaunchaSearch {
     /// Candidates that match `query`, ranked. A query without letters or digits lists every
     /// candidate. Duplicate ids keep the first candidate. Order:
-    /// 1. the query as typed (exact … substring), then scattered letters, then typos;
-    /// 2. running apps first or last (`LaunchaRanking.runningOrder`, default no preference);
-    /// 3. more successful launches in the last 7 days (at `now`), plus app use outside launcha;
-    /// 4. later last launch or use (never launched is last);
-    /// 5. better `MatchQuality`;
-    /// 6. among scattered letters and typos: the higher alignment score;
-    /// 7. the shorter name ("Safari" before "1Password for Safari" for "sfr");
-    /// 8. name (localized, case-insensitive), then id.
+    /// 1. an exact match of the whole name or a whole alias (`searchNames`), ahead of running
+    ///    status and usage: "dt" finds the quicklink with alias "dt" first;
+    /// 2. the query as typed (prefix … substring), then scattered letters, then typos;
+    /// 3. running apps first or last (`LaunchaRanking.runningOrder`, default no preference);
+    /// 4. more successful launches in the last 7 days (at `now`), plus app use outside launcha;
+    /// 5. later last launch or use (never launched is last);
+    /// 6. better `MatchQuality`;
+    /// 7. among scattered letters and typos: the higher alignment score;
+    /// 8. the shorter name ("Safari" before "1Password for Safari" for "sfr");
+    /// 9. name (localized, case-insensitive), then id.
+    /// Two exact matches, and an empty query (which has no exact matches), follow rules 3–9.
     /// So a used app never beats an app whose name contains the query only because the user
     /// typed loosely. When nothing matches, a 3-letter query is tried again with one typo
     /// ("1pv" → 1Password); otherwise such typos would add noise to every short query.
@@ -437,6 +443,7 @@ public enum LaunchaSearch {
     }
 
     static func ranksBefore(_ lhs: LaunchaMatch, _ rhs: LaunchaMatch, running: RunningAppsOrder = .any) -> Bool {
+        if lhs.isExact != rhs.isExact { return lhs.isExact }
         if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
         if running != .any, lhs.isRunning != rhs.isRunning { return lhs.isRunning == (running == .higher) }
         if lhs.recentCount != rhs.recentCount { return lhs.recentCount > rhs.recentCount }
