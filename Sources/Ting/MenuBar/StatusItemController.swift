@@ -184,6 +184,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                                                     .invalidClipbawdHotkey, .clipbawdHotkeyConflict,
                                                     .invalidChattaHotkey, .chattaHotkeyConflict,
                                                     .invalidEmojjaHotkey, .emojjaHotkeyConflict,
+                                                    .invalidLingvaHotkey, .lingvaHotkeyConflict,
                                                     .invalidPoppaHotkey, .poppaHotkeyConflict,
                                                     .invalidScheduleHotkey, .scheduleHotkeyConflict,
                                                     .invalidWindowSwitchHotkey, .windowSwitchHotkeyConflict]
@@ -202,7 +203,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let hotkeyProblems = [model.launchaHotkeyProblem,
                               model.config.clipbawd.enabled ? model.clipbawdHotkeyProblem : nil,
                               model.scheduleHotkeyProblem, model.chattaHotkeyProblem, model.emojjaHotkeyProblem,
-                              model.poppaHotkeyProblem, model.windowSwitchHotkeyProblem]
+                              model.lingvaHotkeyProblem, model.poppaHotkeyProblem, model.windowSwitchHotkeyProblem]
         for problem in hotkeyProblems.compactMap({ $0 }) {
             problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
         }

@@ -281,6 +281,9 @@ extension AppModel {
         case .emojja:
             guard emojja.isOpen else { return }
             (actions, window) = (emojja.panelActions(), emojja.actionsWindow)
+        case .lingva:
+            guard lingva.isOpen else { return }
+            (actions, window) = (lingva.panelActions(), lingva.actionsWindow)
         case .windowSwitch:
             guard windowSwitch.isOpen else { return }
             (actions, window) = (windowSwitch.panelActions(), windowSwitch.actionsWindow)

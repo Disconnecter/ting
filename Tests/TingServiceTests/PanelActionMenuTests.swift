@@ -138,6 +138,9 @@ final class PanelActionMenuTests: XCTestCase {
         case .emojja:
             model.emojja.open()
             return model.emojja.makePanel()
+        case .lingva:
+            model.lingva.open()
+            return model.lingva.makePanel()
         case .windowSwitch:
             model.windowSwitch.open()
             try await waitUntil("the windows") { !model.windowSwitch.state.rows.isEmpty }
@@ -154,6 +157,7 @@ final class PanelActionMenuTests: XCTestCase {
         case .clipbawd: model.clipbawdPanel.isOpen
         case .schedule: model.schedule.isOpen
         case .emojja: model.emojja.isOpen
+        case .lingva: model.lingva.isOpen
         case .windowSwitch: model.windowSwitch.isOpen
         case .chatta: true
         }
@@ -167,6 +171,7 @@ final class PanelActionMenuTests: XCTestCase {
         case .clipbawd: model.clipbawdPanel.onShowActions
         case .schedule: model.schedule.onShowActions
         case .emojja: model.emojja.onShowActions
+        case .lingva: model.lingva.onShowActions
         case .windowSwitch: model.windowSwitch.onShowActions
         case .chatta: model.chatta.showActions
         }
