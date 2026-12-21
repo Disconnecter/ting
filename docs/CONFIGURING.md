@@ -98,7 +98,7 @@ and approval to the user.
   that has none, such as an AppleScript applet: `"~/Applications/Some App.app"`;
   a value that starts with `/` or `~` is a path), `url` (any URL,
   including schemes such as `raycast://`), `micro` (a micro-app id), `open`
-  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"`, `"emojja"` or `"windows"`,
+  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"`, `"emojja"`, `"lingva"` ([translator](#lingva)) or `"windows"`,
   [Switch Window](#switch-window), or `"poppa"`, which fires [confetti](#poppa); an older Ting keeps a window it does not know and does not run it), `window`
   (a focused-window command such as `"left-half"`, see [Window management](#window-management)), `layout`
   (the name of a saved window layout, see [Window layouts](#window-layouts)) or `widget`
@@ -282,6 +282,49 @@ front and puts the clipboard back, ⌥↩ pastes and keeps Emojja open, ⌘↩ c
 listed first and kept in `~/Library/Application Support/Ting/emojja-recent.json`. The list ships with
 Ting (`Scripts/build_emojja_data.py` regenerates it); emoji that this Mac's fonts cannot draw are
 hidden, so an older macOS shows fewer.
+
+### Lingva
+
+Lingva translates between your languages while you type: one row per language. It is off until
+**Use Lingva** in **Settings › Lingva** (`"enabled": true`) turns it on. Open it from
+launcha (`lingva` or `translate`), a **selecta** binding (`"open": "lingva"`) or the optional
+`lingva.hotkey`. On each pause in typing, before anything leaves the Mac:
+
+1. **Wrong keyboard layout.** "ghbdtn" becomes "привет": words the spell checker does not know are
+   typed again on the other enabled layouts, same keys, and the first known word wins.
+2. **Source language.** The script of the letters, then letters only one of the languages uses
+   (Polish "ł", German "ß"), then Apple's NaturalLanguage among them; the first language when unsure.
+3. **Spelling.** The macOS spell checker corrects the text when it has the language; the panel shows
+   what changed.
+4. **DeepL, Google or Apple** translates into the other languages. When the engine detects another of
+   your languages as the source, the rows follow it.
+5. **Dictionaries and synonyms.** A single word gets its entry from the macOS dictionary chosen for its
+   language, in the details pane; with English among the languages, up to six English synonyms,
+   translated for the other rows.
+
+↑↓ choose a row, ↩ pastes it into the app that was in front and ⌘↩ copies it, ⌥↩ translates what you typed without the layout fix or the correction, ⇥ puts the fix
+or the correction into the field, ⌘O looks the word up in Dictionary.app, ⌘D shows or hides the
+details and ⌘↑ ⌘↓ scroll them, ⌘L adds the entry to the learn list (an Anki CSV), Esc closes.
+
+The DeepL and Google API keys are in the Keychain (**Settings › Lingva**), never in `config.json`.
+Apple translates on the Mac without a key, on macOS 26 or later, once each language is downloaded in
+System Settings › General › Language & Region › Translation Languages.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Lingva is on: launcha lists it, its hotkey and bindings open it |
+| `hotkey` | `null` | Opens Lingva |
+| `engine` | `"deepl"` | `deepl`, `google` (a Cloud Translation API key), `apple`, or `mock` (offline, a small word table, for tests) |
+| `languages` | `null` | Codes such as `"en"`, `"de"`, `"zh-Hant"`, in row order; `null` follows Preferred Languages in System Settings |
+| `forgetAfterMinutes` | `15` | Opened after this long, the field starts empty; `0` never forgets |
+| `showDetails` | `true` | The details pane beside the rows |
+| `synonyms` | `true` | Synonyms of one word |
+| `dictionaries` | `{}` | Dictionary names by language, best first, as Dictionary.app names them: `{"de": ["Duden"], "ru": []}`. A language not listed gets the built-in choice (English, Polish, Russian), `[]` turns it off |
+| `timing` | | `{"shortDelayMs": 500, "longDelayMs": 200, "longTextChars": 15}`: the pause after typing before translating, shorter for text over `longTextChars` |
+| `proxy` | `"system"` | `system` applies the macOS proxy settings, a PAC script included; `none` connects directly |
+| `learnEnabled` | `false` | ⌘L and the Learn section of Settings |
+| `learnFront` | `"typed"` | The card's front: `english` (else the first language) or `typed` |
+| `learnFile` | `null` | Where ⌘L saves (`~` works); `null` is `lingva-anki.csv` next to `config.json` |
 
 ### Poppa
 

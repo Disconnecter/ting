@@ -16,6 +16,7 @@ final class HotkeyService {
         case clipbawd
         case chatta
         case emojja
+        case lingva
         case schedule
         case windowSwitch
         case poppa
@@ -45,6 +46,7 @@ final class HotkeyService {
             case .clipbawd: self = .clipbawd
             case .chatta: self = .chatta
             case .emojja: self = .emojja
+            case .lingva: self = .lingva
             case .schedule: self = .schedule
             case .windowSwitch: self = .windowSwitch
             case .poppa: self = .poppa
@@ -59,6 +61,7 @@ final class HotkeyService {
             case .schedule: Self.clipbawdID + 4
             case .windowSwitch: Self.clipbawdID + 5
             case .poppa: Self.clipbawdID + 6
+            case .lingva: Self.clipbawdID + 7
             case .leader: 1
             case .launcha: 2
             case .clipbawd: Self.clipbawdID
@@ -82,6 +85,7 @@ final class HotkeyService {
             case Self.clipbawdID + 4: self = .schedule
             case Self.clipbawdID + 5: self = .windowSwitch
             case Self.clipbawdID + 6: self = .poppa
+            case Self.clipbawdID + 7: self = .lingva
             case Self.layoutBase..<Self.clipbawdID: self = .layout(Int(rawValue - Self.layoutBase))
             case Self.microBase..<Self.layoutBase: self = .micro(Int(rawValue - Self.microBase))
             case Self.windowBase..<Self.microBase: self = .window(Int(rawValue - Self.windowBase))
@@ -97,6 +101,7 @@ final class HotkeyService {
             case .clipbawd: "open clipbawd"
             case .chatta: "open chatta"
             case .emojja: "open emojja"
+            case .lingva: "open Lingva"
             case .schedule: "open My Schedule"
             case .windowSwitch: "open Switch Window"
             case .poppa: "fire Poppa"
@@ -180,6 +185,7 @@ final class HotkeyService {
             case .clipbawd: role = "clipbawd"
             case .chatta: role = "chatta"
             case .emojja: role = "emojja"
+            case .lingva: role = "Lingva"
             case .schedule: role = "My Schedule"
             case .windowSwitch: role = "Switch Window"
             case .poppa: role = "Poppa"
@@ -195,7 +201,7 @@ final class HotkeyService {
         let repeats: Bool
         switch slot {
         case .application, .micro, .window, .layout, .quicklink, .poppa: repeats = false
-        case .leader, .alternateLeader, .launcha, .clipbawd, .chatta, .emojja, .schedule, .windowSwitch: repeats = true
+        case .leader, .alternateLeader, .launcha, .clipbawd, .chatta, .emojja, .lingva, .schedule, .windowSwitch: repeats = true
         }
         center.register(hotkey, id: slot.rawValue, repeats: repeats,
                         onPress: { [weak self] time in self?.onPress?(slot, time) },

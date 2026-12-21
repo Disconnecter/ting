@@ -19,6 +19,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case schedule
         case chatta
         case emojja
+        /// Lingva, the translator.
+        case lingva
         /// Confetti over the screen; opens no panel.
         case poppa
         /// The Switch Window panel.
@@ -51,7 +53,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .poppa, .windowSwitch, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
+        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
         }
     }
     /// Only local apps, files and micro-apps can be revealed in Finder.
@@ -59,7 +61,7 @@ struct LaunchaRow: Identifiable, Equatable {
         switch kind {
         case .app(let url), .file(let url), .micro(let url, _, _): url
         case .quicklink(let link, _): link.url.flatMap { $0.isFileURL ? $0 : nil }
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .poppa, .windowSwitch, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
+        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
         }
     }
 
@@ -114,6 +116,7 @@ struct LaunchaRow: Identifiable, Equatable {
         case .clipbawd: .launcher(.clipbawd)
         case .chatta: .launcher(.chatta)
         case .emojja: .launcher(.emojja)
+        case .lingva: .launcher(.lingva)
         case .poppa: .launcher(.poppa)
         case .windowSwitch: .launcher(.windowSwitch)
         case .schedule: .launcher(.schedule)
@@ -142,6 +145,7 @@ private enum LaunchaEntry {
     case schedule
     case chatta
     case emojja
+    case lingva
     case poppa
     case windowSwitch
 
@@ -163,6 +167,8 @@ private enum LaunchaEntry {
                                        searchNames: ["chat", "agent", "ai"])
         case .emojja: LaunchaCandidate(id: "ting:emojja", name: "Emojja", target: .url("ting:emojja"),
                                        searchNames: ["emoji", "symbols", "smiley", "characters"])
+        case .lingva: LaunchaCandidate(id: "ting:lingva", name: "Lingva", target: .url("ting:lingva"),
+                                       searchNames: ["translate", "translator", "translation", "dictionary"])
         case .poppa: LaunchaCandidate(id: "ting:poppa", name: "Poppa", target: .url("ting:poppa"),
                                       searchNames: ["confetti", "party popper", "celebrate"])
         case .windowSwitch: LaunchaCandidate(id: "ting:windows", name: "Switch Window", target: .url("ting:windows"),
@@ -210,6 +216,9 @@ private enum LaunchaEntry {
         case .emojja:
             kind = .emojja
             detail = "Emoji and symbols"
+        case .lingva:
+            kind = .lingva
+            detail = "Translate while you type"
         case .poppa:
             kind = .poppa
             detail = "Confetti"
@@ -279,6 +288,7 @@ final class LaunchaModel {
     @ObservationIgnored var onOpenSchedule: (() -> Void)?
     @ObservationIgnored var onOpenChatta: (() -> Void)?
     @ObservationIgnored var onOpenEmojja: (() -> Void)?
+    @ObservationIgnored var onOpenLingva: (() -> Void)?
     @ObservationIgnored var onFirePoppa: (() -> Void)?
     @ObservationIgnored var onOpenWindowSwitch: (() -> Void)?
     var clipbawdEnabled = false {
@@ -295,6 +305,9 @@ final class LaunchaModel {
     }
     var emojjaEnabled = false {
         didSet { if emojjaEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
+    }
+    var lingvaEnabled = false {
+        didSet { if lingvaEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
     }
     var windowSwitchEnabled = false {
         didSet { if windowSwitchEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
@@ -593,6 +606,9 @@ final class LaunchaModel {
         case .emojja:
             onOpenEmojja?()
             return nil
+        case .lingva:
+            onOpenLingva?()
+            return nil
         case .poppa:
             onFirePoppa?()
             return nil
@@ -772,6 +788,7 @@ final class LaunchaModel {
         if scheduleEnabled { entries.append(.schedule) }
         if chattaEnabled { entries.append(.chatta) }
         if emojjaEnabled { entries.append(.emojja) }
+        if lingvaEnabled { entries.append(.lingva) }
         if poppaEnabled { entries.append(.poppa) }
         if windowSwitchEnabled { entries.append(.windowSwitch) }
         entries.append(contentsOf: quicklinks.enumerated().map { LaunchaEntry.quicklink($1, index: $0) })
