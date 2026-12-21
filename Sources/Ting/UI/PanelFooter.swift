@@ -189,8 +189,20 @@ private struct PanelFooterGear: View {
             GlyphButton(.settings, label: settings.label, help: settings.help, palette: palette,
                         width: size, height: size, glyphSize: 13, action: settings.action)
                 .focusable(false)
+                .background(PanelFooterGearMarker())
         }
     }
+}
+
+/// Marks where the gear is, so ⌘K opens the actions menu there (`PanelActionMenu.anchor`).
+private struct PanelFooterGearMarker: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.identifier = PanelActionMenu.gearMarkerID
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// Footer targets in a row; whole targets wrap onto another row only when the panel is too narrow.

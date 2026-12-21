@@ -216,14 +216,30 @@ final class PanelActionMenu: NSObject {
                                            control: flags.contains(.control))
     }
 
-    /// Where the menu opens: under the pointer after a click on the gear, else near the panel's
-    /// lower right corner, where the gear is.
+    /// Where the menu opens: under the pointer after a click on the gear; after ⌘K at the gear's
+    /// center, as if it were clicked; without a gear near the panel's lower right corner.
     static func anchor(in window: NSWindow?, event: NSEvent?) -> NSPoint {
         if let event, [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].contains(event.type) {
             return NSEvent.mouseLocation
         }
-        guard let frame = window?.frame else { return NSEvent.mouseLocation }
+        guard let window else { return NSEvent.mouseLocation }
+        if let gear = window.contentView.flatMap(gearMarker(in:)) {
+            let rect = window.convertToScreen(gear.convert(gear.bounds, to: nil))
+            return NSPoint(x: rect.midX, y: rect.midY)
+        }
+        let frame = window.frame
         return NSPoint(x: max(frame.minX, frame.maxX - 280), y: frame.minY + 56)
+    }
+
+    /// The identifier of the view behind a footer's gear (`PanelFooterGear`).
+    static let gearMarkerID = NSUserInterfaceItemIdentifier("io.bobuk.ting.panel-actions-gear")
+
+    private static func gearMarker(in view: NSView) -> NSView? {
+        if view.identifier == gearMarkerID, !view.isHiddenOrHasHiddenAncestor { return view }
+        for subview in view.subviews {
+            if let found = gearMarker(in: subview) { return found }
+        }
+        return nil
     }
 }
 

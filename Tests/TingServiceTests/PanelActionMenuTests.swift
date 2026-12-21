@@ -752,4 +752,19 @@ final class PanelActionMenuTests: XCTestCase {
         run("Settings…", menu(.chatta, controller.panelActions(), settings: { opened += 1 }))
         XCTAssertEqual(opened, 1)
     }
+
+    /// ⌘K opens the menu at the gear, where a click on the gear opens it.
+    @MainActor
+    func testKeyboardAnchorIsTheGear() {
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let gear = NSView(frame: NSRect(x: 350, y: 20, width: 20, height: 20))
+        gear.identifier = PanelActionMenu.gearMarkerID
+        content.addSubview(gear)
+        window.contentView = content
+        XCTAssertEqual(PanelActionMenu.anchor(in: window, event: nil), NSPoint(x: 460, y: 230))
+        gear.removeFromSuperview()
+        XCTAssertEqual(PanelActionMenu.anchor(in: window, event: nil), NSPoint(x: 220, y: 256))
+    }
 }
