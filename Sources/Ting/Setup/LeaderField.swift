@@ -182,6 +182,7 @@ final class HotkeyRecording: HotkeyRecordingOwner {
         case .launcher(.clipbawd): model?.setClipbawdHotkey(hotkey)
         case .launcher(.chatta): model?.setChattaHotkey(hotkey)
         case .launcher(.emojja): model?.setEmojjaHotkey(hotkey)
+        case .launcher(.lingva): model?.setLingvaHotkey(hotkey)
         case .launcher(.schedule): model?.setScheduleHotkey(hotkey)
         case .launcher(.windowSwitch): model?.setWindowSwitchHotkey(hotkey)
         case .launcher(.poppa): model?.setPoppaHotkey(hotkey)
@@ -272,6 +273,11 @@ struct ChattaHotkeyField: View {
     var body: some View { WindowHotkeyField(target: .chatta) }
 }
 
+/// Records the Lingva hotkey. It starts unset; Clear removes it.
+struct LingvaHotkeyField: View {
+    var body: some View { WindowHotkeyField(target: .lingva) }
+}
+
 /// Records the Emojja hotkey. It starts unset; Clear removes it.
 struct EmojjaHotkeyField: View {
     var body: some View { WindowHotkeyField(target: .emojja) }
@@ -292,7 +298,7 @@ struct PoppaHotkeyField: View {
     var body: some View { WindowHotkeyField(target: .poppa) }
 }
 
-/// The hotkey of a Ting window (launcha, clipbawd, chatta, emojja, My Schedule or Switch Window) or Poppa.
+/// The hotkey of a Ting window (launcha, clipbawd, chatta, emojja, Lingva, My Schedule or Switch Window) or Poppa.
 private struct WindowHotkeyField: View {
     let target: LauncherHotkey
     @Environment(AppModel.self) private var model
@@ -303,6 +309,7 @@ private struct WindowHotkeyField: View {
         case .clipbawd: "Clipbawd"
         case .chatta: "Chatta"
         case .emojja: "Emojja"
+        case .lingva: "Lingva"
         case .schedule: "My Schedule"
         case .windowSwitch: "Switch Window"
         case .poppa: "Poppa"
@@ -314,6 +321,7 @@ private struct WindowHotkeyField: View {
         case .clipbawd: model.config.clipbawd.hotkey
         case .chatta: model.config.chatta.hotkey
         case .emojja: model.config.emojja.hotkey
+        case .lingva: model.config.lingva.hotkey
         case .schedule: model.config.schedule.hotkey
         case .windowSwitch: model.config.windowSwitch.hotkey
         case .poppa: model.config.poppa.hotkey
@@ -325,6 +333,7 @@ private struct WindowHotkeyField: View {
         case .clipbawd: model.clipbawdHotkeyProblem
         case .chatta: model.chattaHotkeyProblem
         case .emojja: model.emojjaHotkeyProblem
+        case .lingva: model.lingvaHotkeyProblem
         case .schedule: model.scheduleHotkeyProblem
         case .windowSwitch: model.windowSwitchHotkeyProblem
         case .poppa: model.poppaHotkeyProblem
@@ -336,6 +345,7 @@ private struct WindowHotkeyField: View {
         case .clipbawd: model.setClipbawdHotkey(hotkey)
         case .chatta: model.setChattaHotkey(hotkey)
         case .emojja: model.setEmojjaHotkey(hotkey)
+        case .lingva: model.setLingvaHotkey(hotkey)
         case .schedule: model.setScheduleHotkey(hotkey)
         case .windowSwitch: model.setWindowSwitchHotkey(hotkey)
         case .poppa: model.setPoppaHotkey(hotkey)
