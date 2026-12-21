@@ -203,6 +203,59 @@ import Testing
         // Among prefix matches usage still wins.
         #expect(names("sla", [slack, helper], h) == ["Slack Helper", "Slack"])
     }
+    @Test func exactAliasMatchesThroughNormalizationAndLayout() {
+        let desktop = LaunchaCandidate(id: "url:file:///Users/me/Desktop", name: "Desktop",
+                                       target: .url("file:///Users/me/Desktop"), searchNames: ["dt"])
+        let deepl = LaunchaCandidate.app(bundleID: "com.linguee.DeepLCopyTranslator", name: "DeepL Translator")
+        var h = LaunchHistory()
+        h.record(.opened, id: deepl.id, at: now - 60)
+        // "ве" is "dt" typed on the Russian layout.
+        for query in ["DT", " dt ", "ве"] {
+            #expect(names(query, [deepl, desktop], h) == ["Desktop", "DeepL Translator"], "\(query)")
+        }
+    }
+    @Test func twoExactMatchesKeepTheOtherRules() {
+        let app = LaunchaCandidate.app(bundleID: "com.example.notes", name: "Notes")
+        let link = LaunchaCandidate(id: "url:https://notes.example", name: "Work notebook",
+                                    target: .url("https://notes.example"), searchNames: ["notes"])
+        func order(_ ranking: LaunchaRanking) -> [String] {
+            LaunchaSearch.results(for: "notes", in: [link, app], ranking: ranking, now: now).map(\.candidate.name)
+        }
+        // No history: the shorter name.
+        #expect(order(LaunchaRanking(history: LaunchHistory())) == ["Notes", "Work notebook"])
+        // Usage, then the later launch.
+        var used = LaunchHistory()
+        used.record(.opened, id: link.id, at: now - 2 * day)
+        #expect(order(LaunchaRanking(history: used)) == ["Work notebook", "Notes"])
+        used.record(.opened, id: app.id, at: now - day)
+        #expect(order(LaunchaRanking(history: used)) == ["Notes", "Work notebook"])
+        // Running order comes before usage.
+        #expect(order(LaunchaRanking(history: used, running: [link.id], runningOrder: .higher)) == ["Work notebook", "Notes"])
+        #expect(order(LaunchaRanking(history: used, running: [app.id], runningOrder: .lower)) == ["Work notebook", "Notes"])
+    }
+    @Test func nonExactMatchesKeepTheOtherRules() {
+        let deepl = LaunchaCandidate.app(bundleID: "com.linguee.DeepLCopyTranslator", name: "DeepL Translator")
+        let dtrace = LaunchaCandidate.app(bundleID: "com.example.dtrace", name: "DTrace")
+        #expect(names("dt", [deepl, dtrace], LaunchHistory()) == ["DTrace", "DeepL Translator"])
+        // Usage beats a prefix, and the running order beats usage.
+        var h = LaunchHistory()
+        h.record(.opened, id: deepl.id, at: now - day)
+        #expect(names("dt", [dtrace, deepl], h) == ["DeepL Translator", "DTrace"])
+        let running = LaunchaRanking(history: h, running: [dtrace.id], runningOrder: .higher)
+        #expect(LaunchaSearch.results(for: "dt", in: [deepl, dtrace], ranking: running, now: now)
+            .map(\.candidate.name) == ["DTrace", "DeepL Translator"])
+    }
+    @Test func emptyQueryKeepsRunningOrderUsageAndName() {
+        var h = LaunchHistory()
+        h.record(.opened, id: slack.id, at: now - day)
+        func order(_ runningOrder: RunningAppsOrder) -> [String] {
+            let ranking = LaunchaRanking(history: h, running: [safari.id], runningOrder: runningOrder)
+            return LaunchaSearch.results(for: "", in: [safari, messages, slack], ranking: ranking, now: now).map(\.candidate.name)
+        }
+        #expect(order(.any) == ["Slack", "Messages", "Safari"])
+        #expect(order(.higher) == ["Safari", "Slack", "Messages"])
+        #expect(order(.lower) == ["Slack", "Messages", "Safari"])
+    }
     @Test func equalCountsUseLatestLaunch() {
         var h = LaunchHistory()
         h.record(.opened, id: safari.id, at: now - 2 * day)

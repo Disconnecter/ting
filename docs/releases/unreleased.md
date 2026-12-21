@@ -2,8 +2,12 @@
 
 Notes for the next Ting release. The release Ticket moves them into `docs/releases/v<version>.md`.
 
+## Changed
+
+- **launcha: an exact name or alias comes first.** When the query is a whole name or a whole alias, that result ranks first, ahead of running status and usage: `dt` finds the quicklink with alias `dt` even if you open DeepL Translator more often, and `safari` finds Safari before a running 1Password for Safari. Other matches keep their order (#127, Pavel Alay).
+
 ## Fixed
 
 - **launcha stays responsive while Spotlight starts a search.** Spotlight now starts file searches off the main thread. If it waits on a network volume or a pending access prompt, launcha keeps responding, and after 10 seconds the search ends with **Spotlight search timed out.** instead of freezing Ting. Search folders, results and settings are unchanged (#126, lmn451).
 
-Thanks to lmn451.
+Thanks to Pavel Alay and lmn451.
