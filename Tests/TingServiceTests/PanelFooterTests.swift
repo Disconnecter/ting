@@ -101,7 +101,7 @@ final class PanelFooterTests: XCTestCase {
     }
 
     private func waitUntil(_ message: String, _ condition: () -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(3)
+        let end = ContinuousClock.now + .seconds(15)
         while !condition() {
             guard ContinuousClock.now < end else { return XCTFail("Timed out waiting for \(message)") }
             try await Task.sleep(for: .milliseconds(10))

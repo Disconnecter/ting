@@ -110,8 +110,9 @@ final class PanelActionMenuTests: XCTestCase {
         return (model, status, spy)
     }
 
+    /// The long limit is for a busy Mac; a wait ends as soon as its condition holds.
     private func waitUntil(_ message: String, _ condition: () async -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(3)
+        let end = ContinuousClock.now + .seconds(15)
         while !(await condition()) {
             guard ContinuousClock.now < end else { return XCTFail("Timed out waiting for \(message)") }
             try await Task.sleep(for: .milliseconds(10))

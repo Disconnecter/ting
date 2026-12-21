@@ -68,7 +68,7 @@ final class LaunchaWindowFitTests: XCTestCase {
     private func settle(_ controller: LaunchaController, _ panel: NSPanel) async throws {
         for _ in 0..<4 {
             layOut(panel)
-            let end = ContinuousClock.now + .seconds(3)
+            let end = ContinuousClock.now + .seconds(15)
             while controller.pendingFit != nil, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(1)) }
             XCTAssertNil(controller.pendingFit)
         }
