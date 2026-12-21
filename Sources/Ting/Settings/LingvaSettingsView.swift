@@ -50,6 +50,7 @@ private struct LingvaSettingsForm: View {
                         .disabled($0 == .apple && !LingvaApple.isAvailable)
                 }
             }
+            if let privacy = engine.privacyNote { note(privacy) }
             if engine == .apple {
                 note(LingvaApple.isAvailable
                      ? "Translates on this Mac, no key. Download each language in \(LingvaApple.downloadHint)."

@@ -196,7 +196,9 @@ latest published version.
   reviewed bytes without running or approving code, replacing a local micro-app,
   or updating an installed copy automatically.
 - Ting has no accounts, analytics or project servers. Apart from what your
-  approved micro-apps do, the gallery, and the link previews above, its only network access is Sparkle's update
+  approved micro-apps do, the gallery, the link previews above, and Lingva with
+  DeepL or Google (off by default, see
+  [Privacy and permissions](README.md#privacy-and-permissions)), its only network access is Sparkle's update
   check against the public feed `https://bobuk.io/apps/ting/appcast.xml`
   (Ting 0.6.1 and older:
   `https://github.com/bobuk-io/ting/releases/latest/download/appcast.xml`) and

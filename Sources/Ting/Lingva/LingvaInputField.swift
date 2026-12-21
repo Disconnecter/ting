@@ -35,7 +35,7 @@ struct LingvaInputField: NSViewRepresentable {
         field.importsGraphics = false
         field.delegate = context.coordinator
         field.setAccessibilityLabel("Text to translate")
-        field.setAccessibilityHelp("Up and down arrows choose a language. Return copies, Command-Return pastes, Tab takes the correction.")
+        field.setAccessibilityHelp("Up and down arrows choose a language. Return pastes into the previously active app, Command-Return copies, Tab takes the correction.")
         return field
     }
 

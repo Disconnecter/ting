@@ -1,5 +1,5 @@
 // The Lingva window: a non-activating panel like Emojja's, so the app in front keeps its place and
-// ↩ or ⌘↩ pastes the chosen row into it. The panel follows its content's height with the top edge fixed.
+// ↩ pastes the chosen row into it; ⌘↩ copies the row. The panel follows its content's height with the top edge fixed.
 import AppKit
 import BobukSystem
 import BobukUI
@@ -21,7 +21,7 @@ final class LingvaController {
     private var showHeader = true
     /// When the panel was last closed, for `forgetAfterMinutes`.
     private var closedAt: Date?
-    /// The app that was in front at open: ↩ or ⌘↩ pastes into it.
+    /// The app that was in front at open: ↩ pastes into it (⌘↩ only copies).
     private(set) var target: MicroAppTarget?
     private(set) var isOpen = false
 
@@ -34,14 +34,15 @@ final class LingvaController {
     var onPasteError: ((Error) -> Void)?
 
     /// `configFolder`: config.json's folder, the learn list's default place. Without a window (tests) the
-    /// API keys stay in memory, never in the Keychain.
+    /// API keys stay in memory, never in the Keychain. `makeEngine`: tests give their own translator.
     init(presentsWindow: Bool = true, configFolder: URL, keyboard: MicroAppKeyboardSending? = nil,
-         pasteboard: NSPasteboard = .general) {
+         pasteboard: NSPasteboard = .general,
+         makeEngine: @escaping (LingvaSettings, [LingvaLanguage]) -> any LingvaEngine = { $0.translationEngine(languages: $1) }) {
         self.presentsWindow = presentsWindow
         self.pasteboard = pasteboard
         self.keyboard = keyboard ?? MicroAppKeyboard(pasteboard: pasteboard)
         store = LingvaStore(keys: presentsWindow ? LingvaKeychain() : LingvaMemoryKeys(), configFolder: configFolder)
-        model = LingvaModel(settings: store)
+        model = LingvaModel(settings: store, makeEngine: makeEngine)
     }
 
     /// The window the actions menu opens over.

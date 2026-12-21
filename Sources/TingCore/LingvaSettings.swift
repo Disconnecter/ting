@@ -21,6 +21,13 @@ public struct LingvaSettings: Codable, Equatable, Sendable {
 
         /// DeepL and Google need an API key; Apple translates on the Mac, the mock from its table.
         public var needsKey: Bool { self == .deepl || self == .google }
+
+        /// What leaves the Mac, beside Translate with in Settings. Nil for Apple, whose own note says that it
+        /// translates on this Mac, and for the mock.
+        public var privacyNote: String? {
+            guard needsKey else { return nil }
+            return "After each typing pause, Lingva automatically sends the text to \(title), without waiting for Return. Synonyms of one word send extra requests. Your API key is stored in the Keychain. Apple translates on this Mac instead (macOS 26 or later)."
+        }
     }
 
     public enum LearnFront: String, Codable, Sendable {

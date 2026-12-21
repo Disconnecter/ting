@@ -1,5 +1,6 @@
 // Lingva's state: the text, the layout fix or correction, one row per language and their dictionary entries.
 // Each change waits for a pause (`timing` in Settings), then translates; a newer change cancels the run.
+// From the change until its own results arrive the rows are loading, so nothing takes the old text's results.
 import Foundation
 import TingCore
 
@@ -33,11 +34,20 @@ final class LingvaModel: ObservableObject {
     @Published var detailFlipped = false
 
     let settings: LingvaStore
-    private var task: Task<Void, Never>?
+    /// The pause and the run of the current text; tests wait for it.
+    private(set) var task: Task<Void, Never>?
+    /// The text changed and its run has not started: the rows, entries and suggestions are those of the old text.
+    private var isStale = false
+    private let makeEngine: (LingvaSettings, [LingvaLanguage]) -> any LingvaEngine
     /// The engine's synonyms by "pl:receive", so retyping a word costs no quota.
     private var synonymCache: [String: [String]] = [:]
 
-    init(settings: LingvaStore) { self.settings = settings }
+    /// `makeEngine`: the engine for the settings and languages; tests give their own.
+    init(settings: LingvaStore,
+         makeEngine: @escaping (LingvaSettings, [LingvaLanguage]) -> any LingvaEngine = { $0.translationEngine(languages: $1) }) {
+        self.settings = settings
+        self.makeEngine = makeEngine
+    }
 
     /// Details on for the current text, shown once there are rows.
     var detailsOn: Bool { settings.settings.showDetails != detailFlipped }
@@ -52,7 +62,7 @@ final class LingvaModel: ObservableObject {
     /// Tab has something to take.
     var hasSuggestion: Bool { layoutFix != nil || correction != nil }
 
-    /// The text of the selected row, when there is something to copy.
+    /// The text of the selected row, when there is something to copy; nil while it loads.
     var selectedText: String? {
         guard let row = selectedRow, row.state == .done || row.state == .typed, !row.text.isEmpty else { return nil }
         return row.text
@@ -83,14 +93,17 @@ final class LingvaModel: ObservableObject {
         chosenIndex = nil
     }
 
-    /// For ⌘O: the dictionary's headword, else the selected row's text (a phrase too).
+    /// For ⌘O: the dictionary's headword, else the selected row's text (a phrase too); nil while the row loads.
     var lookUpText: String? {
+        guard let selectedText else { return nil }
         if let entry { return entry.headword.replacingOccurrences(of: "·", with: "") }
-        return selectedText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Tab: the corrected text (of the layout fix, when there is one) goes into the field.
+    /// Not after a newer edit: the old correction would replace it.
     func takeCorrection() {
+        guard !isStale else { return }
         if let correction { text = correction.text } else if let layoutFix { text = layoutFix }
     }
 
@@ -105,6 +118,8 @@ final class LingvaModel: ObservableObject {
             clear()
             return
         }
+        isStale = true
+        for index in rows.indices { rows[index].state = .loading }
         let delay = settings.settings.timing.delay(for: text)
         task = Task {
             try? await Task.sleep(for: delay)
@@ -114,6 +129,7 @@ final class LingvaModel: ObservableObject {
     }
 
     private func clear() {
+        isStale = false
         rows = []
         correction = nil
         layoutFix = nil
@@ -125,6 +141,8 @@ final class LingvaModel: ObservableObject {
 
     /// `hint`: the language the engine detected when the local guess was wrong.
     private func run(asTyped: Bool, hint: LingvaLanguage? = nil) async {
+        // Cancelled before it started: the newer run has the text.
+        guard !Task.isCancelled else { return }
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return clear() }
         let languages = settings.languages
@@ -138,6 +156,7 @@ final class LingvaModel: ObservableObject {
             : LingvaSpelling.correct(typed, guess: guessed, among: languages)
         // A layout fix can still hold typos ("prinounciation"): the correction goes on top of it.
         correction = !asTyped && fixed.isChanged ? fixed : nil
+        isStale = false
         let input = correction?.text ?? typed
         problem = nil
         let key = settings.apiKey
@@ -172,7 +191,7 @@ final class LingvaModel: ObservableObject {
         self.source = source
         rows = languages.map { language in
             if language == source { return Row(language: language, text: input, state: .typed) }
-            let old = rows.first { $0.language == language && $0.state == .done }
+            let old = rows.first { $0.language == language && ($0.state == .done || $0.state == .loading) }
             return Row(language: language, text: old?.text ?? "", state: .loading)
         }
         if let chosenIndex, rows.indices.contains(chosenIndex) {
@@ -194,7 +213,7 @@ final class LingvaModel: ObservableObject {
 
     private func translate(_ text: String, into targets: [LingvaLanguage], from source: LingvaLanguage?, key: String,
                            languages: [LingvaLanguage]) async -> [(LingvaLanguage, Result<LingvaResult, Error>)] {
-        let client = settings.settings.translationEngine(languages: languages)
+        let client = makeEngine(settings.settings, languages)
         return await withTaskGroup(of: (LingvaLanguage, Result<LingvaResult, Error>).self) { group in
             for language in targets {
                 group.addTask { await Self.translation(text, to: language, from: source, key: key, client: client) }
@@ -251,7 +270,7 @@ final class LingvaModel: ObservableObject {
         guard !base.isEmpty else { return synonyms = [:] }
         var found: [LingvaLanguage: [String]] = [.en: base]
         synonyms = found
-        let client = settings.settings.translationEngine(languages: languages)
+        let client = makeEngine(settings.settings, languages)
         let cache = synonymCache
         let body = entries[.en]?.body
             ?? LingvaDictionaries.entry(for: english.lowercased(), language: .en, names: settings.settings.dictionaryNames(for: .en))?.body

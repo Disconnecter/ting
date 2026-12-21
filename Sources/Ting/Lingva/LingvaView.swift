@@ -135,7 +135,8 @@ struct LingvaView: View {
                         .opacity(row.state == .loading ? 0.45 : 1)
                 }
                 Spacer(minLength: 0)
-                if row.state == .typed {
+                // By the source, not the state: the badge stays while an edited text waits for its run.
+                if row.language == model.source {
                     Text("TYPED").font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundStyle(muted)
                         .padding(.horizontal, 4)
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: palette.border)))
