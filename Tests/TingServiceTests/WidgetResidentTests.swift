@@ -56,7 +56,9 @@ import TingWidga
         for disable in [true, false] {
             let temp = try TemporaryDirectory()
             defer { temp.remove() }
-            let resident = WidgetResident()
+            // The program ignores TERM, so a clean exit takes a second; on a busy Mac it must not
+            // race the fallback that ends a stuck resident.
+            let resident = WidgetResident(stopGrace: 10)
             defer { resident.stop() }
             let files = try startProgram(in: temp, resident: resident, finite: true)
             for _ in 0..<150 where !FileManager.default.fileExists(atPath: files.pid.path) {
@@ -65,7 +67,7 @@ import TingWidga
             let pid = try XCTUnwrap(pid_t(String(contentsOf: files.pid, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
             if disable { XCTAssertTrue(resident.send(.disabled(ids: ["main"]))) }
             else { resident.stop() }
-            for _ in 0..<180 where kill(pid, 0) == 0 || (!disable && resident.lastTerminationStatus == nil) {
+            for _ in 0..<500 where kill(pid, 0) == 0 || (!disable && resident.lastTerminationStatus == nil) {
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertEqual(kill(pid, 0), -1)

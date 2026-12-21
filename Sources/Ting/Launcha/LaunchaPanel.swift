@@ -35,12 +35,20 @@ final class LaunchaPanel: BobukPanel {
     var onOpenSettings: (() -> Void)?
     /// ⌘K: the actions menu.
     var onShowActions: (() -> Void)?
+    /// A layout pass of the window is over and nothing is drawn yet: the window may change its size.
+    var onLaidOut: (() -> Void)?
     /// Returns true only while the inline recorder owns the panel's key events.
     var onRecordShortcut: ((NSEvent) -> Bool)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 600), kind: .launcher)
         onCommandKey = { [unowned self] event, command in self.handleCommand(event, command) }
+    }
+
+    /// AppKit's display cycle lays the window out here, before it draws.
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        onLaidOut?()
     }
 
     static func navigationDelta(keyCode: UInt16, flags: NSEvent.ModifierFlags, composing: Bool) -> Int? {
@@ -126,6 +134,8 @@ final class LaunchaChrome {
     var tokenDescription = "Open launcha"
     var leader = ""
     var maxListHeight: CGFloat = 360
+    /// The tallest card the window can hold; unlimited until the panel is placed.
+    var maxCardHeight: CGFloat = .infinity
     /// Bumped on every open to move focus into the search field.
     var focusToken = 0
     /// Configured global shortcuts of apps, micro-apps and Ting's panels.
@@ -140,9 +150,17 @@ final class LaunchaChrome {
 final class LaunchaController: NSObject {
     /// The card's width at the standard text size; `textScale` widens it.
     static let cardWidth: CGFloat = 460
+    /// The window's margins around the card: a little above it, room for its shadow at the sides and below.
+    static let cardTop: CGFloat = 8
+    static let cardMargin: CGFloat = 30
     let model: LaunchaModel
     let chrome = LaunchaChrome()
     private var panel: LaunchaPanel?
+    /// The card's last height, and the tallest window its screen allows.
+    private(set) var cardHeight: CGFloat?
+    private(set) var maxPanelHeight: CGFloat = 640
+    /// The resize that follows the card's last reported heights; none after closing.
+    private(set) var pendingFit: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
     private var hasShortcutObservers = false
     private var config = Config()
@@ -233,6 +251,8 @@ final class LaunchaController: NSObject {
         let panel = BobukPanel.onActiveSpace(self.panel, name: "launcha") ?? makePanel()
         place(panel, in: Screens.underPointer?.visibleFrame)
         model.open()
+        // Shown at the size of its first content.
+        panel.layoutIfNeeded()
         chrome.focusToken += 1
         panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
@@ -253,6 +273,7 @@ final class LaunchaController: NSObject {
     }
 
     private func hidePanel() {
+        cancelFit()
         if panel?.isVisible == true { TingLog.windows.notice("launcha hidden") }
         panel?.orderOut(nil)
         onVisibilityChange?(false)
@@ -311,18 +332,67 @@ final class LaunchaController: NSObject {
     }
 
     /// Size and place the panel for the panel text scale: on open, on the screen under the pointer,
-    /// and again on its own screen after ⌘+ / ⌘− / ⌘0.
-    private func place(_ panel: LaunchaPanel, in visible: NSRect?) {
+    /// and again on its own screen after ⌘+ / ⌘− / ⌘0. Tests give a screen area.
+    func place(_ panel: LaunchaPanel, in visible: NSRect?) {
         guard let visible else { return }
         // Card near the upper third, so it does not jump while the list grows.
         let top = PanelPlacement.top(in: visible, anchor: .upper())
         let scale = PanelTextScale.ting.value
-        let height = max(240, min(640 * scale, top - visible.minY - 20))
-        // The card and 30 points on each side for its shadow.
-        let width = min(Self.cardWidth * scale + 60, visible.width)
-        panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
+        let limit = max(240, min(640 * scale, top - visible.minY - 20))
+        // Whole points: AppKit rounds a window's frame, and a fraction would move its top on a resize.
+        maxPanelHeight = limit.rounded(.down)
+        let width = min(Self.cardWidth * scale + 2 * Self.cardMargin, visible.width)
+        let height = fittedHeight
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: top.rounded() - height, width: width, height: height), display: false)
         // Header, input, footer and notices take about 200 points.
-        chrome.maxListHeight = max(120, min(420 * scale, height - 220 * scale))
+        chrome.maxListHeight = max(120, min(420 * scale, limit - 220 * scale))
+        chrome.maxCardHeight = maxPanelHeight - Self.cardTop - Self.cardMargin
+    }
+
+    /// The window hugs the card, so a window screenshot and the actions menu's anchor (its lower
+    /// edge) follow the card, not an empty area below it.
+    private var fittedHeight: CGFloat {
+        guard let cardHeight else { return maxPanelHeight }
+        return min(maxPanelHeight, (cardHeight + Self.cardTop + Self.cardMargin).rounded(.up))
+    }
+
+    /// The card has a new height. SwiftUI reports it inside the window's layout pass, where a resize
+    /// would lay the window out again: the window follows after the pass, once for all heights
+    /// reported until then: before AppKit draws it (`LaunchaPanel.onLaidOut`), or on the next turn of
+    /// the main queue when only the content was laid out.
+    private func cardHeightChanged(_ height: CGFloat) {
+        cardHeight = height
+        // Closed, the height only waits for the next `place`.
+        guard isOpen, pendingFit == nil else { return }
+        let fit = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pendingFit = nil
+                self?.fitPanel()
+            }
+        }
+        pendingFit = fit
+        DispatchQueue.main.async(execute: fit)
+    }
+
+    /// The window takes the card's last height, its top kept in place.
+    private func fitPanel() {
+        guard isOpen, let panel else { return }
+        let frame = PanelPlacement.resize(panel.frame, toHeight: fittedHeight)
+        guard abs(frame.height - panel.frame.height) > 0.5 else { return }
+        panel.setFrame(frame, display: panel.isVisible)
+    }
+
+    /// A layout pass of the window is over: the card's new height and the window's reach the screen in
+    /// one frame. A turn later a grown card would show for a moment with its footer cut off.
+    private func fitAfterLayout() {
+        guard pendingFit != nil else { return }
+        cancelFit()
+        fitPanel()
+    }
+
+    private func cancelFit() {
+        pendingFit?.cancel()
+        pendingFit = nil
     }
 
     /// Builds the panel without showing it; tests drive its keys.
@@ -344,6 +414,10 @@ final class LaunchaController: NSObject {
         panel.onEditShortcut = { [weak self] in self?.editShortcut() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         panel.onShowActions = { [weak self] in self?.onShowActions?() }
+        panel.onLaidOut = { [weak self, weak panel] in
+            guard let self, let panel, self.panel === panel else { return }
+            self.fitAfterLayout()
+        }
         addShortcutObservers()
         panel.onRecordShortcut = { [weak self] event in
             guard let editor = self?.chrome.shortcutEditor else { return false }
@@ -353,7 +427,12 @@ final class LaunchaController: NSObject {
                                onActivate: { [weak self] reveal in self?.activate(reveal: reveal) },
                                onDismiss: { [weak self] in self?.close() },
                                onEditShortcut: { [weak self] row in self?.editShortcut(for: row) },
-                               onShowActions: { [weak self] in self?.onShowActions?() })
+                               onShowActions: { [weak self] in self?.onShowActions?() },
+                               onCardHeight: { [weak self, weak panel] height in
+                                   // A replaced panel (another Space) no longer sizes the window.
+                                   guard let self, let panel, self.panel === panel else { return }
+                                   self.cardHeightChanged(height)
+                               })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting

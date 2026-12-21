@@ -13,5 +13,7 @@ Notes for the next Ting release. The release Ticket moves them into `docs/releas
 ## Fixed
 
 - **launcha stays responsive while Spotlight starts a search.** Spotlight now starts file searches off the main thread. If it waits on a network volume or a pending access prompt, launcha keeps responding, and after 10 seconds the search ends with **Spotlight search timed out.** instead of freezing Ting. Search folders, results and settings are unchanged (#126, lmn451).
+- **⌘K opens the actions menu at the gear.** In launcha, selecta, Clipbawd, Emojja and My Schedule the menu now opens at the footer's gear, where a click opens it, instead of at a fixed distance from the window's corner. The gear stays lit while the menu is open (#128, Pavel Alay).
+- **launcha's window fits its card.** The window follows the height of the results instead of keeping an empty transparent area below them, so window screenshots show only launcha. With larger text or the explanation of folder access open, a long result list gives way and the footer stays visible (#128, Pavel Alay).
 
 Thanks to Pavel Alay and lmn451.

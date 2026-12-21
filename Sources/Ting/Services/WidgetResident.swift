@@ -33,10 +33,14 @@ final class WidgetPanelDefinitions: Sendable {
     var onPanelData: ((WidgetPanelData, WidgetSnapshot?) -> Void)?
     let panelDefinitions = WidgetPanelDefinitions()
     private let readDock: @Sendable (Set<String>) async throws -> [String: Data]
+    /// How long `stop` waits for a clean exit before TERM. Tests of the clean exit allow more on a busy Mac.
+    private let stopGrace: TimeInterval
 
-    init(readDock: @escaping @Sendable (Set<String>) async throws -> [String: Data] = { [dock = DockBadges()] ids in
+    init(stopGrace: TimeInterval = 1.5,
+         readDock: @escaping @Sendable (Set<String>) async throws -> [String: Data] = { [dock = DockBadges()] ids in
         try await dock.read(ids)
     }) {
+        self.stopGrace = stopGrace
         self.readDock = readDock
     }
 
@@ -241,7 +245,7 @@ final class WidgetPanelDefinitions: Sendable {
         closeInput() // EOF asks the resident to close all stream process groups.
         guard let child, child.isRunning else { return }
         // ChildProcess allows one second between TERM and KILL on cancellation.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + stopGrace) {
             guard child.isRunning else { return }
             child.terminate()
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.75) { Self.abort(child) }

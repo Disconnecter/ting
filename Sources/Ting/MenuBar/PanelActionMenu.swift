@@ -91,6 +91,18 @@ final class PanelMenuChoice: NSObject {
     }
 }
 
+/// Sits behind a footer's gear: where ⌘K opens the actions menu, and what lights the gear while
+/// the menu shows, as under the pointer after a click.
+final class PanelActionsGearView: NSView {
+    var onLit: ((Bool) -> Void)?
+    var isLit = false {
+        didSet { if isLit != oldValue { onLit?(isLit) } }
+    }
+
+    /// Only a marker: clicks and hover belong to the gear in front of it.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 @MainActor
 final class PanelActionMenu: NSObject {
     let kind: PanelKind
@@ -216,14 +228,31 @@ final class PanelActionMenu: NSObject {
                                            control: flags.contains(.control))
     }
 
-    /// Where the menu opens: under the pointer after a click on the gear, else near the panel's
-    /// lower right corner, where the gear is.
+    /// Where the menu opens: under the pointer after a click on the gear; after ⌘K at the gear's
+    /// center, as if it were clicked; without a gear near the panel's lower right corner.
     static func anchor(in window: NSWindow?, event: NSEvent?) -> NSPoint {
         if let event, [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].contains(event.type) {
             return NSEvent.mouseLocation
         }
-        guard let frame = window?.frame else { return NSEvent.mouseLocation }
+        guard let window else { return NSEvent.mouseLocation }
+        if let gear = gear(in: window) {
+            let rect = window.convertToScreen(gear.convert(gear.bounds, to: nil))
+            return NSPoint(x: rect.midX, y: rect.midY)
+        }
+        let frame = window.frame
         return NSPoint(x: max(frame.minX, frame.maxX - 280), y: frame.minY + 56)
+    }
+
+    /// The view behind the footer's gear of this window (`PanelFooterGear`), if it shows one.
+    static func gear(in window: NSWindow?) -> PanelActionsGearView? {
+        func find(_ view: NSView) -> PanelActionsGearView? {
+            if let gear = view as? PanelActionsGearView, !gear.isHiddenOrHasHiddenAncestor { return gear }
+            for subview in view.subviews {
+                if let found = find(subview) { return found }
+            }
+            return nil
+        }
+        return window?.contentView.flatMap(find)
     }
 }
 
