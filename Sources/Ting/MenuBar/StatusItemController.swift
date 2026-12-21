@@ -75,7 +75,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                       openSettings: @escaping () -> Void) -> PanelActionMenu? {
         guard !model.isMenuTracking else { return nil }
         let menu = PanelActionMenu(kind: kind, actions: actions, openSettings: openSettings, shared: panelMenuItems())
-        track(menu.menu, at: PanelActionMenu.anchor(in: window, event: NSApp.currentEvent), present: presentMenu)
+        let anchor = PanelActionMenu.anchor(in: window, event: NSApp.currentEvent)
+        // The gear shows pressed while the menu tracks, after ⌘K as after a click; drawn before the menu blocks.
+        let gear = PanelActionMenu.gear(in: window)
+        gear?.isLit = true
+        window?.contentView?.layoutSubtreeIfNeeded()
+        window?.displayIfNeeded()
+        track(menu.menu, at: anchor, present: presentMenu)
+        gear?.isLit = false
         menu.runChosen()
         return menu
     }

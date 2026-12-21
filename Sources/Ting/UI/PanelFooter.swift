@@ -174,35 +174,40 @@ private struct PanelFooterGear: View {
     let settings: PanelFooterSettings
     @Environment(\.panelFooterHover) private var shownHover
     @Environment(\.panelTextScale) private var scale
+    /// The actions menu shows after ⌘K: the gear looks as it does after a click.
+    @State private var lit = false
 
     var body: some View {
         let palette = TingPickerStyle.palette
         let size = PanelFooter.targetHeight
-        if shownHover == .settings {
-            // Only offscreen renders take this path: GlyphButton drawn as it looks under the pointer.
-            GlyphImage(.settings, size: 13 * scale)
-                .foregroundStyle(Color(nsColor: palette.text))
-                .frame(width: size * scale, height: size * scale)
-                .background(PanelFooterPlate(lit: true))
-                .accessibilityLabel(settings.label)
-        } else {
-            GlyphButton(.settings, label: settings.label, help: settings.help, palette: palette,
-                        width: size, height: size, glyphSize: 13, action: settings.action)
-                .focusable(false)
-                .background(PanelFooterGearMarker())
+        Group {
+            if shownHover == .settings || lit {
+                // Offscreen renders and an open menu: GlyphButton drawn as it looks under the pointer.
+                GlyphImage(.settings, size: 13 * scale)
+                    .foregroundStyle(Color(nsColor: palette.text))
+                    .frame(width: size * scale, height: size * scale)
+                    .background(PanelFooterPlate(lit: true))
+                    .accessibilityLabel(settings.label)
+            } else {
+                GlyphButton(.settings, label: settings.label, help: settings.help, palette: palette,
+                            width: size, height: size, glyphSize: 13, action: settings.action)
+                    .focusable(false)
+            }
         }
+        .background(PanelFooterGearMarker(lit: $lit))
     }
 }
 
-/// Marks where the gear is, so ⌘K opens the actions menu there (`PanelActionMenu.anchor`).
+/// Marks where the gear is and lights it while the actions menu shows (`PanelActionsGearView`).
 private struct PanelFooterGearMarker: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        view.identifier = PanelActionMenu.gearMarkerID
-        return view
-    }
+    @Binding var lit: Bool
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func makeNSView(context: Context) -> PanelActionsGearView { PanelActionsGearView() }
+
+    func updateNSView(_ view: PanelActionsGearView, context: Context) {
+        let lit = $lit
+        view.onLit = { lit.wrappedValue = $0 }
+    }
 }
 
 /// Footer targets in a row; whole targets wrap onto another row only when the panel is too narrow.

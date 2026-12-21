@@ -759,8 +759,7 @@ final class PanelActionMenuTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300),
                               styleMask: .borderless, backing: .buffered, defer: true)
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-        let gear = NSView(frame: NSRect(x: 350, y: 20, width: 20, height: 20))
-        gear.identifier = PanelActionMenu.gearMarkerID
+        let gear = PanelActionsGearView(frame: NSRect(x: 350, y: 20, width: 20, height: 20))
         content.addSubview(gear)
         window.contentView = content
         XCTAssertEqual(PanelActionMenu.anchor(in: window, event: nil), NSPoint(x: 460, y: 230))

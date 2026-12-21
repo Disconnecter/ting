@@ -91,6 +91,15 @@ final class PanelMenuChoice: NSObject {
     }
 }
 
+/// Sits behind a footer's gear: where ⌘K opens the actions menu, and what lights the gear while
+/// the menu shows, as under the pointer after a click.
+final class PanelActionsGearView: NSView {
+    var onLit: ((Bool) -> Void)?
+    var isLit = false {
+        didSet { if isLit != oldValue { onLit?(isLit) } }
+    }
+}
+
 @MainActor
 final class PanelActionMenu: NSObject {
     let kind: PanelKind
@@ -223,7 +232,7 @@ final class PanelActionMenu: NSObject {
             return NSEvent.mouseLocation
         }
         guard let window else { return NSEvent.mouseLocation }
-        if let gear = window.contentView.flatMap(gearMarker(in:)) {
+        if let gear = gear(in: window) {
             let rect = window.convertToScreen(gear.convert(gear.bounds, to: nil))
             return NSPoint(x: rect.midX, y: rect.midY)
         }
@@ -231,15 +240,16 @@ final class PanelActionMenu: NSObject {
         return NSPoint(x: max(frame.minX, frame.maxX - 280), y: frame.minY + 56)
     }
 
-    /// The identifier of the view behind a footer's gear (`PanelFooterGear`).
-    static let gearMarkerID = NSUserInterfaceItemIdentifier("io.bobuk.ting.panel-actions-gear")
-
-    private static func gearMarker(in view: NSView) -> NSView? {
-        if view.identifier == gearMarkerID, !view.isHiddenOrHasHiddenAncestor { return view }
-        for subview in view.subviews {
-            if let found = gearMarker(in: subview) { return found }
+    /// The view behind the footer's gear of this window (`PanelFooterGear`), if it shows one.
+    static func gear(in window: NSWindow?) -> PanelActionsGearView? {
+        func find(_ view: NSView) -> PanelActionsGearView? {
+            if let gear = view as? PanelActionsGearView, !gear.isHiddenOrHasHiddenAncestor { return gear }
+            for subview in view.subviews {
+                if let found = find(subview) { return found }
+            }
+            return nil
         }
-        return nil
+        return window?.contentView.flatMap(find)
     }
 }
 
