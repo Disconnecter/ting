@@ -14,16 +14,21 @@ struct LaunchaView: View {
     var onEditShortcut: (LaunchaRow) -> Void = { _ in }
     /// The gear: the actions menu.
     var onShowActions: (() -> Void)? = nil
+    /// The card's height, whenever it changes: the panel fits its window to it.
+    var onCardHeight: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         ZStack(alignment: .top) {
-            // A click beside the card closes launcha.
+            // A click beside the card (its shadow margin) closes launcha.
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
             LaunchaCard(model: model, chrome: chrome, onActivate: onActivate, onDismiss: onDismiss,
                         onEditShortcut: onEditShortcut, onShowActions: onShowActions)
-                .padding(.top, 8)
+                // Its own height, not the window's: the window follows the card.
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCardHeight($0) }
+                .padding(.top, LaunchaController.cardTop)
         }
         .tingPanelTextScale()
     }

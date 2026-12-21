@@ -140,9 +140,15 @@ final class LaunchaChrome {
 final class LaunchaController: NSObject {
     /// The card's width at the standard text size; `textScale` widens it.
     static let cardWidth: CGFloat = 460
+    /// The window's margins around the card: a little above it, room for its shadow at the sides and below.
+    static let cardTop: CGFloat = 8
+    static let cardMargin: CGFloat = 30
     let model: LaunchaModel
     let chrome = LaunchaChrome()
     private var panel: LaunchaPanel?
+    /// The card's last height, and the tallest window its screen allows.
+    private var cardHeight: CGFloat?
+    private var maxPanelHeight: CGFloat = 640
     private var observers: [NSObjectProtocol] = []
     private var hasShortcutObservers = false
     private var config = Config()
@@ -317,12 +323,31 @@ final class LaunchaController: NSObject {
         // Card near the upper third, so it does not jump while the list grows.
         let top = PanelPlacement.top(in: visible, anchor: .upper())
         let scale = PanelTextScale.ting.value
-        let height = max(240, min(640 * scale, top - visible.minY - 20))
-        // The card and 30 points on each side for its shadow.
-        let width = min(Self.cardWidth * scale + 60, visible.width)
+        maxPanelHeight = max(240, min(640 * scale, top - visible.minY - 20))
+        let width = min(Self.cardWidth * scale + 2 * Self.cardMargin, visible.width)
+        let height = fittedHeight
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height), display: false)
         // Header, input, footer and notices take about 200 points.
-        chrome.maxListHeight = max(120, min(420 * scale, height - 220 * scale))
+        chrome.maxListHeight = max(120, min(420 * scale, maxPanelHeight - 220 * scale))
+    }
+
+    /// The window hugs the card, so a window screenshot and the actions menu's anchor (its lower
+    /// edge) follow the card, not an empty area below it.
+    private var fittedHeight: CGFloat {
+        guard let cardHeight else { return maxPanelHeight }
+        return min(maxPanelHeight, cardHeight + Self.cardTop + Self.cardMargin)
+    }
+
+    /// The card changed height: the window follows, its top kept in place.
+    private func fit(cardHeight: CGFloat) {
+        self.cardHeight = cardHeight
+        guard let panel else { return }
+        var frame = panel.frame
+        let height = fittedHeight
+        guard abs(frame.height - height) > 0.5 else { return }
+        frame.origin.y = frame.maxY - height
+        frame.size.height = height
+        panel.setFrame(frame, display: panel.isVisible)
     }
 
     /// Builds the panel without showing it; tests drive its keys.
@@ -353,7 +378,8 @@ final class LaunchaController: NSObject {
                                onActivate: { [weak self] reveal in self?.activate(reveal: reveal) },
                                onDismiss: { [weak self] in self?.close() },
                                onEditShortcut: { [weak self] row in self?.editShortcut(for: row) },
-                               onShowActions: { [weak self] in self?.onShowActions?() })
+                               onShowActions: { [weak self] in self?.onShowActions?() },
+                               onCardHeight: { [weak self] in self?.fit(cardHeight: $0) })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
         panel.contentView = hosting
