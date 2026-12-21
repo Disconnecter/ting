@@ -23,14 +23,35 @@ struct LaunchaView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            LaunchaCard(model: model, chrome: chrome, onActivate: onActivate, onDismiss: onDismiss,
-                        onEditShortcut: onEditShortcut, onShowActions: onShowActions)
-                // Its own height, not the window's: the window follows the card.
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCardHeight($0) }
-                .padding(.top, LaunchaController.cardTop)
+            // Its own height, not the window's: the window follows the card.
+            LaunchaCardHeight(limit: chrome.maxCardHeight) {
+                LaunchaCard(model: model, chrome: chrome, onActivate: onActivate, onDismiss: onDismiss,
+                            onEditShortcut: onEditShortcut, onShowActions: onShowActions)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCardHeight($0) }
+            .padding(.top, LaunchaController.cardTop)
         }
+        // A card taller than the window, until the window follows it, keeps its top in place.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .tingPanelTextScale()
+    }
+}
+
+/// The card at its own height whatever the window's, up to `limit`: above it the result list gives
+/// way, so the explanation of folder access never pushes the footer out of the window.
+private struct LaunchaCardHeight: Layout {
+    let limit: CGFloat
+
+    private func proposal(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width, height: limit.isFinite ? limit : nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(self.proposal(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: self.proposal(proposal))
     }
 }
 
@@ -246,6 +267,8 @@ private struct ResultList: View {
         let running = model.running
         let previews = model.widgetPreviews
         let contentHeight = LaunchaRow.listHeight(rows, previews: previews) * scale
+        // Less only when the card would outgrow its window (`LaunchaCardHeight`).
+        let listHeight = min(contentHeight, chrome.maxListHeight)
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
@@ -263,7 +286,7 @@ private struct ResultList: View {
                 .padding(.horizontal, 12)
             }
             .scrollIndicators(contentHeight > chrome.maxListHeight ? .automatic : .never)
-            .frame(height: min(contentHeight, chrome.maxListHeight))
+            .frame(minHeight: min(contentHeight, Self.rowHeight * scale), idealHeight: listHeight, maxHeight: listHeight)
             .padding(.horizontal, -20)
             .onChange(of: selection) {
                 // No animation: also right for Reduce Motion.

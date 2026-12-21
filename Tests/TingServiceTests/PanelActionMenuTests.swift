@@ -32,7 +32,7 @@ actor QuietSchedule: ScheduleServing {
 /// The actions menu of Ting's panels (#99): opened by ⌘K and the gear over the open panel, tracked
 /// with the panel's keys suspended, cancelled by Esc, and each item running its key's handler once.
 /// A temporary `TING_CONFIG`, fake hotkeys, isolated pasteboards, fake calendars and windows, and an
-/// injected menu presentation: no window is shown, no menu tracks on screen, no key is posted.
+/// injected menu presentation: no window is shown on a display, no menu tracks on screen, no key is posted.
 @MainActor
 final class PanelActionMenuTests: XCTestCase {
     private var dir: URL!
@@ -59,6 +59,8 @@ final class PanelActionMenuTests: XCTestCase {
     /// What the injected menu presentation saw, and what Settings opened.
     private final class Spy {
         var presented: [NSMenu] = []
+        /// Where each menu opened, on the screen.
+        var points: [NSPoint] = []
         var pages: [SettingsPage] = []
         var settings = 0
         /// Runs while the menu "tracks": a test chooses an item here, or does nothing, as Esc.
@@ -99,8 +101,9 @@ final class PanelActionMenuTests: XCTestCase {
         model.settingsOpener = { spy.settings += 1 }
         model.settingsPageOpener = { spy.pages.append($0) }
         let status = StatusItemController(model: model, makesStatusItem: false, openSettings: { spy.settings += 1 }, openWelcome: {})
-        status.presentMenu = { menu, _ in
+        status.presentMenu = { menu, point in
             spy.presented.append(menu)
+            spy.points.append(point)
             spy.whilePresented(menu)
         }
         statusMenus.append(status)
@@ -765,5 +768,146 @@ final class PanelActionMenuTests: XCTestCase {
         XCTAssertEqual(PanelActionMenu.anchor(in: window, event: nil), NSPoint(x: 460, y: 230))
         gear.removeFromSuperview()
         XCTAssertEqual(PanelActionMenu.anchor(in: window, event: nil), NSPoint(x: 220, y: 256))
+    }
+
+    // MARK: The gear
+
+    /// The center of the gear that SwiftUI laid out in this window, on the screen.
+    private func gearCenter(_ window: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws -> NSPoint {
+        let gear = try XCTUnwrap(PanelActionMenu.gear(in: window), file: file, line: line)
+        let rect = window.convertToScreen(gear.convert(gear.bounds, to: nil))
+        XCTAssertGreaterThan(rect.width, 20, "laid out", file: file, line: line)
+        XCTAssertTrue(window.frame.contains(rect), "\(rect) in \(window.frame)", file: file, line: line)
+        return NSPoint(x: rect.midX, y: rect.midY)
+    }
+
+    private func click(_ type: NSEvent.EventType = .leftMouseUp, at point: NSPoint = .zero, in window: NSWindow? = nil) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1,
+                                         pressure: type == .leftMouseDown ? 1 : 0))
+    }
+
+    /// Every panel with Ting's footer opens the ⌘K menu at the gear it shows and lights that gear
+    /// while the menu tracks; Switch Window has no marker and keeps the corner.
+    func testCommandKOpensTheMenuAtTheGearOfEveryFooter() async throws {
+        try XCTSkipUnless(KeyTranslator.latin(40) == "k", "⌘K is read by the Latin layout")
+        let (model, _, spy) = appModel(clips: ["alpha", "beta"])
+        for kind in PanelKind.allCases where kind != .chatta {
+            let opened = try await open(kind, in: model)
+            let panel = try XCTUnwrap(opened)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            let gear = PanelActionMenu.gear(in: panel)
+            XCTAssertEqual(gear == nil, kind == .windowSwitch, "\(kind)")
+            var lit: Bool?
+            spy.whilePresented = { _ in lit = gear?.isLit }
+            XCTAssertTrue(panel.performKeyEquivalent(with: try commandK()), "\(kind)")
+            let point = try XCTUnwrap(spy.points.last)
+            if kind == .windowSwitch {
+                XCTAssertEqual(point, NSPoint(x: panel.frame.maxX - 280, y: panel.frame.minY + 56), "\(kind): the corner")
+            } else {
+                let center = try gearCenter(panel)
+                XCTAssertEqual(point.x, center.x, accuracy: 0.01, "\(kind)")
+                XCTAssertEqual(point.y, center.y, accuracy: 0.01, "\(kind)")
+                XCTAssertEqual(lit, true, "\(kind): lit while the menu tracks")
+                XCTAssertEqual(gear?.isLit, false, "\(kind): the menu closed")
+            }
+            spy.whilePresented = { _ in }
+        }
+    }
+
+    func testChattaWithoutAMarkerKeepsTheCorner() throws {
+        let suite = try XCTUnwrap(UserDefaults(suiteName: "io.bobuk.ting.tests.panel-menu." + UUID().uuidString))
+        let theme = ThemeStore(defaults: suite, keys: ThemeStore.tingKeys, defaultAppearance: .dark, defaultPreset: .amber,
+                               appliesToApplication: false)
+        let controller = ChattaController(theme: theme, configURL: dir.appendingPathComponent("config.json"),
+                                          microAppsFolderURL: { self.dir.appendingPathComponent("micro") }, presentsWindow: false,
+                                          showActions: {}, installedAgents: { [] })
+        let window = controller.prepareWindow()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let (_, status, spy) = appModel()
+        XCTAssertNil(PanelActionMenu.gear(in: window))
+        XCTAssertNotNil(status.popUpActions(.chatta, actions: controller.panelActions(), in: window, event: try commandK()) {})
+        XCTAssertEqual(spy.points, [NSPoint(x: window.frame.maxX - 280, y: window.frame.minY + 56)])
+        XCTAssertFalse(window.isVisible)
+    }
+
+    /// launcha with larger text, with the explanation of folder access open, and with both: the
+    /// production panel fitted to its card, clear and outside every display. SwiftUI takes clicks
+    /// only in a window that is ordered in.
+    func testTheMenuOverLaunchaWithLargerTextAndTheFolderExplanation() async throws {
+        try XCTSkipUnless(KeyTranslator.latin(40) == "k", "⌘K is read by the Latin layout")
+        let previousScale = PanelTextScale.ting.value
+        defer { PanelTextScale.ting.value = previousScale }
+        let (_, status, spy) = appModel()
+        for (scale, explains) in [(CGFloat(1), false), (1.5, false), (1, true), (1.5, true), (2, true)] {
+            let name = "scale \(scale), explanation \(explains)"
+            PanelTextScale.ting.value = scale
+            let model = launchaModel()
+            let controller = LaunchaController(model: model, presentsWindow: false)
+            let panel = controller.makePanel()
+            var event: NSEvent?
+            controller.onShowActions = {
+                status.popUpActions(.launcha, actions: controller.panelActions(), in: panel, event: event) {}
+            }
+            controller.open()
+            defer { controller.close() }
+            controller.place(panel, in: NSRect(x: -30_000, y: -30_000, width: 1440, height: 1200))
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            defer { panel.orderOut(nil) }
+            model.query = "demo"
+            try await waitUntil("the file result") { model.rows.contains(where: \.isFile) }
+            model.isExplainingConsent = explains
+            let content = try XCTUnwrap(panel.contentView)
+            try await waitUntil("the fitted window") {
+                content.layoutSubtreeIfNeeded()
+                return controller.pendingFit == nil
+            }
+            let gear = try XCTUnwrap(PanelActionMenu.gear(in: panel))
+            let center = try gearCenter(panel)
+            // The footer is whole: the gear stands on the card's bottom padding, above the shadow's margin.
+            XCTAssertEqual(gear.convert(gear.bounds, to: nil).minY, LaunchaController.cardMargin + 16, accuracy: 1.5, name)
+            var states: [Bool] = []
+            spy.whilePresented = { _ in states.append(gear.isLit && gear.window === panel) }
+
+            // The keyboard: the menu at the gear.
+            event = try commandK()
+            XCTAssertTrue(panel.performKeyEquivalent(with: try commandK()), name)
+            let point = try XCTUnwrap(spy.points.last)
+            XCTAssertEqual(point.x, center.x, accuracy: 0.01, name)
+            XCTAssertEqual(point.y, center.y, accuracy: 0.01, name)
+            XCTAssertFalse(gear.isLit, name)
+
+            // A click on the live button, given to the window itself: the menu under the pointer.
+            let presented = spy.presented.count
+            let inWindow = panel.convertPoint(fromScreen: center)
+            event = try click(at: inWindow, in: panel)
+            let pointer = NSEvent.mouseLocation
+            panel.sendEvent(try click(.leftMouseDown, at: inWindow, in: panel))
+            panel.sendEvent(try XCTUnwrap(event))
+            XCTAssertEqual(spy.presented.count, presented + 1, "\(name): the gear takes the click")
+            let under = try XCTUnwrap(spy.points.last)
+            // The person's own pointer may move during the test.
+            if pointer == NSEvent.mouseLocation { XCTAssertEqual(under, pointer, name) }
+            XCTAssertEqual(states, [true, true], "\(name): lit for either way to open the menu")
+            XCTAssertFalse(gear.isLit, name)
+            XCTAssertTrue(controller.isOpen, name)
+            XCTAssertEqual(model.isExplainingConsent, explains, name)
+            spy.whilePresented = { _ in }
+        }
+    }
+
+    func testAClickOpensTheMenuUnderThePointerNotAtTheGear() throws {
+        let window = NSWindow(contentRect: NSRect(x: -5_000, y: -5_000, width: 400, height: 300),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(PanelActionsGearView(frame: NSRect(x: 350, y: 20, width: 20, height: 20)))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp] {
+            let before = NSEvent.mouseLocation
+            let anchor = PanelActionMenu.anchor(in: window, event: try click(type))
+            if before == NSEvent.mouseLocation { XCTAssertEqual(anchor, before) }
+            XCTAssertNotEqual(anchor, NSPoint(x: -4_640, y: -4_970))
+        }
+        XCTAssertEqual(PanelActionMenu.anchor(in: window, event: try commandK()), NSPoint(x: -4_640, y: -4_970))
     }
 }

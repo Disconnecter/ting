@@ -69,13 +69,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     /// The actions menu of a panel (#99), over the panel: its actions, Settings… for its page, then
     /// the status menu's items for panels. The chosen item runs after the menu closed.
+    /// `event` (the current one) opened the menu: a click opens it under the pointer, a key at the gear.
     /// Returns the menu, for tests; nil when another menu already tracks.
     @discardableResult
     func popUpActions(_ kind: PanelKind, actions: [PanelMenuAction], in window: NSWindow?,
+                      event: NSEvent? = nil,
                       openSettings: @escaping () -> Void) -> PanelActionMenu? {
         guard !model.isMenuTracking else { return nil }
         let menu = PanelActionMenu(kind: kind, actions: actions, openSettings: openSettings, shared: panelMenuItems())
-        let anchor = PanelActionMenu.anchor(in: window, event: NSApp.currentEvent)
+        // The gear may still be where the last results left it.
+        window?.contentView?.layoutSubtreeIfNeeded()
+        let anchor = PanelActionMenu.anchor(in: window, event: event ?? NSApp.currentEvent)
         // The gear shows pressed while the menu tracks, after ⌘K as after a click; drawn before the menu blocks.
         let gear = PanelActionMenu.gear(in: window)
         gear?.isLit = true

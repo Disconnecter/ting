@@ -98,6 +98,9 @@ final class PanelActionsGearView: NSView {
     var isLit = false {
         didSet { if isLit != oldValue { onLit?(isLit) } }
     }
+
+    /// Only a marker: clicks and hover belong to the gear in front of it.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 @MainActor

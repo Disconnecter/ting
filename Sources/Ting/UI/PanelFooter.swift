@@ -173,28 +173,47 @@ private struct PanelFooterPlate: View {
 private struct PanelFooterGear: View {
     let settings: PanelFooterSettings
     @Environment(\.panelFooterHover) private var shownHover
-    @Environment(\.panelTextScale) private var scale
-    /// The actions menu shows after ⌘K: the gear looks as it does after a click.
+    /// The actions menu shows, after ⌘K or a click: the gear looks as it does under the pointer.
     @State private var lit = false
 
     var body: some View {
         let palette = TingPickerStyle.palette
         let size = PanelFooter.targetHeight
         Group {
-            if shownHover == .settings || lit {
-                // Offscreen renders and an open menu: GlyphButton drawn as it looks under the pointer.
-                GlyphImage(.settings, size: 13 * scale)
-                    .foregroundStyle(Color(nsColor: palette.text))
-                    .frame(width: size * scale, height: size * scale)
-                    .background(PanelFooterPlate(lit: true))
-                    .accessibilityLabel(settings.label)
+            if shownHover == .settings {
+                // Only offscreen renders take this path; it never changes in the app.
+                PanelFooterLitGear().accessibilityLabel(settings.label)
             } else {
+                // The button stays mounted while the menu tracks, so it keeps its own hover: AppKit
+                // sends no new "entered" to a pointer that did not move.
                 GlyphButton(.settings, label: settings.label, help: settings.help, palette: palette,
                             width: size, height: size, glyphSize: 13, action: settings.action)
                     .focusable(false)
+                    .overlay {
+                        if lit {
+                            // The panel's surface covers the button, whose own plate may be lit too.
+                            PanelFooterLitGear()
+                                .background(Color(nsColor: palette.surface))
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
         }
         .background(PanelFooterGearMarker(lit: $lit))
+    }
+}
+
+/// `GlyphButton`'s gear as it looks under the pointer.
+private struct PanelFooterLitGear: View {
+    @Environment(\.panelTextScale) private var scale
+
+    var body: some View {
+        let size = PanelFooter.targetHeight * scale
+        GlyphImage(.settings, size: 13 * scale)
+            .foregroundStyle(Color(nsColor: TingPickerStyle.palette.text))
+            .frame(width: size, height: size)
+            .background(PanelFooterPlate(lit: true))
     }
 }
 
