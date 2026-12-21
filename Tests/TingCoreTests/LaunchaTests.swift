@@ -187,6 +187,22 @@ import Testing
         #expect(top.quality == .substring)
         #expect(top.lastLaunch == now - 2 * day)
     }
+    @Test func exactNameOrAliasBeatsUsage() {
+        let desktop = LaunchaCandidate(id: "url:file:///Users/me/Desktop", name: "Desktop",
+                                       target: .url("file:///Users/me/Desktop"), searchNames: ["dt"])
+        let deepl = LaunchaCandidate.app(bundleID: "com.linguee.DeepLCopyTranslator", name: "DeepL Translator")
+        var h = LaunchHistory()
+        h.record(.opened, id: deepl.id, at: now - day)
+        h.record(.opened, id: deepl.id, at: now - 60)
+        // "dt" is the initials of DeepL Translator, used more, but the alias of Desktop.
+        #expect(names("dt", [deepl, desktop], h) == ["Desktop", "DeepL Translator"])
+        // A whole name too: "slack" beats a more used "Slack Helper".
+        let helper = LaunchaCandidate.app(bundleID: "com.example.helper", name: "Slack Helper")
+        h.record(.opened, id: helper.id, at: now - 60)
+        #expect(names("slack", [helper, slack], h) == ["Slack", "Slack Helper"])
+        // Among prefix matches usage still wins.
+        #expect(names("sla", [slack, helper], h) == ["Slack Helper", "Slack"])
+    }
     @Test func equalCountsUseLatestLaunch() {
         var h = LaunchHistory()
         h.record(.opened, id: safari.id, at: now - 2 * day)
@@ -291,15 +307,17 @@ import Testing
         usage.recordUse(id: slack.id, at: now - 3 * day)
         #expect(LaunchaSearch.results(for: "s", in: [safari, slack], ranking: LaunchaRanking(history: launches, usage: usage), now: now)
             .map(\.candidate.name) == ["Slack", "Safari"])
-        // Running apps first or last, still inside the match groups.
+        // Running apps first or last, still inside the match groups; an exact name stays first.
         let running = LaunchaRanking(history: LaunchHistory(), running: [extensionApp.id], runningOrder: .higher)
         #expect(LaunchaSearch.results(for: "safari", in: [safari, extensionApp], ranking: running, now: now)
+            .map(\.candidate.name) == ["Safari", "1Password for Safari"])
+        #expect(LaunchaSearch.results(for: "sfr", in: [safari, extensionApp], ranking: running, now: now)
             .map(\.candidate.name) == ["1Password for Safari", "Safari"])
         var lower = running
         lower.runningOrder = .lower
         lower.running = [safari.id]
         #expect(LaunchaSearch.results(for: "safari", in: [safari, extensionApp], ranking: lower, now: now)
-            .map(\.candidate.name) == ["1Password for Safari", "Safari"])
+            .map(\.candidate.name) == ["Safari", "1Password for Safari"])
         #expect(LaunchaSearch.results(for: "sfr", in: [safari, extensionApp], ranking: lower, now: now)
             .map(\.candidate.name) == ["1Password for Safari", "Safari"])
         let terminal = LaunchaCandidate.app(bundleID: "com.apple.Terminal", name: "Terminal")

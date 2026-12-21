@@ -328,6 +328,9 @@ public struct LaunchaMatch: Equatable, Sendable {
         self.score = score
     }
 
+    /// The query is the whole name or a whole alias.
+    var isExact: Bool { quality == .exact }
+
     /// 0: the query appears as typed (exact … substring); 1: scattered letters; 2: typos.
     /// An empty query is tier 0.
     var tier: Int {
@@ -371,6 +374,7 @@ public struct LaunchaRanking: Sendable {
 public enum LaunchaSearch {
     /// Candidates that match `query`, ranked. A query without letters or digits lists every
     /// candidate. Duplicate ids keep the first candidate. Order:
+    /// 0. an exact match of the name or an alias (`searchNames`): "dt" finds the alias "dt" first;
     /// 1. the query as typed (exact … substring), then scattered letters, then typos;
     /// 2. running apps first or last (`LaunchaRanking.runningOrder`, default no preference);
     /// 3. more successful launches in the last 7 days (at `now`), plus app use outside launcha;
@@ -437,6 +441,7 @@ public enum LaunchaSearch {
     }
 
     static func ranksBefore(_ lhs: LaunchaMatch, _ rhs: LaunchaMatch, running: RunningAppsOrder = .any) -> Bool {
+        if lhs.isExact != rhs.isExact { return lhs.isExact }
         if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
         if running != .any, lhs.isRunning != rhs.isRunning { return lhs.isRunning == (running == .higher) }
         if lhs.recentCount != rhs.recentCount { return lhs.recentCount > rhs.recentCount }
