@@ -69,6 +69,9 @@ public struct HotkeyAssignments: Sendable {
     public private(set) var launchers: [LauncherHotkey: Hotkey] = [:]
     public private(set) var applications: [AppShortcut] = []
     public private(set) var micros: [MicroShortcut] = []
+    /// Micro-app hotkeys that are not registered because no file of the folder has their id.
+    /// They stay in the config, so the hotkey comes back with the file.
+    public private(set) var missingMicros: [MicroShortcut] = []
     public private(set) var windows: [WindowShortcut] = []
     /// Layouts whose hotkey is registered, in config order.
     public private(set) var layouts: [WindowLayout] = []
@@ -80,7 +83,10 @@ public struct HotkeyAssignments: Sendable {
     public private(set) var windowProblems: [WindowCommand: String] = [:]
     public private(set) var issues: [ConfigIssue] = []
 
-    public init(_ config: Config) {
+    /// `microApps` is the loaded micro-apps folder; nil, or a folder that cannot be read, keeps
+    /// every micro-app hotkey.
+    public init(_ config: Config, microApps: MicroAppCatalog? = nil) {
+        let catalog = microApps?.folderIssue == nil ? microApps : nil
         if config.leaders.isEmpty {
             issues.append(ConfigIssue(kind: .missingLeader, sequence: [], message: "No leader key yet."))
         }
@@ -98,6 +104,10 @@ public struct HotkeyAssignments: Sendable {
 
         var microKeys: Set<Hotkey> = []
         for shortcut in config.microHotkeys {
+            if shortcut.hasTarget, let catalog, catalog.resolve(shortcut.micro) == .missing {
+                missingMicros.append(shortcut)
+                continue
+            }
             let reason: String
             if !shortcut.hasTarget {
                 reason = "Name the micro-app to start."

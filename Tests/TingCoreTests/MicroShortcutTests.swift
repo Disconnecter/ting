@@ -29,6 +29,26 @@ final class MicroShortcutTests: XCTestCase {
         XCTAssertEqual(plan.issues.filter { $0.kind == .microHotkey }.count, 5)
     }
 
+    func testHotkeyOfAMicroAppWithNoFileStaysOff() {
+        var config = Config()
+        config.leader = key("home")
+        config.microHotkeys = [MicroShortcut(micro: "gone", hotkey: key("cmd+f9")),
+                               MicroShortcut(micro: "broken", hotkey: key("cmd+f10"))]
+        let failure = MicroAppFailure(issues: [MicroAppIssue(file: "broken.yaml", line: 1, message: "bad")])
+        let catalog = MicroAppCatalog.build([("broken.yaml", .failure(failure))])
+
+        let plan = HotkeyAssignments(config, microApps: catalog)
+        XCTAssertEqual(plan.micros.map(\.micro), ["broken"])
+        XCTAssertEqual(plan.missingMicros.map(\.micro), ["gone"])
+        XCTAssertEqual(plan.issues, [])
+
+        // Before the folder loads, or when it cannot be read, every hotkey counts.
+        XCTAssertEqual(HotkeyAssignments(config).micros.map(\.micro), ["gone", "broken"])
+        var unreadable = MicroAppCatalog()
+        unreadable.folderIssue = MicroAppIssue(file: "micro", line: 1, message: "Cannot read")
+        XCTAssertEqual(HotkeyAssignments(config, microApps: unreadable).missingMicros, [])
+    }
+
     func testMicroKeysWinOverAppsAndBlockTheEditor() {
         var config = Config()
         config.leader = key("home")
