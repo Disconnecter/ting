@@ -21,9 +21,9 @@ public enum Contributors {
     public static let all: [Contributor] = [
         Contributor(name: "Grigory Bakunov", login: "bobuk", contributions: "Author and maintainer"),
         // Poppa is pull request #122, overlapping Poppa bursts #125; the clickable micro-app running toast is #119;
-        // the ⌘K menu at the gear and the fitted launcha window are #128; Lingva is #129.
+        // the ⌘K menu at the gear and the fitted launcha window are #128; Lingva is #129; hotkeys of missing micro-apps switched off are #130.
         Contributor(name: "Pavel Alay", login: "pavel-alay",
-                    contributions: "launcha files, folder access, iCloud Drive, ignored files, System Settings panes, micro-app hotkeys, AI effort, Emojja, terminal output, clickable footer hints, the My Schedule hotkey, resizable My Schedule, Poppa and overlapping bursts, clickable micro-app running toast, ⌘K menus at the gear, the fitted launcha window, the Lingva translator"),
+                    contributions: "launcha files, folder access, iCloud Drive, ignored files, System Settings panes, micro-app hotkeys, AI effort, Emojja, terminal output, clickable footer hints, the My Schedule hotkey, resizable My Schedule, Poppa and overlapping bursts, clickable micro-app running toast, ⌘K menus at the gear, the fitted launcha window, the Lingva translator, hotkeys of missing micro-apps switched off"),
         // Pull requests #1, #2, #4, #115 and #116.
         Contributor(name: "Андрей", login: "lost-illusion",
                     contributions: "Clipboard history (Clipbawd), the launcha converter, links in micro-app results, Chatta over an OpenAI-compatible API, local models in Configure Ting"),

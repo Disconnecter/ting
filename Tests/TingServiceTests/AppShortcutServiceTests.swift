@@ -198,6 +198,80 @@ final class AppShortcutServiceTests: XCTestCase {
         model.launcha.close()
     }
 
+    /// Real files in the micro-apps folder of a temporary `TING_CONFIG`; the injected `register`
+    /// keeps every key away from macOS.
+    func testAMicroAppFileThatGoesAndComesBackMovesItsHotkeyIssueAndMissingList() throws {
+        let (model, service, store) = try model()
+        let before = ProcessInfo.processInfo.environment["TING_CONFIG"]
+        setenv("TING_CONFIG", store.url.path, 1)
+        defer { if let before { setenv("TING_CONFIG", before, 1) } else { unsetenv("TING_CONFIG") } }
+        let folder = model.microStore.folderURL
+        XCTAssertEqual(folder.path, store.url.path + ".micro")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let sort = folder.appendingPathComponent("sort.yaml"), taken = folder.appendingPathComponent("taken.yaml")
+        let text = "format: ting.microapp/2\ndescription: d\ninput: none\ncommand: x\n"
+        func write(_ text: String, to file: URL) throws { try text.write(to: file, atomically: true, encoding: .utf8) }
+        try write(text, to: sort)
+        try write(text, to: taken)
+
+        let app = AppShortcut(id: row().id, name: "Editor", path: "/Applications/Editor.app", hotkey: key("cmd+f12"))
+        let sortKey = MicroShortcut(micro: "sort", hotkey: key("cmd+f12"))
+        let leaderKey = MicroShortcut(micro: "taken", hotkey: key("home"))
+        var config = Config()
+        config.leader = key("home")
+        config.microHotkeys = [sortKey, leaderKey]
+        config.appHotkeys = [app]
+        try store.write(config)
+        func microIssues() -> [String] { model.issues.filter { $0.kind == .microHotkey }.map(\.message) }
+        func expectAllPresent(line: UInt = #line) {
+            XCTAssertEqual(service.hotkey(.micro(0)), key("cmd+f12"), line: line)
+            XCTAssertEqual(service.status(.application(0)), .inactive, line: line)
+            XCTAssertEqual(model.missingMicroHotkeys, [], line: line)
+            XCTAssertEqual(microIssues().count, 1, line: line)
+            XCTAssertEqual(service.status(.leader), .active, line: line)
+        }
+        model.reload()
+        expectAllPresent()
+
+        // On the leader's key: the registered micro-app hotkeys stay the same, the issue and the missing list do not.
+        try FileManager.default.removeItem(at: taken)
+        model.reload()
+        XCTAssertEqual(service.hotkey(.micro(0)), key("cmd+f12"))
+        XCTAssertEqual(model.missingMicroHotkeys, [leaderKey])
+        XCTAssertEqual(microIssues(), [])
+        XCTAssertEqual(service.status(.leader), .active)
+        try write(text, to: taken)
+        model.reload()
+        expectAllPresent()
+
+        // The app takes the key only while the file is missing.
+        try FileManager.default.removeItem(at: sort)
+        model.reload()
+        XCTAssertEqual(service.status(.micro(0)), .inactive)
+        XCTAssertEqual(service.hotkey(.application(0)), key("cmd+f12"))
+        XCTAssertEqual(model.missingMicroHotkeys, [sortKey])
+        XCTAssertFalse(model.issues.contains { $0.kind == .appHotkey })
+
+        // A broken file counts as present.
+        try write("format: nonsense\n", to: sort)
+        model.reload()
+        XCTAssertEqual(model.microCatalog.brokenFiles, ["sort.yaml"])
+        expectAllPresent()
+
+        // So does every hotkey while the folder cannot be read.
+        try FileManager.default.removeItem(at: sort)
+        model.reload()
+        XCTAssertEqual(model.missingMicroHotkeys, [sortKey])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        model.reload()
+        XCTAssertNotNil(model.microStore.catalog.folderIssue)
+        expectAllPresent()
+
+        XCTAssertEqual(try store.load().get().microHotkeys, [sortKey, leaderKey])
+        XCTAssertEqual(try store.load().get().appHotkeys, [app])
+    }
+
     func testScheduleRowTakesAShortcutFromLauncha() throws {
         let (model, service, _) = try model()
         model.update { $0.leader = key("home") }
