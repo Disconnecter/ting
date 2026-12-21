@@ -318,6 +318,7 @@ extension TingPanel {
         case .schedule: "calendar"
         case .chatta: "sparkles"
         case .emojja: "face.smiling"
+        case .lingva: "character.bubble"
         case .windows: "macwindow.on.rectangle"
         case .poppa: "party.popper"
         }

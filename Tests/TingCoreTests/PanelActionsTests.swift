@@ -11,7 +11,7 @@ import Testing
     @Test func everyPanelOpensItsOwnSettingsPage() {
         let pages = Dictionary(uniqueKeysWithValues: PanelKind.allCases.map { ($0, $0.settingsPage) })
         #expect(pages == [.selecta: .bindings, .launcha: .activation, .clipbawd: .clipbawd, .schedule: .schedule,
-                          .chatta: .chatta, .emojja: .emojja, .windowSwitch: .windows])
+                          .chatta: .chatta, .emojja: .emojja, .lingva: .lingva, .windowSwitch: .windows])
         #expect(PanelKind.selecta.settingsPage.title == "Bindings")
         #expect(PanelKind.launcha.settingsPage.title == "Keys & Launch")
         #expect(PanelKind.emojja.settingsPage.title == "Emojja & Poppa")
@@ -61,6 +61,8 @@ import Testing
         case .schedule: PanelActions.schedule(.init(hasSelection: true, canJoin: true))
         case .chatta: PanelActions.chatta(.init(canSend: true, hasHistory: true))
         case .emojja: PanelActions.emojja(.init(hasSelection: true, canForget: true))
+        case .lingva: PanelActions.lingva(.init(hasText: true, suggestion: "correction", learnEnabled: true, canLearn: true,
+                                                canLookUp: true))
         case .windowSwitch: PanelActions.windowSwitch(.init(hasSelection: true, rowCount: 3))
         }
     }
@@ -151,6 +153,18 @@ import Testing
                                                            "Previous Group", "Next Group"])
         #expect(!enabled(PanelActions.emojja(.init(hasSelection: true, canForget: false))).contains(.forget))
         #expect(keys(PanelActions.footer(recent)) == ["↩ paste", "esc close"])
+    }
+
+    @Test func lingvaPastesOnReturnLikeThePanels() {
+        let copy = PanelActions.lingva(.init(hasText: true, canLookUp: true))
+        #expect(keys(PanelActions.footer(copy)) == ["↩ paste", "⌘↩ copy", "⌘O dictionary", "esc close"])
+        #expect(keys(PanelActions.menu(copy)).prefix(2) == ["↩ paste", "⌘↩ copy"])
+        let paste = PanelActions.lingva(.init(hasText: true, suggestion: "layout fix", learnEnabled: true))
+        #expect(keys(PanelActions.footer(paste)) == ["↩ paste", "⌘↩ copy", "⇥ take", "⌘L learn", "⌘O dictionary", "esc close"])
+        #expect(PanelActions.menu(paste).map(\.title).contains("Take layout fix"))
+        #expect(!enabled(paste).contains(.learn))
+        #expect(!ids(copy).contains(.learn))
+        #expect(!enabled(PanelActions.lingva(.init())).contains(.copy))
     }
 
     @Test func switchWindowMovesThroughTheList() {

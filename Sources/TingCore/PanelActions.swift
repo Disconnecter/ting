@@ -5,7 +5,7 @@ import Foundation
 
 /// A Ting panel with an actions menu. Micro-app panels have none.
 public enum PanelKind: String, CaseIterable, Sendable {
-    case selecta, launcha, clipbawd, schedule, chatta, emojja, windowSwitch
+    case selecta, launcha, clipbawd, schedule, chatta, emojja, lingva, windowSwitch
 
     public var title: String {
         switch self {
@@ -15,6 +15,7 @@ public enum PanelKind: String, CaseIterable, Sendable {
         case .schedule: "My Schedule"
         case .chatta: "Chatta"
         case .emojja: "Emojja"
+        case .lingva: "Lingva"
         case .windowSwitch: "Switch Window"
         }
     }
@@ -28,6 +29,7 @@ public enum PanelKind: String, CaseIterable, Sendable {
         case .schedule: .schedule
         case .chatta: .chatta
         case .emojja: .emojja
+        case .lingva: .lingva
         case .windowSwitch: .windows
         }
     }
@@ -41,6 +43,7 @@ public enum PanelActionID: String, Hashable, Sendable {
     case join, refresh
     case send, previousPrompt, newChat, stop
     case switchWindow, previousRow, nextRow
+    case translateAsTyped, takeSuggestion, learn, lookUp, toggleDetails, scrollDetailsUp, scrollDetailsDown
     case close
 }
 
@@ -312,6 +315,57 @@ public enum PanelActions {
                   scope: .panel, isEnabled: some),
             .init(.close, title: "Close", keys: "esc", label: "close", role: .exit, scope: .panel),
         ]
+    }
+
+    // MARK: Lingva
+
+    public struct LingvaState: Equatable, Sendable {
+        /// The selected row has text to copy or paste.
+        public var hasText: Bool
+        /// A layout fix or a correction for ⇥, and its word.
+        public var suggestion: String?
+        public var learnEnabled: Bool
+        public var canLearn: Bool
+        public var canLookUp: Bool
+        public var detailsShown: Bool
+
+        public init(hasText: Bool = false, suggestion: String? = nil, learnEnabled: Bool = false,
+                    canLearn: Bool = false, canLookUp: Bool = false, detailsShown: Bool = true) {
+            self.hasText = hasText
+            self.suggestion = suggestion
+            self.learnEnabled = learnEnabled
+            self.canLearn = canLearn
+            self.canLookUp = canLookUp
+            self.detailsShown = detailsShown
+        }
+    }
+
+    public static func lingva(_ state: LingvaState) -> [PanelAction] {
+        // ↩ pastes and ⌘↩ copies, as in the other panels. Copy, learn and the dictionary show in the footer too.
+        var list = [PanelAction(.paste, title: "Paste", keys: "↩", label: "paste", role: .primary, isEnabled: state.hasText),
+                    PanelAction(.copy, title: "Copy", keys: "⌘↩", label: "copy", role: .primary, isEnabled: state.hasText)]
+        if let suggestion = state.suggestion {
+            list.append(.init(.takeSuggestion, title: "Take \(suggestion)", keys: "⇥", label: "take",
+                              spoken: "take the \(suggestion)", role: .primary))
+        }
+        if state.learnEnabled {
+            list.append(.init(.learn, title: "Learn", keys: "⌘L", label: "learn", spoken: "add to or remove from the learn list",
+                              role: .primary, isEnabled: state.canLearn))
+        }
+        list += [
+            .init(.lookUp, title: "Look Up in Dictionary", keys: "⌘O", label: "dictionary", role: .primary,
+                  isEnabled: state.canLookUp),
+            .init(.translateAsTyped, title: "Translate as Typed", keys: "⌥↩", label: "as typed",
+                  spoken: "translate as typed, without fixes", scope: .panel),
+            .init(.toggleDetails, title: state.detailsShown ? "Hide Details" : "Show Details", keys: "⌘D", label: "details",
+                  scope: .panel),
+            .init(.scrollDetailsUp, title: "Scroll Details Up", keys: "⌘↑", label: "scroll", spoken: "scroll details up",
+                  scope: .panel, isEnabled: state.detailsShown),
+            .init(.scrollDetailsDown, title: "Scroll Details Down", keys: "⌘↓", label: "scroll", spoken: "scroll details down",
+                  scope: .panel, isEnabled: state.detailsShown),
+            .init(.close, title: "Close", keys: "esc", label: "close", role: .exit, scope: .panel),
+        ]
+        return list
     }
 
     // MARK: Switch Window

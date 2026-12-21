@@ -343,6 +343,8 @@ private struct ResultRow: View {
                     Image(systemName: "sparkles").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .emojja = row.kind {
                     Image(systemName: "face.smiling").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                } else if case .lingva = row.kind {
+                    Image(systemName: TingPanel.lingva.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .poppa = row.kind {
                     Image(systemName: TingPanel.poppa.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .windowSwitch = row.kind {
@@ -453,6 +455,7 @@ private struct ResultRow: View {
         if case .chatta = row.kind { return "Open Chatta agent chat" }
         if row.isSettingsPane { return "Open \(row.name) in System Settings" }
         if case .emojja = row.kind { return "Open Emojja emoji and symbols" }
+        if case .lingva = row.kind { return "Open Lingva translator" }
         if case .poppa = row.kind { return "Fire Poppa confetti" }
         if case .windowSwitch = row.kind { return "Open Switch Window" }
         if row.isWindow { return "Switch to \(row.name) in \(row.detail)" }
@@ -471,6 +474,7 @@ private struct ResultRow: View {
         case .schedule: "My Schedule, calendar events and availability"
         case .chatta: "Chatta, AI agent chat"
         case .emojja: "Emojja, emoji and symbols"
+        case .lingva: "Lingva, translator"
         case .poppa: "Poppa, confetti"
         case .windowSwitch: "Switch Window, open windows"
         case .window(let window): window.isOnOtherSpace ? "\(window.appName), on another Space" : "\(row.name), window of \(row.detail)"
@@ -492,6 +496,7 @@ private struct ResultRow: View {
         case .schedule: "Opens upcoming calendar events and availability"
         case .chatta: "Opens Chatta agent chat"
         case .emojja: "Opens the emoji and symbols picker"
+        case .lingva: "Opens the translator"
         case .poppa: "Fires confetti over the screen"
         case .windowSwitch: "Lists the open windows to switch to"
         case .window: "Switches to the window"

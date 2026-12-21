@@ -26,6 +26,7 @@ final class AppModel {
     private(set) var clipbawdHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var chattaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var emojjaHotkeyStatus: HotkeyService.Status = .inactive
+    private(set) var lingvaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var poppaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var scheduleHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var windowSwitchHotkeyStatus: HotkeyService.Status = .inactive
@@ -102,6 +103,7 @@ final class AppModel {
     @ObservationIgnored let schedule: ScheduleController
     /// The emoji and symbols picker.
     @ObservationIgnored let emojja: EmojjaController
+    @ObservationIgnored let lingva: LingvaController
     /// Confetti over the screens.
     @ObservationIgnored let poppa: PoppaShow
     /// Switch Window: the open windows of other apps.
@@ -146,6 +148,7 @@ final class AppModel {
     /// Sleep, wake, locks and screen changes, for the log.
     @ObservationIgnored private let systemEvents = SystemEventMonitor()
     @ObservationIgnored private var emojjaKey = LeaderDoubleTap(isEnabled: false)
+    @ObservationIgnored private var lingvaKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var scheduleKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var windowSwitchKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private lazy var recordingGate = HotkeyRecordingGate { [weak self] in self?.setRecordingHotkey($0) }
@@ -199,6 +202,9 @@ final class AppModel {
         // Tests (no windows) keep the recently used in memory only.
         emojja = EmojjaController(presentsWindow: presentsWindows,
                                   recentsURL: presentsWindows ? AppPaths.ting(environment: environment).dataFile("emojja-recent.json") : nil)
+        // Tests (no windows) keep API keys in memory and the learn list beside the test config.
+        lingva = LingvaController(presentsWindow: presentsWindows,
+                                  configFolder: AppPaths.ting(environment: environment).config.deletingLastPathComponent())
         self.poppa = poppa ?? PoppaShow(presentsWindow: presentsWindows)
         let previewSchedule = scheduleService == nil && presentsWindows ? SchedulePreview.service() : nil
         let resolvedScheduleService = scheduleService ?? previewSchedule
@@ -282,7 +288,7 @@ final class AppModel {
     /// The menu-bar item shows its problem mark.
     var needsAttention: Bool {
         configError != nil || hotkeyProblem != nil || launchaHotkeyProblem != nil || clipbawdHotkeyProblem != nil
-            || chattaHotkeyProblem != nil || emojjaHotkeyProblem != nil || poppaHotkeyProblem != nil || windowSwitchHotkeyProblem != nil
+            || chattaHotkeyProblem != nil || emojjaHotkeyProblem != nil || lingvaHotkeyProblem != nil || poppaHotkeyProblem != nil || windowSwitchHotkeyProblem != nil
             || scheduleHotkeyProblem != nil || !microAppIssues.isEmpty
             || !launcha.chrome.appShortcutProblems.isEmpty || !microHotkeyProblems.isEmpty || !quicklinkHotkeyProblems.isEmpty
             || windowHotkeyStatuses.values.contains { if case .failed = $0 { true } else { false } }
@@ -353,6 +359,17 @@ final class AppModel {
         }
     }
 
+    /// Why the Lingva hotkey does not work: invalid, the same as another Ting key, or taken.
+    var lingvaHotkeyProblem: String? {
+        if let issue = issues.first(where: { $0.kind == .invalidLingvaHotkey || $0.kind == .lingvaHotkeyConflict }) {
+            return issue.message
+        }
+        switch lingvaHotkeyStatus {
+        case .failed(let reason): return reason
+        case .inactive, .active: return nil
+        }
+    }
+
     /// Why the Poppa hotkey does not work: invalid, the same as another Ting key, or taken.
     var poppaHotkeyProblem: String? {
         if let issue = issues.first(where: { $0.kind == .invalidPoppaHotkey || $0.kind == .poppaHotkeyConflict }) {
@@ -397,6 +414,7 @@ final class AppModel {
             case .clipbawd: self?.clipbawdHotkeyStatus = status
             case .chatta: self?.chattaHotkeyStatus = status
             case .emojja: self?.emojjaHotkeyStatus = status
+            case .lingva: self?.lingvaHotkeyStatus = status
             case .poppa: self?.poppaHotkeyStatus = status
             case .schedule: self?.scheduleHotkeyStatus = status
             case .windowSwitch: self?.windowSwitchHotkeyStatus = status
@@ -459,6 +477,15 @@ final class AppModel {
             if error.needsAccessibility { self?.accessibility.show() }
             self?.toast.show("Copied, not pasted: \(error.localizedDescription)", kind: .warning)
         }
+        lingva.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .lingva) }
+        lingva.onShowActions = { [weak self] in self?.showPanelActions(.lingva) }
+        lingva.onToast = { [weak self] message in self?.toast.show(message, kind: .confirmation) }
+        lingva.onPasteError = { [weak self] error in
+            if error.needsAccessibility { self?.accessibility.show() }
+            self?.toast.show("Copied, not pasted: \(error.localizedDescription)", kind: .warning)
+        }
+        launchaModel.onOpenLingva = { [weak self] in self?.openLingva() }
+        lingva.store.onUpdate = { [weak self] change in self?.update { change(&$0.lingva) } }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
         schedule.onShowActions = { [weak self] in self?.showPanelActions(.schedule) }
         launchaModel.onCopyValue = { [weak self] value in self?.copyValue(value) }
@@ -1009,6 +1036,11 @@ final class AppModel {
         update { $0.chatta.hotkey = hotkey }
     }
 
+    /// nil removes the Lingva hotkey.
+    func setLingvaHotkey(_ hotkey: Hotkey?) {
+        update { $0.lingva.hotkey = hotkey }
+    }
+
     /// nil removes the emojja hotkey.
     func setEmojjaHotkey(_ hotkey: Hotkey?) {
         update { $0.emojja.hotkey = hotkey }
@@ -1264,6 +1296,7 @@ final class AppModel {
         leader.close()
         clipbawdPanel.close()
         emojja.close()
+        lingva.close()
         windowSwitch.close()
         schedule.close()
         launcha.open()
@@ -1277,6 +1310,7 @@ final class AppModel {
         launcha.close()
         clipbawdPanel.close()
         emojja.close()
+        lingva.close()
         windowSwitch.close()
         schedule.close()
         return microFlow.restore()
@@ -1292,6 +1326,7 @@ final class AppModel {
         launcha.close()
         schedule.close()
         emojja.close()
+        lingva.close()
         windowSwitch.close()
         clipbawdPanel.open()
     }
@@ -1302,6 +1337,7 @@ final class AppModel {
         launcha.close()
         clipbawdPanel.close()
         emojja.close()
+        lingva.close()
         windowSwitch.close()
         schedule.open()
     }
@@ -1313,7 +1349,24 @@ final class AppModel {
         clipbawdPanel.close()
         schedule.close()
         windowSwitch.close()
+        lingva.close()
         emojja.open()
+    }
+
+    /// Lingva, the translator. `text` fills its field, which translates it.
+    func openLingva(text: String? = nil) {
+        guard !isPaused, !isRecordingHotkey else { return }
+        guard config.lingva.enabled else {
+            toast.show("Lingva is off. Turn it on in Settings › Lingva.", kind: .warning)
+            return
+        }
+        leader.close()
+        launcha.close()
+        clipbawdPanel.close()
+        schedule.close()
+        windowSwitch.close()
+        emojja.close()
+        lingva.open(text: text)
     }
 
     /// A burst of confetti. It takes no keys or clicks, so open panels stay open.
@@ -1336,6 +1389,7 @@ final class AppModel {
         launcha.close()
         clipbawdPanel.close()
         emojja.close()
+        lingva.close()
         schedule.close()
         windowSwitch.open()
     }
@@ -1346,6 +1400,7 @@ final class AppModel {
         launcha.close()
         clipbawdPanel.close()
         emojja.close()
+        lingva.close()
         windowSwitch.close()
         schedule.close()
         chatta.open(mode: mode, setupPrompt: setupPrompt)
@@ -1357,6 +1412,7 @@ final class AppModel {
         launcha.close()
         clipbawdPanel.close()
         emojja.close()
+        lingva.close()
         windowSwitch.close()
         schedule.close()
         if let page {
@@ -1507,6 +1563,7 @@ final class AppModel {
         launchaModel.scheduleEnabled = true
         launchaModel.chattaEnabled = true
         launchaModel.emojjaEnabled = true
+        launchaModel.lingvaEnabled = next.lingva.enabled
         launchaModel.poppaEnabled = true
         launchaModel.windowSwitchEnabled = true
         windowSwitch.configure(next)
@@ -1515,6 +1572,8 @@ final class AppModel {
         clipbawdPanel.configure(next)
         chatta.configure(next.chatta, microAppsTimeLimit: next.microApps.maxTimeout)
         emojja.configure(next)
+        lingva.configure(next)
+        if !next.lingva.enabled { lingva.close() }
         microStore.maxTimeLimit = next.microApps.maxTimeout
         microFlow.configure(next)
         if reloadMicroApps && next.microApps.maxTimeout != previous.microApps.maxTimeout {
@@ -1562,6 +1621,7 @@ final class AppModel {
             leader.close()
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             if isPaused || launcha.chrome.shortcutEditor == nil { launcha.close() }
@@ -1577,6 +1637,7 @@ final class AppModel {
         clipbawdHotkeyStatus = hotkeys.status(.clipbawd)
         chattaHotkeyStatus = hotkeys.status(.chatta)
         emojjaHotkeyStatus = hotkeys.status(.emojja)
+        lingvaHotkeyStatus = hotkeys.status(.lingva)
         poppaHotkeyStatus = hotkeys.status(.poppa)
         scheduleHotkeyStatus = hotkeys.status(.schedule)
         windowSwitchHotkeyStatus = hotkeys.status(.windowSwitch)
@@ -1591,6 +1652,7 @@ final class AppModel {
         case .clipbawd: clipbawdKey.release()
         case .chatta: chattaKey.release()
         case .emojja: emojjaKey.release()
+        case .lingva: lingvaKey.release()
         case .schedule: scheduleKey.release()
         case .windowSwitch: windowSwitchKey.release()
         case .application, .micro, .window, .layout, .quicklink, .poppa: break
@@ -1608,10 +1670,11 @@ final class AppModel {
         case .leader, .alternateLeader:
             // The leader switches from launcha back to selecta. A repeat of a held leader
             // is ignored and leaves launcha open.
-            leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, schedule, windowSwitch] in
+            leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, lingva, schedule, windowSwitch] in
                 if launcha.isOpen { launcha.close() }
                 clipbawdPanel.close()
                 emojja.close()
+                lingva.close()
                 windowSwitch.close()
                 schedule.close()
             }
@@ -1622,6 +1685,7 @@ final class AppModel {
             launcha.close()
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             let url = URL(fileURLWithPath: shortcut.path)
@@ -1636,6 +1700,7 @@ final class AppModel {
             launcha.close()
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             // The app in front keeps the keyboard, so `context` and `output.to: [app]` work as from the leader.
@@ -1648,6 +1713,7 @@ final class AppModel {
             launcha.close()
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             Task { [runner, launchaModel] in
@@ -1661,6 +1727,7 @@ final class AppModel {
             launcha.close()
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             DispatchQueue.main.async { [weak self] in self?.runWindowCommand(command) }
@@ -1671,6 +1738,7 @@ final class AppModel {
             launcha.close()
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             DispatchQueue.main.async { [weak self] in self?.restoreLayout(named: name) }
@@ -1681,6 +1749,7 @@ final class AppModel {
             if leader.isOpen { leader.close() }
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             if !launcha.isOpen, restoreMicroFlow() { return }
@@ -1705,6 +1774,7 @@ final class AppModel {
             if launcha.isOpen { launcha.close() }
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.close()
             chatta.toggle()
@@ -1716,7 +1786,18 @@ final class AppModel {
             clipbawdPanel.close()
             schedule.close()
             windowSwitch.close()
+            lingva.close()
             emojja.toggle()
+        case .lingva:
+            guard !isPaused, !isRecordingHotkey, config.lingva.enabled,
+                  lingvaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            if leader.isOpen { leader.close() }
+            if launcha.isOpen { launcha.close() }
+            clipbawdPanel.close()
+            schedule.close()
+            windowSwitch.close()
+            emojja.close()
+            lingva.toggle()
         case .poppa: firePoppa()
         case .schedule:
             guard !isPaused, !isRecordingHotkey,
@@ -1725,6 +1806,7 @@ final class AppModel {
             if launcha.isOpen { launcha.close() }
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             windowSwitch.close()
             schedule.toggle()
         case .windowSwitch:
@@ -1734,6 +1816,7 @@ final class AppModel {
             if launcha.isOpen { launcha.close() }
             clipbawdPanel.close()
             emojja.close()
+            lingva.close()
             schedule.close()
             windowSwitch.toggle()
         }
@@ -1750,6 +1833,7 @@ final class AppModel {
         launcha.suspendKeys()
         clipbawdPanel.suspendKeys()
         emojja.suspendKeys()
+        lingva.suspendKeys()
         windowSwitch.suspendKeys()
         schedule.suspendKeys()
     }
@@ -1761,6 +1845,7 @@ final class AppModel {
         launcha.resumeKeys()
         clipbawdPanel.resumeKeys()
         emojja.resumeKeys()
+        lingva.resumeKeys()
         windowSwitch.resumeKeys()
         schedule.resumeKeys()
     }
@@ -1803,6 +1888,7 @@ final class AppModel {
                 case .schedule: self?.openSchedule()
                 case .chatta: self?.openChatta()
                 case .emojja: self?.openEmojja()
+                case .lingva: self?.openLingva()
                 case .poppa: self?.firePoppa()
                 case .windows: self?.openWindowSwitch()
                 }

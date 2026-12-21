@@ -25,7 +25,7 @@ public struct AppShortcut: Equatable, Sendable, Codable, Identifiable {
 
 public enum AppShortcutRules {
     public enum Problem: Error, Equatable, Sendable, CustomStringConvertible {
-        case invalidKey, invalidTarget, leader, launcha, clipbawd, chatta, emojja, schedule, windowSwitch, poppa, micro, window(String), layout(String), quicklink(name: String)
+        case invalidKey, invalidTarget, leader, launcha, clipbawd, chatta, emojja, lingva, schedule, windowSwitch, poppa, micro, window(String), layout(String), quicklink(name: String)
 
         public var description: String {
             switch self {
@@ -36,6 +36,7 @@ public enum AppShortcutRules {
             case .clipbawd: "This key is reserved for clipbawd. Choose another shortcut."
             case .chatta: "This key is reserved for chatta. Choose another shortcut."
             case .emojja: "This key is reserved for emojja. Choose another shortcut."
+            case .lingva: "This key is reserved for Lingva. Choose another shortcut."
             case .schedule: "This key is reserved for My Schedule. Choose another shortcut."
             case .windowSwitch: "This key is reserved for Switch Window. Choose another shortcut."
             case .poppa: "This key is reserved for Poppa. Choose another shortcut."
@@ -68,6 +69,7 @@ public enum AppShortcutRules {
         case .clipbawd: return .clipbawd
         case .chatta: return .chatta
         case .emojja: return .emojja
+        case .lingva: return .lingva
         case .schedule: return .schedule
         case .windowSwitch: return .windowSwitch
         case .poppa: return .poppa
