@@ -137,7 +137,7 @@ output:                          # optional; without it nothing is shown or copi
   lists and tables: `![Mail](app:com.apple.mail)`, `![](globe)`, or with spaces in a
   path `![](<file:/Applications/Google Chrome.app>)`. See [Icons](#icons) for the
   forms. The name is for VoiceOver and copied text and can be empty. Needs Ting
-  newer than 0.8.0; older versions show the markdown source.
+  0.9.0 or later; older versions show the markdown source.
 - A code block fenced as ```` ```links ```` stays monospaced, so a tree drawn
   with `├──` lines stays aligned, but its `[text](target)` links work. Only links
   are markdown there; write `\\` and `\]` in a link text for `\` and `]`.
@@ -360,7 +360,7 @@ optional strings. Ting displays them, but passes only `value` on:
 | `detail` | Markdown shown beside the list with `details: true`. |
 | `copy` | Text for Command-Return, see below. |
 
-`icon`, `trailing`, `detail` and `multiple` need Ting newer than 0.8.0. Older
+`icon`, `trailing`, `detail` and `multiple` need Ting 0.9.0 or later. Older
 versions ignore the three item keys and refuse a file with `multiple`. `copy` makes Command-Return copy that text for the
 selected option and end the run without later steps, like Esc, with a
 "Copied" toast. Use it for the part worth copying, such as a link's URL. On an

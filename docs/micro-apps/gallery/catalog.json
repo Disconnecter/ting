@@ -100,7 +100,7 @@
       "description": "Mark running apps and quit them together.",
       "dataAccess": "Reads the names, icons and paths of running apps and asks the marked ones to quit. No network requests.",
       "requirements": "None; an app with unsaved changes asks as usual.",
-      "minimumTingVersion": "0.8.1",
+      "minimumTingVersion": "0.9.0",
       "sha256": "ecc3230570a612bdd2248c10b818e3fb263ba978a107d9a11eee243954dd80bb",
       "icon": "power"
     },
@@ -110,7 +110,7 @@
       "description": "Pick a running process, sorted by memory, and stop it.",
       "dataAccess": "Reads your running processes with their command lines and stops the one you choose: SIGTERM, then SIGKILL after 2 seconds. No network requests.",
       "requirements": "python3 (Xcode Command Line Tools).",
-      "minimumTingVersion": "0.8.1",
+      "minimumTingVersion": "0.9.0",
       "sha256": "dc691a2b7b3d4a121ca4b4446ae3b0bf44b7d4b3e3d62544bec60f4f8ee9250d",
       "icon": "xmark.octagon"
     }

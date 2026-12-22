@@ -1,7 +1,7 @@
 # Ting Micro-app Gallery
 
 Type `App Gallery` in launcha: `↩` installs the selected micro-app, or runs one you already
-have, and `⌘↩` opens its YAML on GitHub. Newer than Ting 0.8.0.
+have, and `⌘↩` opens its YAML on GitHub. Ting 0.9.0 or later.
 
 Or open **Settings → Micro-apps → Browse Gallery** to browse or search these starter
 apps. Choose **Review YAML** to see the verified source before clicking **Install**.

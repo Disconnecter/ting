@@ -70,7 +70,7 @@ final class GalleryPanelTests: XCTestCase {
         gallery.open()
         try await wait("the catalog") { gallery.state.gallery != nil }
         gallery.state.query = "kill-process"
-        XCTAssertEqual(gallery.status(try XCTUnwrap(gallery.state.selected)), .needs("0.8.1"))
+        XCTAssertEqual(gallery.status(try XCTUnwrap(gallery.state.selected)), .needs("0.9.0"))
         XCTAssertNil(gallery.submit())
         XCTAssertFalse(asked)
     }
@@ -153,7 +153,7 @@ final class GalleryPanelTests: XCTestCase {
     func testRenderPanelOffscreen() async throws {
         guard let output = ProcessInfo.processInfo.environment["TING_GALLERY_PANEL_IMAGE"] else { return }
         _ = NSApplication.shared
-        let gallery = GalleryController(client: Self.local, tingVersion: "0.8.1", presentsWindow: false)
+        let gallery = GalleryController(client: Self.local, tingVersion: "0.9.0", presentsWindow: false)
         gallery.isLocal = { ["count-text", "kill-process"].contains($0.id) }
         gallery.open()
         try await wait("the catalog") { gallery.state.gallery != nil }
