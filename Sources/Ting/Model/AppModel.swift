@@ -146,6 +146,9 @@ final class AppModel {
     @ObservationIgnored let accessibility: AccessibilityWindowController
     /// Held-key guard for the launcha hotkey: a repeat while held never toggles twice.
     @ObservationIgnored private var launchaKey = LeaderDoubleTap(isEnabled: false)
+    /// A micro-app panel was on screen when the leader menu was closed and the leader went down: a double
+    /// tap from there hides the panel instead of bringing it back.
+    @ObservationIgnored private var microOnScreenAtLeaderTap = false
     @ObservationIgnored private var clipbawdKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var chattaKey = LeaderDoubleTap(isEnabled: false)
     /// Wake, unlock and screen changes: a repair of hotkeys and launcher panels.
@@ -450,7 +453,9 @@ final class AppModel {
         hotkeys.onUnclaimedExtendedKey = { [weak self] event in self?.extendedKeyUnclaimed(event) }
         leader.onRun = { [weak self] item in self?.run(item) }
         leader.onDoubleTap = { [weak self] in
-            guard let self, !self.restoreMicroFlow() else { return }
+            guard let self else { return }
+            // The first tap's selecta may already have hidden the panel, so its state before that tap counts.
+            guard !self.toggleMicroFlow(wasOnScreen: self.microOnScreenAtLeaderTap) else { return }
             self.launcha.open()
         }
         runner.onPlaySound = { [weak self] in
@@ -1341,6 +1346,15 @@ final class AppModel {
         launcha.open()
     }
 
+    /// launcha's hotkey and double tap with `microApps.keepPanelsFor` above zero: a micro-app panel on
+    /// screen hides and its flow is kept, as on a focus loss; a kept flow comes back. launcha opens only
+    /// when there is no flow (Esc closed it, or its time ran out). false then.
+    private func toggleMicroFlow(wasOnScreen: Bool) -> Bool {
+        guard wasOnScreen, microFlow.isOpen, microFlow.keepPanelsFor > .zero else { return restoreMicroFlow() }
+        microFlow.hide()
+        return true
+    }
+
     /// launcha's hotkey, double tap and Open launcha show the micro-app flow kept after a focus loss
     /// (`microApps.keepPanelsFor`) instead of launcha: its run is not restarted. false when none is kept.
     private func restoreMicroFlow() -> Bool {
@@ -1739,6 +1753,7 @@ final class AppModel {
         case .leader, .alternateLeader:
             // The leader switches from launcha back to selecta. A repeat of a held leader
             // is ignored and leaves launcha open.
+            if !leader.isOpen { microOnScreenAtLeaderTap = microFlow.isOnScreen }
             leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, lingva, schedule, windowSwitch, gallery] in
                 if launcha.isOpen { launcha.close() }
                 clipbawdPanel.close()
@@ -1828,7 +1843,7 @@ final class AppModel {
             windowSwitch.close()
             gallery.close()
             schedule.close()
-            if !launcha.isOpen, restoreMicroFlow() { return }
+            if !launcha.isOpen, toggleMicroFlow(wasOnScreen: microFlow.isOnScreen) { return }
             launcha.toggle()
         case .clipbawd:
             guard config.clipbawd.enabled else { return skipPress(slot, "clipbawd off") }

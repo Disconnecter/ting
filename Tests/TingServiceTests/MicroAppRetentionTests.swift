@@ -293,6 +293,51 @@ final class MicroAppRetentionTests: XCTestCase {
         XCTAssertTrue(f.model.launcha.isOpen)
     }
 
+    func testLaunchaHotkeyAndDoubleTapToggleARunningFlowWithoutLauncha() async throws {
+        let f = try fixture()
+        f.model.update { $0.leader = Hotkey(string: "cmd+f13") }
+        XCTAssertFalse(f.model.config.leaders.isEmpty)
+        f.flow.start(id: "demo")
+        _ = try await started(f)
+        XCTAssertTrue(f.flow.isOnScreen)
+        var time: TimeInterval = 100
+        func hotkey() {
+            f.model.hotkeyPressed(.launcha, at: time)
+            f.model.hotkeyReleased(.launcha)
+            time += 10
+        }
+        func doubleTap(selectaTookFocus: Bool) {
+            f.model.hotkeyPressed(.leader, at: time)
+            f.model.hotkeyReleased(.leader)
+            // A slow double tap: selecta showed and hid the panel before the second tap.
+            if selectaTookFocus { f.flow.dismiss(.resignedKey) }
+            f.model.hotkeyPressed(.leader, at: time + 0.1)
+            f.model.hotkeyReleased(.leader)
+            time += 10
+        }
+        let routes: [(String, () -> Void)] = [
+            ("hotkey", hotkey),
+            ("quick double tap", { doubleTap(selectaTookFocus: false) }),
+            ("slow double tap", { doubleTap(selectaTookFocus: true) }),
+        ]
+        for (name, route) in routes {
+            route()
+            XCTAssertTrue(f.flow.isRetained, name)
+            XCTAssertFalse(f.flow.isOnScreen, name)
+            XCTAssertFalse(f.model.launcha.isOpen, name)
+            route()
+            XCTAssertFalse(f.flow.isRetained, name)
+            XCTAssertTrue(f.flow.isOnScreen, name)
+            XCTAssertFalse(f.model.launcha.isOpen, name)
+            XCTAssertEqual(state(f), "working", name)
+        }
+        XCTAssertEqual(f.execution.runs.count, 1)
+        // Esc closes the flow: launcha opens.
+        f.flow.dismiss(.escape)
+        hotkey()
+        XCTAssertTrue(f.model.launcha.isOpen)
+    }
+
     func testFormQuestionAndChoiceKeepWhatWasTyped() async throws {
         let f = try fixture()
         f.flow.start(id: "form")

@@ -237,6 +237,8 @@ final class MicroAppFlowController: NSObject {
     private var cancelExpiry: (() -> Void)?
     /// How many times the panel was put on screen with keyboard focus (or would be, without a window).
     private(set) var presentations = 0
+    /// The panel is on screen (or would be, without a window): shown and not hidden since.
+    private(set) var isOnScreen = false
     /// Set while the controller itself hides the panel: that loss of key status is no focus loss.
     private var orderingOut = false
 
@@ -784,7 +786,10 @@ final class MicroAppFlowController: NSObject {
         guard presentsWindow, !isRetained else {
             applyPanelWidth(for: state, panel: panel)
             session.state = state
-            if !isRetained { presentations += 1 }
+            if !isRetained {
+                presentations += 1
+                isOnScreen = true
+            }
             return
         }
         let requested = desiredCardWidth(for: state)
@@ -805,6 +810,7 @@ final class MicroAppFlowController: NSObject {
         session.formMaxHeight = CGFloat(MicroAppFormLayout.maxFormHeight(panelHeight: Double(panel.frame.height)))
         session.state = state
         presentations += 1
+        isOnScreen = true
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
@@ -846,6 +852,11 @@ final class MicroAppFlowController: NSObject {
 
     // MARK: Kept flow
 
+    /// launcha's hotkey or double tap on the shown panel: hides it as a focus loss would.
+    func hide() {
+        dismiss(.resignedKey)
+    }
+
     /// Hides the panel and keeps the flow for `keepPanelsFor`; then it closes as Esc would.
     private func retain() {
         endRetention()
@@ -880,6 +891,7 @@ final class MicroAppFlowController: NSObject {
     private func orderOutPanel() {
         orderingOut = true
         defer { orderingOut = false }
+        isOnScreen = false
         panel?.orderOut(nil)
     }
 }

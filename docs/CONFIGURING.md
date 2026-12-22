@@ -171,7 +171,10 @@ and approval to the user.
   Ting keeps that one flow in memory: the run goes on, its output, question and result arrive without showing a
   window or taking focus, and typed form values, a typed answer and the selected choice stay. The same micro-app
   hotkey, or the launcha hotkey, double tap or **Open launcha**, shows the kept panel again as it is now, without
-  restarting the run or opening launcha; the countdown stops and the next focus loss starts a full new one. The
+  restarting the run or opening launcha; the countdown stops and the next focus loss starts a full new one.
+  While the panel is on screen, the launcha hotkey or double tap hides it, kept, as a focus loss does, and launcha
+  does not open: they toggle the flow until `Esc` closes it or its time runs out. A double tap counts the panel as
+  it was at the first tap, before selecta took the focus. The
   micro-app's own `timeout` still stops the run, and its panel then shows the partial output with the timeout note.
   A result that goes only to the clipboard or the app is delivered as before and ends the kept flow.
   When the time runs out, or another micro-app starts, the kept flow is dropped: its run stops and an open question
