@@ -14,10 +14,12 @@ import TingCore
 /// BobukPanel sends ⌘C/⌘V/⌘X/⌘A/⌘Z to the text by the Latin layout and swallows other ⌘ shortcuts,
 /// so ⌘Q never quits Ting.
 final class MicroAppFlowPanel: BobukPanel {
-    enum Key { case enter, commandEnter, escape, toggleOptional, up, down }
+    enum Key { case enter, commandEnter, escape, toggleOptional, up, down, mark }
     var onKey: ((Key) -> Void)?
     var multilineInput = false
     var choosing = false
+    /// The list takes several options: Tab marks one.
+    var marking = false
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 600), kind: .launcher)
@@ -54,6 +56,9 @@ final class MicroAppFlowPanel: BobukPanel {
                     onKey?(event.keyCode == VirtualKey.down ? .down : .up)
                     return
                 }
+            case VirtualKey.tab where marking && flags.isEmpty:
+                onKey?(.mark)
+                return
             case VirtualKey.returnKey, VirtualKey.keypadEnter:
                 if flags.isEmpty && multilineInput { super.sendEvent(event); return }
                 if flags.isEmpty { onKey?(.enter); return }
@@ -498,11 +503,11 @@ final class MicroAppFlowController: NSObject {
         continuation.resume(returning: answer)
     }
 
-    /// ⌘↩ in a choose list: copies the selected option's `copy` text and stops the run, like Esc.
-    /// false when the option has none, so ⌘↩ continues as ↩ does.
+    /// ⌘↩ in a choose list: copies the `copy` text of the selected option, or of all marked ones by
+    /// line, and stops the run, like Esc. false when there is none, so ⌘↩ continues as ↩ does.
     @discardableResult
     func copyChoice() -> Bool {
-        guard case .interaction = session.state, let text = session.interaction?.selectedChoice?.copy else { return false }
+        guard case .interaction = session.state, let text = session.interaction?.copyText else { return false }
         close()
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
@@ -631,6 +636,8 @@ final class MicroAppFlowController: NSObject {
             session.interaction?.move(-1)
         case (.interaction, .down):
             session.interaction?.move(1)
+        case (.interaction, .mark):
+            session.interaction?.markAndMoveOn()
         case (.form, .toggleOptional):
             session.form?.toggleOptional()
         case (_, .enter) where session.pendingLink != nil:
@@ -767,9 +774,11 @@ final class MicroAppFlowController: NSObject {
         let panel = self.panel ?? makePanel()
         panel.multilineInput = false
         panel.choosing = false
+        panel.marking = false
         if case .interaction = state {
             panel.multilineInput = session.interaction?.multiline ?? false
             panel.choosing = session.interaction?.isChoice ?? false
+            panel.marking = session.interaction?.isMultiple ?? false
         }
         // A kept flow takes its question or result quietly: no window, no focus.
         guard presentsWindow, !isRetained else {

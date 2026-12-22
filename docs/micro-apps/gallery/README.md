@@ -21,6 +21,7 @@ not `main`. Gallery changes reach the app with the next Ting release.
 | [Add Reminder](add-reminder.yaml) | Review and add an undated reminder to Apple Reminders’ default list. |
 | [Toggle macOS Theme](toggle-macos-theme.yaml) | Switch macOS between light and dark appearance. |
 | [Calendar capture](calendar-capture.yaml) | Review a one-off event and open it in Apple Calendar to import. |
+| [Quit Apps](quit-apps.yaml) | Mark running apps and quit them together. |
 
 See [`catalog.json`](catalog.json) for what each tool reads or writes, any network
 use, and what permissions or tools it needs. Curated by Ting means reviewed for

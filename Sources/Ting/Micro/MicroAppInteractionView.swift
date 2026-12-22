@@ -1,4 +1,5 @@
 import BobukCore
+import BobukUI
 import SwiftUI
 import TingCore
 
@@ -18,23 +19,51 @@ final class MicroAppInteractionModel {
     /// The choices matching `query`, filtered once per change of the query: the view reads
     /// them several times per keystroke, and fuzzy matching a long list on each read lags typing.
     private(set) var filteredChoices: [MicroAppInteraction.Choice] = []
+    /// The marked options of a `multiple` list; a mark stays while the filter hides its option.
+    private(set) var marked: Set<Int> = []
+    /// One icon or trailing text gives every row the place for it, so the texts stay in line.
+    private(set) var hasIcons = false
+    private(set) var hasTrailing = false
 
     init(_ request: MicroAppInteraction) {
         self.request = request
         if case .ask(_, let initial, _, _, _) = request { text = initial } else { text = "" }
         filteredChoices = choices
+        hasIcons = choices.contains { $0.icon != nil }
+        hasTrailing = choices.contains { $0.trailing != nil }
         selectedID = choices.first?.id
     }
 
     var choices: [MicroAppInteraction.Choice] {
-        if case .choose(_, let choices, _) = request { return choices }
+        if case .choose(_, let choices, _, _) = request { return choices }
         return []
     }
 
     var isChoice: Bool { if case .choose = request { return true }; return false }
     var isPreview: Bool { if case .preview = request { return true }; return false }
     /// The choose step asked for `details`: the selected value is shown beside the list.
-    var showsDetails: Bool { if case .choose(_, _, let details) = request { return details }; return false }
+    var showsDetails: Bool { if case .choose(_, _, let details, _) = request { return details }; return false }
+    var isMultiple: Bool { if case .choose(_, _, _, let multiple) = request { return multiple }; return false }
+    private var markedChoices: [MicroAppInteraction.Choice] { choices.filter { marked.contains($0.id) } }
+
+    /// What ⌘↩ copies: the `copy` text of the selected option, or of every marked one by line.
+    var copyText: String? {
+        guard !marked.isEmpty else { return selectedChoice?.copy }
+        let texts = markedChoices.compactMap(\.copy)
+        return texts.isEmpty ? nil : texts.joined(separator: "\n")
+    }
+
+    func toggleMark(_ id: Int) {
+        guard isMultiple else { return }
+        if marked.remove(id) == nil { marked.insert(id) }
+    }
+
+    /// Tab: marks the selected option, or takes its mark away, and selects the next one.
+    func markAndMoveOn() {
+        guard isMultiple, let choice = selectedChoice else { return }
+        toggleMark(choice.id)
+        move(1)
+    }
     var selectedChoice: MicroAppInteraction.Choice? { filteredChoices.first { $0.id == selectedID } }
     var multiline: Bool { if case .ask(_, _, _, let value, _) = request { return value }; return false }
 
@@ -47,7 +76,12 @@ final class MicroAppInteractionModel {
 
     func answer() -> String? {
         let value: String
-        if isChoice {
+        if isMultiple {
+            // Nothing marked: the selected option alone, as in a plain list.
+            let picked = marked.isEmpty ? selectedChoice.map { [$0] } ?? [] : markedChoices
+            guard !picked.isEmpty else { return nil }
+            value = MicroAppInteraction.answer(of: picked)
+        } else if isChoice {
             guard let choice = selectedChoice else { return nil }
             value = choice.value
         } else { value = text }
@@ -84,10 +118,12 @@ struct MicroAppInteractionBody: View {
                 if model.showsDetails {
                     HStack(alignment: .top, spacing: 0) {
                         // The list's scroller sits in the gap before the divider.
-                        choiceList(trailingGutter: 14).frame(width: CGFloat(MicroAppPanelLayout.choiceDetailsListWidth))
+                        choiceList(trailingGutter: 14)
+                            .frame(width: CGFloat(model.hasIcons || model.hasTrailing ? MicroAppPanelLayout.choiceDetailsWideListWidth
+                                                                          : MicroAppPanelLayout.choiceDetailsListWidth))
                             .padding(.trailing, 14)
                         Rectangle().fill(Color.tingStroke.opacity(0.5)).frame(width: 0.75)
-                        ChoiceDetails(text: model.selectedChoice?.value, size: textSize)
+                        ChoiceDetails(choice: model.selectedChoice, size: textSize)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .padding(.leading, 14)
                             .id(model.selectedID)
@@ -130,30 +166,7 @@ struct MicroAppInteractionBody: View {
             ScrollView {
                 LazyVStack(spacing: 4) {
                     ForEach(model.filteredChoices) { choice in
-                        Button {
-                            model.selectedID = choice.id
-                            onSubmit()
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(choice.title).lineLimit(2)
-                                    if let subtitle = choice.subtitle {
-                                        Text(subtitle).font(.caption).foregroundStyle(Color.tingMuted).lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                                if model.selectedID == choice.id {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.tingAmber)
-                                }
-                            }
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .background(model.selectedID == choice.id ? Color.tingAmber.opacity(0.15) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(model.selectedID == choice.id ? .isSelected : [])
+                        row(choice)
                         .id(choice.id)
                     }
                     if model.filteredChoices.isEmpty {
@@ -171,15 +184,77 @@ struct MicroAppInteractionBody: View {
             }
         }
     }
+
+    private func row(_ choice: MicroAppInteraction.Choice) -> some View {
+        let selected = model.selectedID == choice.id
+        let marked = model.marked.contains(choice.id)
+        return HStack(spacing: 0) {
+            if model.isMultiple {
+                Button {
+                    model.selectedID = choice.id
+                    model.toggleMark(choice.id)
+                } label: {
+                    Image(systemName: marked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(marked ? Color.tingAmber : Color.tingMuted)
+                        .padding(.leading, 8)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(marked ? "Unmark \(choice.title)" : "Mark \(choice.title)")
+            }
+            Button {
+                model.selectedID = choice.id
+                // With marks a click goes on marking: it must not send the others by surprise.
+                if model.marked.isEmpty { onSubmit() } else { model.toggleMark(choice.id) }
+            } label: {
+                HStack(spacing: 10) {
+                    if model.hasIcons {
+                        if let icon = choice.icon { IconView(icon, size: 28) } else { Color.clear.frame(width: 28, height: 28) }
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(choice.title).lineLimit(2)
+                        if let subtitle = choice.subtitle {
+                            Text(subtitle).font(.caption).foregroundStyle(Color.tingMuted).lineLimit(2)
+                        }
+                    }
+                    .frame(minWidth: 80, alignment: .leading)
+                    Spacer(minLength: 0)
+                    if let trailing = choice.trailing {
+                        Text(trailing).monospacedDigit().foregroundStyle(Color.tingMuted).lineLimit(1).layoutPriority(1)
+                    }
+                    if !model.isMultiple, selected || model.hasTrailing {
+                        Image(systemName: "checkmark").foregroundStyle(Color.tingAmber).opacity(selected ? 1 : 0)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(selected ? Color.tingAmber.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
+    }
 }
 
-/// The selected option's value beside the list, like Clipbawd's preview.
+/// The selected option beside the list, like Clipbawd's preview: its `detail` as markdown, or else
+/// its value as monospaced text.
 private struct ChoiceDetails: View {
-    let text: String?
+    let choice: MicroAppInteraction.Choice?
     let size: CGFloat
 
     var body: some View {
-        if let text, !text.isEmpty {
+        if let detail = choice?.detail, !detail.isEmpty {
+            let text = MicroAppOutputRenderer.markdown(detail, bodySize: size)
+            SelectableText(text: text, plainText: text.textWithIconNames(in: NSRange(location: 0, length: text.length)),
+                           takesFocus: false, textWidth: 360, horizontalInset: 0)
+                // Reaches the card's right edge, as below.
+                .padding(.trailing, -20)
+                .accessibilityLabel("Preview")
+        } else if let text = choice?.value, !text.isEmpty {
             ScrollView(.vertical) {
                 Text(text)
                     .font(.system(size: CGFloat(MicroAppPanelLayout.monoSize(forBodySize: Double(size))), design: .monospaced))

@@ -111,9 +111,14 @@ struct MicroAppFlowView: View {
         case .interaction:
             guard let model = session.interaction else { return [] }
             var commands = model.isChoice || !model.multiline
-                ? [key("↩", "continue", .enter)] : [key("⌘↩", "continue", .commandEnter)]
-            if model.isChoice && model.selectedChoice?.copy != nil {
-                commands.append(key("⌘↩", "copy", spoken: "copy the link of the selected option", .commandEnter))
+                ? [key("↩", model.marked.isEmpty ? "continue" : "continue (\(model.marked.count))", .enter)]
+                : [key("⌘↩", "continue", .commandEnter)]
+            if model.isMultiple {
+                commands.append(key("tab", "mark", spoken: "mark the selected option", .mark))
+            }
+            if model.copyText != nil {
+                commands.append(key("⌘↩", "copy", spoken: model.marked.isEmpty
+                    ? "copy the link of the selected option" : "copy the links of the marked options", .commandEnter))
             }
             commands.append(key("esc", "cancel", .escape))
             return commands

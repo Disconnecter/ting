@@ -246,6 +246,8 @@ public enum MicroAppPanelLayout {
     public static let choiceDetailsCardWidth: Double = 820
     /// Width of the option list when details are shown beside it.
     public static let choiceDetailsListWidth: Double = 300
+    /// The same when the options have icons or text at the right edge.
+    public static let choiceDetailsWideListWidth: Double = 380
     /// Horizontal space around the card inside the window, for its shadow.
     public static let panelHorizontalMargin: Double = 60
     /// Horizontal screen margin kept outside the panel.

@@ -133,6 +133,11 @@ output:                          # optional; without it nothing is shown or copi
   link colour, a file link keeps the text colour with a faint underline. The
   first click on any link shows a warning with its target; the user opens the
   link once, and Ting does not ask again.
+- `![name](icon)` in markdown is an icon as high as the line, in text, headings,
+  lists and tables: `![Mail](app:com.apple.mail)`, `![](globe)`, or with spaces in a
+  path `![](<file:/Applications/Google Chrome.app>)`. See [Icons](#icons) for the
+  forms. The name is for VoiceOver and copied text and can be empty. Needs Ting
+  newer than 0.8.0; older versions show the markdown source.
 - A code block fenced as ```` ```links ```` stays monospaced, so a tree drawn
   with `├──` lines stays aligned, but its `[text](target)` links work. Only links
   are markdown there; write `\\` and `\]` in a link text for `\` and `]`.
@@ -344,9 +349,19 @@ blank lines are ignored. JSON accepts strings or objects:
 ]
 ```
 
-Objects need nonempty string `title` and string `value`; `subtitle` is an
-optional string. Ting displays the title and subtitle, but passes only `value`
-on. An optional string `copy` makes Command-Return copy that text for the
+Objects need nonempty string `title` and string `value`; the other keys are
+optional strings. Ting displays them, but passes only `value` on:
+
+| Key | Value |
+|---|---|
+| `subtitle` | A second, smaller line. |
+| `icon` | An [icon](#icons) before the title, such as `app:com.apple.mail`. A wrong or missing one shows a neutral sign and never stops the list. |
+| `trailing` | Short text at the right edge that is easy to compare, such as `1.84 GB`. |
+| `detail` | Markdown shown beside the list with `details: true`. |
+| `copy` | Text for Command-Return, see below. |
+
+`icon`, `trailing`, `detail` and `multiple` need Ting newer than 0.8.0. Older
+versions ignore the three item keys and refuse a file with `multiple`. `copy` makes Command-Return copy that text for the
 selected option and end the run without later steps, like Esc, with a
 "Copied" toast. Use it for the part worth copying, such as a link's URL. On an
 option without `copy`, Command-Return continues like Return. A JSON string is
@@ -356,13 +371,55 @@ Use a JSON array for line values that begin with those characters or contain
 line breaks. An empty list stops the run with “No options”; no later step runs.
 
 Type to filter titles and subtitles, use Up/Down to select, and Return or a
-click on an option to confirm. There is no custom answer or multiple selection.
+click on an option to confirm. There is no custom answer.
 Even one option needs confirmation. Filtering to no matches leaves nothing to
 confirm; clear the filter to see the list again.
 
-`details: true` widens the panel and shows the selected option's `value` beside
-the list, as monospaced, selectable text: useful when the value is longer than
-its title, such as a snippet. Filtering still matches titles and subtitles only.
+`details: true` widens the panel and shows more about the selected option beside
+the list: its `detail` as markdown, or without one its `value` as monospaced,
+selectable text. Keep `value` for what the next step needs, such as an ID, and
+never parse the shown text back. Filtering still matches titles and subtitles only.
+
+`multiple: true` lets the user mark several options with Tab or the circle before
+each. Return continues with all marked ones, or with the selected one when nothing
+is marked. Marks stay while the filter changes. The output is always a **JSON array**
+of the values in list order, also for one, as a value can have line breaks.
+Command-Return copies the `copy` of every marked option, one per line.
+
+```yaml
+format: ting.microapp/2
+description: Pick folders and show their sizes.
+input: none
+steps:
+  - text: |
+      [{"title": "Downloads", "icon": "file:~/Downloads", "value": "Downloads"},
+       {"title": "Music", "icon": "file:~/Music", "value": "Music"}]
+  - choose: Which folders?
+    multiple: true
+  - python: |
+      import json, pathlib, subprocess, sys
+      for name in json.load(sys.stdin):
+          print(subprocess.run(["du", "-sh", str(pathlib.Path.home() / name)], capture_output=True, text=True).stdout, end="")
+output:
+  to: [panel]
+  as: console
+```
+
+#### Icons
+
+The `icon` of an option and the icons of `markdown` text are one string:
+
+| Form | Shows |
+|---|---|
+| `app:com.apple.mail` | The icon of an app by bundle ID. |
+| `file:/Applications/Mail.app` | The Finder icon of an app, a file or a folder; `~/` works. The content of a file is never shown. |
+| `base64:iVBORw0KGgo…` | The picture itself: PNG or JPEG, at most 64 KB of text; 64×64 pixels are enough. |
+| `globe` | An SF Symbol name. |
+| `🌐` | One emoji or character; only in `icon`, as markdown text can hold it itself. |
+
+Prefer `app:` and `file:`: every `base64:` picture counts toward the 1 MB limit
+of the step output. Pictures from web addresses are never loaded. For a process,
+take the outermost `.app` of its path, so helpers get the icon of their app.
 
 Esc cancels the whole micro-app without running later steps. Answers are not
 remembered between runs. Time spent waiting for either answer does not count

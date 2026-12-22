@@ -246,7 +246,7 @@ public enum MicroAppChecker {
         .ai: ["provider", "model", "key", "system", "base_url", "temperature", "max_tokens", "effort", "proxy"],
         .chatta: ["agent", "model", "effort", "system", "access", "cwd"],
         .preview: [], .widga: [], .lowkey: ["action", "label", "file", "field", "value", "as"], .text: [], .json: [], .open: ["app"], .notify: ["title"], .call: [], .keys: [], .paste: [],
-        .choose: ["details"], .ask: ["default", "placeholder", "multiline", "required"],
+        .choose: ["details", "multiple"], .ask: ["default", "placeholder", "multiline", "required"],
     ]
     /// The most key presses of one `keys` step.
     public static let maxKeyPresses = 100
@@ -1092,8 +1092,11 @@ public enum MicroAppChecker {
                 action = template(value, k, oneLine: false, ctx: &ctx, usage: &usage).map { .paste($0) }
             case .choose:
                 let details = keys["details"].flatMap { bool($0.value, "\(what).details") } ?? false
+                let multiple = keys["multiple"].flatMap { bool($0.value, "\(what).multiple") } ?? false
                 // An empty prompt (`choose: ""`) shows the list without a heading.
-                action = template(value, k, nonEmpty: false, ctx: &ctx, usage: &usage).map { .choose($0, details: details) }
+                action = template(value, k, nonEmpty: false, ctx: &ctx, usage: &usage).map {
+                    .choose($0, details: details, multiple: multiple)
+                }
             case .ask:
                 let prompt = template(value, k, ctx: &ctx, usage: &usage)
                 let initial = keys["default"].flatMap {

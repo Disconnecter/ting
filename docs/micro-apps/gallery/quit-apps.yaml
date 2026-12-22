@@ -1,0 +1,46 @@
+format: ting.microapp/2
+name: Quit Apps
+description: Mark running apps and quit them together.
+icon: power
+input: none
+timeout: 20
+
+steps:
+  - command: |
+      /usr/bin/osascript -l JavaScript <<'JS'
+      ObjC.import("AppKit");
+      const apps = ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications)
+        .filter(app => app.activationPolicy === $.NSApplicationActivationPolicyRegular)
+        .filter(app => ObjC.unwrap(app.bundleIdentifier) !== "com.apple.finder")
+        .map(app => {
+          const id = ObjC.unwrap(app.bundleIdentifier) || "";
+          const path = ObjC.unwrap(app.bundleURL.path) || "";
+          return {
+            title: ObjC.unwrap(app.localizedName) || id || path,
+            subtitle: id,
+            icon: "file:" + path,
+            trailing: app.hidden ? "hidden" : "",
+            value: JSON.stringify({ pid: app.processIdentifier, path: path }),
+          };
+        });
+      apps.sort((a, b) => a.title.localeCompare(b.title));
+      JSON.stringify(apps);
+      JS
+  - choose: Which apps should quit?
+    multiple: true
+  # The path is checked again: the process ID can belong to another program by now.
+  - command: |
+      /usr/bin/osascript -l JavaScript -e '
+      ObjC.import("AppKit");
+      function run(argv) {
+        return JSON.parse(argv[0]).map(text => {
+          const item = JSON.parse(text);
+          const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(item.pid);
+          if (app.isNil() || ObjC.unwrap(app.bundleURL.path) !== item.path) return "- Already closed: " + item.path;
+          const name = ObjC.unwrap(app.localizedName);
+          return "- ![](<file:" + item.path + ">) " + name + (app.terminate ? ": asked to quit" : ": could not be asked to quit");
+        }).join("\n");
+      }' "$(cat)"
+
+output:
+  to: [panel]

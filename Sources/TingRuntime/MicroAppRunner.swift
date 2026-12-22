@@ -639,10 +639,10 @@ struct MicroAppPipeline: Sendable {
             guard remaining > 0 else { throw buildTimeout(budget) }
             try await runProgram(step, executable: executable.path, arguments: [], code: code, input: stepInput,
                                  source: source, output: output, budget: (remaining, budget.total))
-        case .choose(let prompt, let details):
+        case .choose(let prompt, let details, let multiple):
             let choices = try MicroAppInteraction.choices(from: String(decoding: stepInput, as: UTF8.self))
             let request = MicroAppInteraction.choose(prompt: try render(prompt, input: stepInput), choices: choices,
-                                                     details: details)
+                                                     details: details, multiple: multiple)
             output.write(Data(try await interact(request).utf8))
         case .ask(let ask):
             let request = MicroAppInteraction.ask(

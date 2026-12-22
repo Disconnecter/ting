@@ -50,7 +50,7 @@ final class MicroAppInteractionTests: XCTestCase {
         guard case .ask(let ask) = app.steps[0].action else { return XCTFail("not ask") }
         XCTAssertTrue(ask.multiline)
         XCTAssertFalse(ask.required)
-        guard case .choose(_, let plain) = app.steps[2].action, case .choose(_, let details) = app.steps[3].action else {
+        guard case .choose(_, let plain, false) = app.steps[2].action, case .choose(_, let details, false) = app.steps[3].action else {
             return XCTFail("not choose")
         }
         XCTAssertFalse(plain)
@@ -74,11 +74,47 @@ final class MicroAppInteractionTests: XCTestCase {
           - choose: ""
         """
         let app = try MicroAppChecker.check(source, fileName: "test.yaml").get()
-        guard case .choose(let prompt, _) = app.steps[0].action else { return XCTFail("not choose") }
+        guard case .choose(let prompt, _, _) = app.steps[0].action else { return XCTFail("not choose") }
         XCTAssertEqual(prompt, try MicroAppTemplate.parse("").get())
         guard case .failure = MicroAppChecker.check(source.replacingOccurrences(of: "choose", with: "ask"), fileName: "test.yaml") else {
             return XCTFail("accepted an empty ask prompt")
         }
+    }
+
+    func testChoicesReadIconTrailingAndDetail() throws {
+        let choices = try MicroAppInteraction.choices(from: """
+        [{"title": "Mail", "value": "1", "icon": "app:com.apple.mail", "trailing": "412 MB", "detail": "**Mail**"},
+         {"title": "node", "value": "2", "icon": "gearshape"}, {"title": "old", "value": "3"},
+         {"title": "bad", "value": "4", "icon": "https://example.com/a.png"}, {"title": "bad", "value": "5", "icon": 7},
+         {"title": "none", "value": "6", "icon": null}, {"title": "none", "value": "7", "icon": ""}]
+        """)
+        let icons: [IconSource?] = [.app(bundleID: "com.apple.mail"), .symbol("gearshape"), nil, .placeholder, .placeholder, nil, nil]
+        XCTAssertEqual(choices.map(\.icon), icons)
+        XCTAssertEqual(choices[0].trailing, "412 MB")
+        XCTAssertEqual(choices[0].detail, "**Mail**")
+        XCTAssertNil(choices[1].trailing)
+        for key in ["trailing", "detail"] {
+            XCTAssertThrowsError(try MicroAppInteraction.choices(from: #"[{"title": "x", "value": "v", "\#(key)": 1}]"#), key)
+        }
+    }
+
+    func testMultipleAnswersAreAnArrayOfKnownValues() throws {
+        let choices = try MicroAppInteraction.choices(from: #"[{"title": "a", "value": "/x\ny"}, "b", "c"]"#)
+        let request = MicroAppInteraction.choose(prompt: "", choices: choices, multiple: true)
+        let answer = MicroAppInteraction.answer(of: [choices[0], choices[2]])
+        XCTAssertEqual(answer, #"["/x\ny","c"]"#)
+        XCTAssertEqual(try request.validate(answer), answer)
+        XCTAssertEqual(try request.validate(#"["b"]"#), #"["b"]"#)
+        for bad in ["b", "[]", "", #"["b","other"]"#, "[1]"] { XCTAssertThrowsError(try request.validate(bad), bad) }
+    }
+
+    func testCheckerReadsMultiple() throws {
+        func check(_ value: String) -> Result<MicroApp, MicroAppFailure> {
+            MicroAppChecker.check("format: ting.microapp/2\ndescription: d\ninput: none\nsteps:\n  - choose: Pick\n    multiple: \(value)\n",
+                                  fileName: "test.yaml")
+        }
+        guard case .choose(_, false, true) = try check("true").get().steps[0].action else { return XCTFail("not multiple") }
+        guard case .failure = check("many") else { return XCTFail("accepted a wrong value") }
     }
 
     func testChoicesReadAnOptionalCopyText() throws {

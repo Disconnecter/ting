@@ -279,6 +279,60 @@ final class MicroAppInteractionFlowTests: XCTestCase {
         XCTAssertEqual(flow.pasteboard.string(forType: .string), "plain")
     }
 
+    private let fruit = #"  - text: '[{"title": "Apple", "value": "a", "copy": "A"}, {"title": "Banana", "value": "b"}, {"title": "Cherry", "value": "c", "copy": "C"}]'"#
+        + "\n  - choose: Pick\n    multiple: true\n"
+
+    func testMarksStayWhileTheFilterChangesAndGoOnTogether() async throws {
+        let flow = try flow(fruit)
+        let model = try await waitForQuestion(flow)
+        model.query = "cherry"
+        flow.handle(.mark)
+        model.query = "ban"
+        XCTAssertEqual(model.marked, [2])
+        flow.handle(.mark)
+        model.query = ""
+        XCTAssertEqual(model.selectedID, 0)
+        XCTAssertEqual(model.marked, [1, 2])
+        flow.handle(.enter)
+        try await waitUntil { !self.isWorking(flow) }
+        guard case .result(let content) = flow.session.state else { return XCTFail("no result") }
+        // The order of the list, not of the marking; the selected but unmarked option is not in it.
+        XCTAssertEqual(content.text, #"["b","c"]"#)
+    }
+
+    func testMarkTogglesAndMovesOnAndNoMarkMeansTheSelectedOption() async throws {
+        let flow = try flow(fruit)
+        let model = try await waitForQuestion(flow)
+        flow.handle(.mark)
+        XCTAssertEqual(model.marked, [0])
+        XCTAssertEqual(model.selectedID, 1)
+        flow.handle(.up)
+        flow.handle(.mark)
+        XCTAssertEqual(model.marked, [])
+        flow.handle(.enter)
+        try await waitUntil { !self.isWorking(flow) }
+        guard case .result(let content) = flow.session.state else { return XCTFail("no result") }
+        XCTAssertEqual(content.text, #"["b"]"#)
+    }
+
+    func testCopyTakesEveryMarkedOption() async throws {
+        let flow = try flow(fruit)
+        let model = try await waitForQuestion(flow)
+        XCTAssertEqual(model.copyText, "A")
+        for _ in 0..<3 { flow.handle(.mark) }
+        flow.handle(.commandEnter)
+        XCTAssertEqual(flow.pasteboard.string(forType: .string), "A\nC")
+        XCTAssertEqual(flow.session.state, .closed)
+    }
+
+    func testAPlainListHasNoMarks() async throws {
+        let flow = try flow(copyList + "\n  - choose: Pick\n")
+        let model = try await waitForQuestion(flow)
+        flow.handle(.mark)
+        XCTAssertEqual(model.marked, [])
+        XCTAssertEqual(model.selectedID, 0)
+    }
+
     func testEscapeCancelsAndDoesNotLeakAnOldAnswerIntoNewRun() async throws {
         let flow = try flow("  - ask: Answer\n  - text: should not run\n")
         _ = try await waitForQuestion(flow)

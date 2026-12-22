@@ -40,7 +40,8 @@ final class MicroAppInteractionRunnerTests: XCTestCase {
                 XCTAssertTrue(required)
                 return "hello"
             case .preview: XCTFail("unexpected preview"); return ""
-            case .choose(let prompt, let choices, let details):
+            case .choose(let prompt, let choices, let details, let multiple):
+                XCTAssertFalse(multiple)
                 XCTAssertEqual(prompt, "Pick hello")
                 XCTAssertTrue(details)
                 return choices[0].value
