@@ -188,12 +188,13 @@ latest published version.
   resolved DNS answers and redirects. These checks do not pin the connection's
   DNS result: DNS rebinding remains a limitation. Keep previews off on networks
   where that risk is unacceptable. The site learns the address and request time.
-- Opening the Micro-app Gallery or clicking Refresh fetches its index from
+- Opening the Micro-app Gallery in Settings or the App Gallery from launcha, or
+  clicking Refresh, fetches its index from
   `raw.githubusercontent.com/bobuk-io/ting` at the running Ting release tag.
-  **Review YAML** fetches only the selected file from that same tag, without cookies
-  or redirects. Ting checks the file against the index's SHA-256 before showing it;
-  the hash detects a mismatch, but is not a signature. Confirming Install saves the
-  reviewed bytes without running or approving code, replacing a local micro-app,
+  **Review YAML**, or `↩` in the App Gallery, fetches only the selected file from that same tag, without cookies
+  or redirects. Ting checks the file against the index's SHA-256 before showing or saving it;
+  the hash detects a mismatch, but is not a signature. Installing saves the
+  checked bytes without running or approving code, replacing a local micro-app,
   or updating an installed copy automatically.
 - Ting has no accounts, analytics or project servers. Apart from what your
   approved micro-apps do, the gallery, the link previews above, and Lingva with

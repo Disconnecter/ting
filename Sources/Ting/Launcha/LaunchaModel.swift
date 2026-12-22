@@ -25,6 +25,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case poppa
         /// The Switch Window panel.
         case windowSwitch
+        /// The App Gallery panel: micro-apps to install.
+        case gallery
         /// An open window of another app (`launcha.windows`). Return switches to it; it never
         /// goes into the launch history.
         case window(OpenWindow)
@@ -53,7 +55,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
+        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .gallery, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
         }
     }
     /// Only local apps, files and micro-apps can be revealed in Finder.
@@ -61,7 +63,7 @@ struct LaunchaRow: Identifiable, Equatable {
         switch kind {
         case .app(let url), .file(let url), .micro(let url, _, _): url
         case .quicklink(let link, _): link.url.flatMap { $0.isFileURL ? $0 : nil }
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
+        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .gallery, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
         }
     }
 
@@ -121,7 +123,7 @@ struct LaunchaRow: Identifiable, Equatable {
         case .windowSwitch: .launcher(.windowSwitch)
         case .schedule: .launcher(.schedule)
         case .quicklink(_, let index): .quicklink(index)
-        case .widget, .file, .window, .lowkeySite, .micro, .calculation, .settingsPane, .shortcut: nil
+        case .widget, .file, .gallery, .window, .lowkeySite, .micro, .calculation, .settingsPane, .shortcut: nil
         }
     }
 
@@ -148,6 +150,7 @@ private enum LaunchaEntry {
     case lingva
     case poppa
     case windowSwitch
+    case gallery
 
     var candidate: LaunchaCandidate {
         switch self {
@@ -173,6 +176,8 @@ private enum LaunchaEntry {
                                       searchNames: ["confetti", "party popper", "celebrate"])
         case .windowSwitch: LaunchaCandidate(id: "ting:windows", name: "Switch Window", target: .url("ting:windows"),
                                              searchNames: ["windows", "open windows", "window list"])
+        case .gallery: LaunchaCandidate(id: "ting:gallery", name: "App Gallery", target: .url("ting:gallery"),
+                                        searchNames: ["micro-app gallery", "browse gallery", "install micro-apps"])
         }
     }
 
@@ -225,6 +230,9 @@ private enum LaunchaEntry {
         case .windowSwitch:
             kind = .windowSwitch
             detail = "Search and switch open windows"
+        case .gallery:
+            kind = .gallery
+            detail = "Browse and install micro-apps"
         }
         let match = candidate
         var row = LaunchaRow(id: match.id, kind: kind, name: match.name, detail: detail)
@@ -291,6 +299,7 @@ final class LaunchaModel {
     @ObservationIgnored var onOpenLingva: (() -> Void)?
     @ObservationIgnored var onFirePoppa: (() -> Void)?
     @ObservationIgnored var onOpenWindowSwitch: (() -> Void)?
+    @ObservationIgnored var onOpenGallery: (() -> Void)?
     var clipbawdEnabled = false {
         didSet { if clipbawdEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
     }
@@ -308,6 +317,9 @@ final class LaunchaModel {
     }
     var lingvaEnabled = false {
         didSet { if lingvaEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
+    }
+    var galleryEnabled = false {
+        didSet { if galleryEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
     }
     var windowSwitchEnabled = false {
         didSet { if windowSwitchEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
@@ -615,6 +627,9 @@ final class LaunchaModel {
         case .windowSwitch:
             onOpenWindowSwitch?()
             return nil
+        case .gallery:
+            onOpenGallery?()
+            return nil
         case .window:
             // A switch is no launch: no history, no ranking.
             await switchToWindow?()
@@ -791,6 +806,7 @@ final class LaunchaModel {
         if lingvaEnabled { entries.append(.lingva) }
         if poppaEnabled { entries.append(.poppa) }
         if windowSwitchEnabled { entries.append(.windowSwitch) }
+        if galleryEnabled { entries.append(.gallery) }
         entries.append(contentsOf: quicklinks.enumerated().map { LaunchaEntry.quicklink($1, index: $0) })
         entries.append(contentsOf: widgetIDs.map(LaunchaEntry.widget))
         entries.append(contentsOf: microApps.map(LaunchaEntry.micro))

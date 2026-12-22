@@ -377,6 +377,8 @@ private struct ResultRow: View {
                     Image(systemName: TingPanel.poppa.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .windowSwitch = row.kind {
                     Image(systemName: TingPanel.windows.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                } else if case .gallery = row.kind {
+                    Image(systemName: "square.stack.3d.up").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .window(let window) = row.kind {
                     if let url = window.appURL {
                         RowIcon(url: url, icons: icons)
@@ -486,6 +488,7 @@ private struct ResultRow: View {
         if case .lingva = row.kind { return "Open Lingva translator" }
         if case .poppa = row.kind { return "Fire Poppa confetti" }
         if case .windowSwitch = row.kind { return "Open Switch Window" }
+        if case .gallery = row.kind { return "Open the App Gallery" }
         if row.isWindow { return "Switch to \(row.name) in \(row.detail)" }
         return row.isApp ? row.name : row.url?.path ?? row.name
     }
@@ -505,6 +508,7 @@ private struct ResultRow: View {
         case .lingva: "Lingva, translator"
         case .poppa: "Poppa, confetti"
         case .windowSwitch: "Switch Window, open windows"
+        case .gallery: "App Gallery, micro-apps to install"
         case .window(let window): window.isOnOtherSpace ? "\(window.appName), on another Space" : "\(row.name), window of \(row.detail)"
         case .lowkeySite: "\(row.name), lowkey site. \(row.detail)"
         case .settingsPane: "\(row.name), System Settings pane"
@@ -527,6 +531,7 @@ private struct ResultRow: View {
         case .lingva: "Opens the translator"
         case .poppa: "Fires confetti over the screen"
         case .windowSwitch: "Lists the open windows to switch to"
+        case .gallery: "Lists the micro-apps you can install"
         case .window: "Switches to the window"
         case .lowkeySite: "Opens the site in its lowkey profile"
         case .settingsPane: "Opens the pane in System Settings"

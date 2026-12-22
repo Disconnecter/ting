@@ -8,7 +8,8 @@ Notes for the next Ting release. The release Ticket moves them into `docs/releas
 - **Micro-apps: icons, sizes and details in lists.** An option of a `choose` step can have an `icon` (an app, a file, a small PNG or JPEG, an emoji or an SF Symbol), a `trailing` text at the right edge and a markdown `detail` for the pane beside the list. A missing icon shows a neutral sign. See [`ask` and `choose`](../micro-apps/FORMAT.md#ask-and-choose).
 - **Micro-apps: mark several options.** With `multiple: true` on a `choose` step, `⇥` or a click on the circle marks an option, `↩` continues with all marked ones, and the next step gets a JSON array.
 - **Micro-apps: icons in results.** Markdown results can show icons in text, lists and tables: `![Mail](app:com.apple.mail)`. Pictures from the web are never loaded.
-- **Gallery: Quit Apps.** Mark running apps and quit them together. It needs the next Ting.
+- **App Gallery in launcha.** Type `App Gallery` to browse the curated micro-apps: `↩` installs the selected one, or runs it when you already have it, and `⌘↩` opens its code on GitHub. Installing runs nothing: Ting still shows the code on the first run and asks.
+- **Gallery: Quit Apps and Kill Process.** Mark running apps and quit them together, or pick a process by memory, with its icon and details, and stop it.
 
 ## Changed
 

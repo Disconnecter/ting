@@ -112,6 +112,7 @@ final class AppModel {
     @ObservationIgnored let poppa: PoppaShow
     /// Switch Window: the open windows of other apps.
     @ObservationIgnored let windowSwitch: WindowSwitchController
+    @ObservationIgnored let gallery: GalleryController
     @ObservationIgnored private(set) lazy var chatta = ChattaController(
         theme: theme,
         configURL: store.url,
@@ -166,7 +167,7 @@ final class AppModel {
     init(presentsWindows: Bool = true, store: ConfigStore? = nil, hotkeys: HotkeyService? = nil,
          clipbawd: ClipbawdHistory? = nil, theme: ThemeStore? = nil, windowManager: WindowManaging? = nil,
          scheduleService: (any ScheduleServing)? = nil, extendedKeys: (() -> ExtendedKeySource?)? = nil,
-         openWindows: OpenWindowsSource? = nil, accessibilityCheck: (() -> Bool)? = nil,
+         openWindows: OpenWindowsSource? = nil, galleryClient: GalleryClient? = nil, accessibilityCheck: (() -> Bool)? = nil,
          layoutService: WindowLayoutService? = nil, openAIChat: OpenAIChatSession? = nil, poppa: PoppaShow? = nil,
          toastPresenter: ToastPresenting? = nil, microAppFlow: MicroAppFlowController? = nil,
          widgetApprovals: WidgetApprovalPresenting? = nil) {
@@ -183,6 +184,15 @@ final class AppModel {
         // Tests (no windows) never read the person's windows.
         let windowSource = openWindows ?? (presentsWindows ? SystemOpenWindows() : NoOpenWindows())
         windowSwitch = WindowSwitchController(source: windowSource, access: access, presentsWindow: presentsWindows)
+        // In tests the main bundle is the test runner.
+        let galleryVersion = presentsWindows ? AgentPromptSource.version(bundle: .main) : TingVersion.marketing
+        gallery = GalleryController(
+            // Tests (no windows) never use the network.
+            client: galleryClient ?? (presentsWindows ? GalleryClient(
+                index: { try await MicroAppGallerySource.index(tingVersion: galleryVersion) },
+                review: { try await MicroAppGallerySource.review($0, tingVersion: galleryVersion, maxTimeLimit: $1) }
+            ) : .offline),
+            tingVersion: galleryVersion, presentsWindow: presentsWindows)
         if let theme {
             self.theme = theme
         } else if presentsWindows {
@@ -248,6 +258,12 @@ final class AppModel {
             MainActor.assumeIsolated { self?.syncConfigFromTheme() }
         }
         launchaModel.onOpenWindowSwitch = { [weak self] in self?.openWindowSwitch() }
+        launchaModel.onOpenGallery = { [weak self] in self?.openGallery() }
+        gallery.isLocal = { [weak self] in self?.localMicroApp(for: $0) != nil }
+        gallery.onInstall = { [weak self] in try self?.installGalleryMicroApp($0.data, listing: $0.listing) }
+        gallery.onRun = { [weak self] in self?.runGalleryMicroApp($0) }
+        gallery.onOpenURL = { NSWorkspace.shared.open($0) }
+        gallery.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .microApps) }
         windowSwitch.onRequestAccess = { [weak self] in self?.accessibility.show() }
         windowSwitch.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .windows) }
         windowSwitch.onShowActions = { [weak self] in self?.showPanelActions(.windowSwitch) }
@@ -574,6 +590,7 @@ final class AppModel {
         launcha.recover()
         clipbawdPanel.recover()
         windowSwitch.close()
+        gallery.close()
         launchaKey.forgetKeys()
         clipbawdKey.forgetKeys()
         chattaKey.forgetKeys()
@@ -884,6 +901,17 @@ final class AppModel {
     func installGalleryMicroApp(_ data: Data, listing: MicroAppGallery.Listing) throws {
         try microStore.installFromGallery(data, listing: listing)
         applyMicroApps(microStore.load())
+    }
+
+    /// The file that already uses the ID or the file name of a gallery micro-app.
+    private func localMicroApp(for listing: MicroAppGallery.Listing) -> MicroAppEntry? {
+        microApps.first { $0.bindingID == listing.id || $0.file == listing.fileName }
+    }
+
+    /// Starts it as launcha does: new code asks for approval first, a broken file shows its errors.
+    private func runGalleryMicroApp(_ listing: MicroAppGallery.Listing) {
+        guard let entry = localMicroApp(for: listing) else { return }
+        if let app = entry.app { microFlow.start(id: app.id) } else { microFlow.start(file: entry.file) }
     }
 
     /// The loaded micro-apps, for the bindings editor and the Settings list.
@@ -1308,6 +1336,7 @@ final class AppModel {
         emojja.close()
         lingva.close()
         windowSwitch.close()
+        gallery.close()
         schedule.close()
         launcha.open()
     }
@@ -1322,6 +1351,7 @@ final class AppModel {
         emojja.close()
         lingva.close()
         windowSwitch.close()
+        gallery.close()
         schedule.close()
         return microFlow.restore()
     }
@@ -1338,6 +1368,7 @@ final class AppModel {
         emojja.close()
         lingva.close()
         windowSwitch.close()
+        gallery.close()
         clipbawdPanel.open()
     }
 
@@ -1349,6 +1380,7 @@ final class AppModel {
         emojja.close()
         lingva.close()
         windowSwitch.close()
+        gallery.close()
         schedule.open()
     }
 
@@ -1359,6 +1391,7 @@ final class AppModel {
         clipbawdPanel.close()
         schedule.close()
         windowSwitch.close()
+        gallery.close()
         lingva.close()
         emojja.open()
     }
@@ -1375,6 +1408,7 @@ final class AppModel {
         clipbawdPanel.close()
         schedule.close()
         windowSwitch.close()
+        gallery.close()
         emojja.close()
         lingva.open(text: text)
     }
@@ -1401,7 +1435,21 @@ final class AppModel {
         emojja.close()
         lingva.close()
         schedule.close()
+        gallery.close()
         windowSwitch.open()
+    }
+
+    /// App Gallery: the curated micro-apps to install.
+    func openGallery() {
+        guard !isPaused, !isRecordingHotkey else { return }
+        leader.close()
+        launcha.close()
+        clipbawdPanel.close()
+        emojja.close()
+        lingva.close()
+        schedule.close()
+        windowSwitch.close()
+        gallery.open()
     }
 
     func openChatta(mode: ChattaMode? = nil, setupPrompt: String? = nil) {
@@ -1412,6 +1460,7 @@ final class AppModel {
         emojja.close()
         lingva.close()
         windowSwitch.close()
+        gallery.close()
         schedule.close()
         chatta.open(mode: mode, setupPrompt: setupPrompt)
     }
@@ -1424,6 +1473,7 @@ final class AppModel {
         emojja.close()
         lingva.close()
         windowSwitch.close()
+        gallery.close()
         schedule.close()
         if let page {
             settingsPageOpener(page)
@@ -1575,7 +1625,9 @@ final class AppModel {
         launchaModel.lingvaEnabled = next.lingva.enabled
         launchaModel.poppaEnabled = true
         launchaModel.windowSwitchEnabled = true
+        launchaModel.galleryEnabled = true
         windowSwitch.configure(next)
+        gallery.configure(next)
         clipbawd.configure(next.clipbawd)
         schedule.configure(next)
         clipbawdPanel.configure(next)
@@ -1639,6 +1691,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             if isPaused || launcha.chrome.shortcutEditor == nil { launcha.close() }
         }
@@ -1686,12 +1739,13 @@ final class AppModel {
         case .leader, .alternateLeader:
             // The leader switches from launcha back to selecta. A repeat of a held leader
             // is ignored and leaves launcha open.
-            leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, lingva, schedule, windowSwitch] in
+            leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, lingva, schedule, windowSwitch, gallery] in
                 if launcha.isOpen { launcha.close() }
                 clipbawdPanel.close()
                 emojja.close()
                 lingva.close()
                 windowSwitch.close()
+                gallery.close()
                 schedule.close()
             }
         case .application(let index):
@@ -1703,6 +1757,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             let url = URL(fileURLWithPath: shortcut.path)
             if config.appHotkeysToggle, runner.hideIfFrontmost(url) { return }
@@ -1718,6 +1773,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             // The app in front keeps the keyboard, so `context` and `output.to: [app]` work as from the leader.
             // A second press closes the flow it opened.
@@ -1731,6 +1787,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             Task { [runner, launchaModel] in
                 let outcome = await runner.openQuicklink(link)
@@ -1745,6 +1802,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             DispatchQueue.main.async { [weak self] in self?.runWindowCommand(command) }
         case .layout(let index):
@@ -1756,6 +1814,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             DispatchQueue.main.async { [weak self] in self?.restoreLayout(named: name) }
         case .launcha:
@@ -1767,6 +1826,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             if !launcha.isOpen, restoreMicroFlow() { return }
             launcha.toggle()
@@ -1780,6 +1840,7 @@ final class AppModel {
             if launcha.isOpen { launcha.close() }
             schedule.close()
             windowSwitch.close()
+            gallery.close()
             clipbawdPanel.toggle()
         case .chatta:
             guard !isPaused, !isRecordingHotkey else { return }
@@ -1792,6 +1853,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.close()
             chatta.toggle()
         case .emojja:
@@ -1802,6 +1864,7 @@ final class AppModel {
             clipbawdPanel.close()
             schedule.close()
             windowSwitch.close()
+            gallery.close()
             lingva.close()
             emojja.toggle()
         case .lingva:
@@ -1812,6 +1875,7 @@ final class AppModel {
             clipbawdPanel.close()
             schedule.close()
             windowSwitch.close()
+            gallery.close()
             emojja.close()
             lingva.toggle()
         case .poppa: firePoppa()
@@ -1824,6 +1888,7 @@ final class AppModel {
             emojja.close()
             lingva.close()
             windowSwitch.close()
+            gallery.close()
             schedule.toggle()
         case .windowSwitch:
             guard !isPaused, !isRecordingHotkey,
@@ -1851,6 +1916,7 @@ final class AppModel {
         emojja.suspendKeys()
         lingva.suspendKeys()
         windowSwitch.suspendKeys()
+        gallery.suspendKeys()
         schedule.suspendKeys()
     }
 
@@ -1863,6 +1929,7 @@ final class AppModel {
         emojja.resumeKeys()
         lingva.resumeKeys()
         windowSwitch.resumeKeys()
+        gallery.resumeKeys()
         schedule.resumeKeys()
     }
 

@@ -11,6 +11,8 @@ public struct MicroAppGallery: Decodable, Sendable {
         public let requirements: String
         public let minimumTingVersion: String
         public let sha256: String
+        /// The `icon` of the YAML, so a list can show it without downloading the file.
+        public let icon: String?
 
         public var fileName: String { "\(id).\(MicroAppChecker.fileExtension)" }
 

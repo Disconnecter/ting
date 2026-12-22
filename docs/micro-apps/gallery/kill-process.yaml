@@ -1,0 +1,329 @@
+format: ting.microapp/2
+id: kill-process
+name: Kill Process
+description: Pick a running process, sorted by memory, and stop it.
+icon: xmark.octagon
+input: none
+timeout: 30
+
+steps:
+  - python: |
+      import json
+      import os
+      import re
+      import subprocess
+      import sys
+
+      SHELLS = {"zsh", "bash", "sh", "fish", "login", "tmux"}
+      STATE_LABELS = {
+          "R": "Running",
+          "S": "Sleeping",
+          "I": "Idle",
+          "U": "Uninterruptible (I/O)",
+          "T": "Stopped",
+          "Z": "Zombie",
+      }
+
+      def clean_line(text):
+          return " ".join(text.split())
+
+      def format_mem(rss_kb):
+          if rss_kb >= 1024 * 1024:
+              return f"{rss_kb / (1024 * 1024):.2f} GB"
+          if rss_kb >= 1024:
+              mb = rss_kb / 1024
+              return f"{mb:.0f} MB" if mb >= 10 else f"{mb:.1f} MB"
+          return f"{rss_kb} KB"
+
+      def display_name(comm):
+          clean_comm = clean_line(comm)
+          exe = os.path.basename(clean_comm.rstrip("/")).lstrip("-") or clean_comm
+          app_name = None
+          for part in clean_comm.split("/"):
+              if part.endswith(".app") and len(part) > 4:
+                  app_name = part[:-4]
+          if app_name:
+              if exe.lower() == app_name.lower():
+                  return app_name, True
+              return f"{app_name} ({exe})", True
+          return exe, False
+
+      def icon_for(comm):
+          # The outermost .app: helpers get the icon of their app.
+          head, found, _ = comm.partition(".app/")
+          if comm.startswith("/") and found:
+              return f"file:{head}.app"
+          return "terminal" if os.path.basename(comm).lstrip("-") in SHELLS else "gearshape"
+
+      def escape(text):
+          return re.sub(r"([\\`*_\[\]|~!<>#])", r"\\\1", text)
+
+      def extra_args(comm, args_str, is_app):
+          if is_app or not args_str:
+              return ""
+          if args_str == comm:
+              rest = ""
+          elif args_str.startswith(comm + " "):
+              rest = args_str[len(comm) + 1:].strip()
+          else:
+              tokens = args_str.split(None, 1)
+              rest = tokens[1].strip() if len(tokens) == 2 else ""
+          if not rest or rest.startswith("-psn_"):
+              return ""
+          rest = clean_line(rest)
+          return rest[:79] + "…" if len(rest) > 80 else rest
+
+      uid = str(os.getuid())
+      env = dict(os.environ)
+      env["LC_ALL"] = "C"
+
+      ps_main = subprocess.run(
+          ["/bin/ps", "-ww", "-U", uid, "-o", "pid=,ppid=,pcpu=,rss=,state=,lstart=,comm="],
+          capture_output=True,
+          text=True,
+          errors="replace",
+          env=env,
+          check=True,
+      )
+      ps_args = subprocess.run(
+          ["/bin/ps", "-ww", "-U", uid, "-o", "pid=,args="],
+          capture_output=True,
+          text=True,
+          errors="replace",
+          env=env,
+          check=True,
+      )
+
+      args_by_pid = {}
+      for line in ps_args.stdout.splitlines():
+          parts = line.strip().split(None, 1)
+          if len(parts) == 2:
+              try:
+                  args_by_pid[int(parts[0])] = parts[1]
+              except ValueError:
+                  pass
+
+      rows = []
+      ppid_map = {}
+      name_by_pid = {}
+      for line in ps_main.stdout.splitlines():
+          parts = line.strip().split(None, 10)
+          if len(parts) < 11:
+              continue
+          try:
+              pid = int(parts[0])
+              ppid = int(parts[1])
+              pcpu = float(parts[2])
+              rss_kb = int(parts[3])
+          except ValueError:
+              continue
+          state = parts[4]
+          lstart = " ".join(parts[5:10])
+          comm = parts[10].strip()
+          ppid_map[pid] = ppid
+          if pid <= 1 or not comm:
+              continue
+          name, is_app = display_name(comm)
+          name_by_pid[pid] = name
+          rows.append((pid, ppid, pcpu, rss_kb, state, lstart, comm, name, is_app))
+
+      my_pid = os.getpid()
+      excluded = {my_pid}
+      cur = my_pid
+      while cur in ppid_map:
+          parent = ppid_map[cur]
+          if parent <= 1 or parent in excluded:
+              break
+          excluded.add(parent)
+          cur = parent
+
+      visible = [r for r in rows if r[0] not in excluded and r[1] != my_pid]
+      visible.sort(key=lambda r: (-r[3], -r[2], r[7].lower(), r[0]))
+
+      result = []
+      approx_bytes = 2
+      for pid, ppid, pcpu, rss_kb, state, lstart, comm, name, is_app in visible:
+          mem_label = format_mem(rss_kb)
+          raw_args = args_by_pid.get(pid, "")
+          extra = extra_args(comm, raw_args, is_app)
+          subtitle_parts = [f"{pcpu:.1f}% CPU", f"PID {pid}"]
+          if extra:
+              subtitle_parts.append(extra)
+
+          parent_name = name_by_pid.get(ppid)
+          parent_label = f"{ppid} ({parent_name})" if parent_name else str(ppid)
+          state_name = STATE_LABELS.get(state[:1], state)
+          cmd_text = clean_line(raw_args or comm)
+          if len(cmd_text) > 480:
+              cmd_text = cmd_text[:479] + "…"
+          exe_text = clean_line(comm)
+          icon = icon_for(comm)
+
+          detail_lines = [
+              f"## ![](<{icon}>) {escape(name)}",
+              "",
+              "| | |",
+              "|---|---|",
+              f"| PID | {pid} |",
+              f"| Parent | {escape(parent_label)} |",
+              f"| Memory | {mem_label} |",
+              f"| CPU | {pcpu:.1f}% |",
+              f"| State | {escape(state_name)} ({state}) |",
+              f"| Started | {lstart} |",
+              "",
+              "**Executable**",
+              "~~~",
+              exe_text,
+              "~~~",
+          ]
+          if cmd_text != exe_text:
+              detail_lines.extend(["**Command**", "~~~", cmd_text, "~~~"])
+          detail_lines.append("↩ SIGTERM → SIGKILL (2s), ⌘↩ copy PID")
+
+          item = {
+              "title": name,
+              "subtitle": " · ".join(subtitle_parts),
+              "trailing": mem_label,
+              "icon": icon,
+              "detail": "\n".join(detail_lines),
+              "value": json.dumps({"pid": pid, "started": lstart, "name": name, "memory": mem_label},
+                                  ensure_ascii=False),
+              "copy": str(pid),
+          }
+          encoded_len = len(json.dumps(item, ensure_ascii=False).encode("utf-8")) + 2
+          if approx_bytes + encoded_len > 820_000:
+              break
+          result.append(item)
+          approx_bytes += encoded_len
+
+      sys.stdout.write(json.dumps(result, ensure_ascii=False))
+
+  - choose: Which process should stop?
+    details: true
+
+  - python: |
+      import json
+      import os
+      import signal
+      import subprocess
+      import sys
+      import time
+
+      raw = sys.stdin.read().strip()
+      if not raw:
+          sys.exit(0)
+
+      try:
+          chosen = json.loads(raw)
+          pid = int(chosen["pid"])
+          expected_lstart = chosen["started"]
+          name = chosen["name"]
+          mem = chosen["memory"]
+      except (KeyError, TypeError, ValueError):
+          print("Could not read the chosen process.", file=sys.stderr)
+          sys.exit(1)
+
+      info = f"{name} (PID {pid}, {mem})" if mem else f"{name} (PID {pid})"
+
+      if pid <= 1 or pid == os.getpid():
+          print(f"This PID is not allowed: {pid}", file=sys.stderr)
+          sys.exit(1)
+
+      env = dict(os.environ)
+      env["LC_ALL"] = "C"
+
+      def read_proc(p):
+          res = subprocess.run(
+              ["/bin/ps", "-p", str(p), "-o", "uid=,state=,lstart="],
+              capture_output=True,
+              text=True,
+              errors="replace",
+              env=env,
+          )
+          if res.returncode != 0:
+              return None
+          line = res.stdout.strip()
+          if not line:
+              return None
+          parts = line.split()
+          if len(parts) < 7:
+              return None
+          try:
+              uid = int(parts[0])
+          except ValueError:
+              return None
+          state = parts[1]
+          lstart = " ".join(parts[2:7])
+          return uid, state, lstart
+
+      def is_gone(p):
+          try:
+              os.kill(p, 0)
+          except ProcessLookupError:
+              return True
+          except PermissionError:
+              return False
+          proc = read_proc(p)
+          return proc is None or proc[1].startswith("Z")
+
+      proc = read_proc(pid)
+      if proc is None or proc[1].startswith("Z"):
+          print(f"Already gone: {info}")
+          sys.exit(0)
+
+      uid, state, actual_lstart = proc
+      if uid != os.getuid() or actual_lstart != expected_lstart:
+          print(
+              f"PID {pid} belongs to another process now. Nothing was stopped.",
+              file=sys.stderr,
+          )
+          sys.exit(1)
+
+      try:
+          os.kill(pid, signal.SIGTERM)
+      except ProcessLookupError:
+          print(f"Already gone: {info}")
+          sys.exit(0)
+      except PermissionError:
+          print(f"No permission to stop: {info}", file=sys.stderr)
+          sys.exit(1)
+
+      deadline = time.monotonic() + 2.0
+      while time.monotonic() < deadline:
+          if is_gone(pid):
+              print(f"Stopped (SIGTERM): {info}")
+              sys.exit(0)
+          time.sleep(0.1)
+
+      proc = read_proc(pid)
+      if proc is None or proc[1].startswith("Z") or proc[0] != os.getuid() or proc[2] != expected_lstart:
+          print(f"Stopped (SIGTERM): {info}")
+          sys.exit(0)
+
+      try:
+          os.kill(pid, signal.SIGKILL)
+      except ProcessLookupError:
+          print(f"Stopped (SIGTERM): {info}")
+          sys.exit(0)
+      except PermissionError:
+          print(f"No permission for SIGKILL: {info}", file=sys.stderr)
+          sys.exit(1)
+
+      kill_deadline = time.monotonic() + 1.0
+      while time.monotonic() < kill_deadline:
+          if is_gone(pid):
+              print(f"Force-stopped (SIGKILL): {info}")
+              sys.exit(0)
+          time.sleep(0.1)
+
+      proc = read_proc(pid)
+      if proc is None or proc[1].startswith("Z") or proc[2] != expected_lstart:
+          print(f"Force-stopped (SIGKILL): {info}")
+      else:
+          print(
+              f"Sent SIGKILL, but the process is still there (state {proc[1]}): {info}"
+          )
+
+output:
+  to: [panel]
+  as: text

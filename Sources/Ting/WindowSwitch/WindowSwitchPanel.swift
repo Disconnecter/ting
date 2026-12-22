@@ -8,10 +8,12 @@ import BobukUI
 import BobukSystem
 
 /// A `BobukPanel` whose ↑↓ move the selection and ↩ switches, also while the search field has
-/// focus. Esc, ⌘W and focus loss close it; ⌘+ / ⌘− / ⌘0 change the text size.
+/// focus. The App Gallery uses it too. Esc, ⌘W and focus loss close it; ⌘+ / ⌘− / ⌘0 change the text size.
 final class WindowSwitchPanel: BobukPanel {
     var onMove: ((Int) -> Void)?
     var onSubmit: (() -> Void)?
+    /// ⌘↩, when the panel has a second action.
+    var onCommandSubmit: (() -> Void)?
     /// ⌘+ / ⌘− (1 or -1) and ⌘0 (0): the panel text scale.
     var onTextZoom: ((Int) -> Void)?
     /// ⌘,: open Settings.
@@ -27,6 +29,9 @@ final class WindowSwitchPanel: BobukPanel {
                 action = self.onOpenSettings
             } else if PanelActionMenu.isShortcut(event) {
                 action = self.onShowActions
+            } else if self.onCommandSubmit != nil, VirtualKey.isReturn(event.keyCode),
+                      event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {
+                action = self.onCommandSubmit
             } else {
                 return false
             }

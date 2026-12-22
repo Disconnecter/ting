@@ -1,6 +1,9 @@
 # Ting Micro-app Gallery
 
-Open **Settings → Micro-apps → Browse Gallery** to browse or search these starter
+Type `App Gallery` in launcha: `↩` installs the selected micro-app, or runs one you already
+have, and `⌘↩` opens its YAML on GitHub. Newer than Ting 0.8.0.
+
+Or open **Settings → Micro-apps → Browse Gallery** to browse or search these starter
 apps. Choose **Review YAML** to see the verified source before clicking **Install**.
 Then record an optional hotkey or find the app in launcha. Ting does not run it or
 grant approval on install. On first run of new code, review the file before
@@ -22,6 +25,7 @@ not `main`. Gallery changes reach the app with the next Ting release.
 | [Toggle macOS Theme](toggle-macos-theme.yaml) | Switch macOS between light and dark appearance. |
 | [Calendar capture](calendar-capture.yaml) | Review a one-off event and open it in Apple Calendar to import. |
 | [Quit Apps](quit-apps.yaml) | Mark running apps and quit them together. |
+| [Kill Process](kill-process.yaml) | Pick a running process, sorted by memory, and stop it. |
 
 See [`catalog.json`](catalog.json) for what each tool reads or writes, any network
 use, and what permissions or tools it needs. Curated by Ting means reviewed for
@@ -34,7 +38,7 @@ listing, not automatically approved to run. Local files are never overwritten.
 2. Add the listing to `catalog.json` and link it above. Explain what it does, what
    it reads or changes, what it sends and where, and which tools and permissions
    it needs. Set the minimum Ting version that supports the YAML, not the version
-   that introduced the gallery. See the [format guide](../FORMAT.md).
+   that introduced the gallery. When the YAML has an `icon`, copy it to `icon` here. See the [format guide](../FORMAT.md).
 3. Run `ting-micro check docs/micro-apps/gallery/<id>.yaml`. Set `sha256` from
    `shasum -a 256 docs/micro-apps/gallery/<id>.yaml`, and update it when bytes change.
    Run `swift test --filter MicroAppGallery` to check the published catalog.

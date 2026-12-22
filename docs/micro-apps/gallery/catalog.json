@@ -71,7 +71,8 @@
       "dataAccess": "Sends the title you enter to Apple Reminders after review and adds it to the default list. No network requests from Ting; Reminders may sync the list.",
       "requirements": "macOS osascript, Apple Reminders with a default list, and Automation permission for Ting to control Reminders.",
       "minimumTingVersion": "0.7.29",
-      "sha256": "1cbc1578bd23b16c78ffb11d5cce79d1e3bf5dbd64d5d716d2cbb2681caa8cf0"
+      "sha256": "1cbc1578bd23b16c78ffb11d5cce79d1e3bf5dbd64d5d716d2cbb2681caa8cf0",
+      "icon": "checklist"
     },
     {
       "id": "toggle-macos-theme",
@@ -80,7 +81,8 @@
       "dataAccess": "Reads the current system appearance and switches it to the opposite setting. No network requests.",
       "requirements": "macOS osascript and Automation permission to control System Events.",
       "minimumTingVersion": "0.7.29",
-      "sha256": "891cdb40a8bd005c2ac7a1ff8498acab12eb8128f7dea9e300c0604083b3b7db"
+      "sha256": "891cdb40a8bd005c2ac7a1ff8498acab12eb8128f7dea9e300c0604083b3b7db",
+      "icon": "circle.lefthalf.filled"
     },
     {
       "id": "calendar-capture",
@@ -89,7 +91,8 @@
       "dataAccess": "Uses the event details you enter and the Mac's current time zone. After review, writes a private temporary .ics file and opens it in Apple Calendar. Ting makes no network requests and does not read or write your calendars.",
       "requirements": "Python 3.6+ (the Xcode Command Line Tools provide /usr/bin/python3) and Apple Calendar. No Calendar permission for Ting.",
       "minimumTingVersion": "0.7.33",
-      "sha256": "615a5b96ab2cf9b95d698410ab51476b5197b5e837c6e8f1678a9d5e1a102bda"
+      "sha256": "615a5b96ab2cf9b95d698410ab51476b5197b5e837c6e8f1678a9d5e1a102bda",
+      "icon": "calendar"
     },
     {
       "id": "quit-apps",
@@ -98,7 +101,18 @@
       "dataAccess": "Reads the names, icons and paths of running apps and asks the marked ones to quit. No network requests.",
       "requirements": "None; an app with unsaved changes asks as usual.",
       "minimumTingVersion": "0.8.1",
-      "sha256": "ecc3230570a612bdd2248c10b818e3fb263ba978a107d9a11eee243954dd80bb"
+      "sha256": "ecc3230570a612bdd2248c10b818e3fb263ba978a107d9a11eee243954dd80bb",
+      "icon": "power"
+    },
+    {
+      "id": "kill-process",
+      "title": "Kill Process",
+      "description": "Pick a running process, sorted by memory, and stop it.",
+      "dataAccess": "Reads your running processes with their command lines and stops the one you choose: SIGTERM, then SIGKILL after 2 seconds. No network requests.",
+      "requirements": "python3 (Xcode Command Line Tools).",
+      "minimumTingVersion": "0.8.1",
+      "sha256": "dc691a2b7b3d4a121ca4b4446ae3b0bf44b7d4b3e3d62544bec60f4f8ee9250d",
+      "icon": "xmark.octagon"
     }
   ]
 }
