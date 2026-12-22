@@ -404,6 +404,7 @@ struct SelectableText: NSViewRepresentable {
             let selection = view.selectedRange()
             let kept = Self.replaceChanged(storage, shown: view.shownText, with: text)
             view.shownText = text
+            storage.loadIcons()
             if selection.length > 0 {
                 // A selection outside the change stays, so live text that no longer changes can be copied.
                 if NSMaxRange(selection) <= kept.start {
@@ -473,6 +474,9 @@ extension SelectableText {
             guard let other = b[key] else { return false }
             if let color = value as? NSColor, let otherColor = other as? NSColor {
                 guard color.usingColorSpace(.sRGB) == otherColor.usingColorSpace(.sRGB) else { return false }
+            } else if let icon = value as? IconAttachment, let otherIcon = other as? IconAttachment {
+                // Each rendering makes new attachments too.
+                guard icon.looksLike(otherIcon) else { return false }
             } else if !(value as AnyObject).isEqual(other) {
                 return false
             }
@@ -490,7 +494,7 @@ private final class PlainCopyTextView: NSTextView {
 
     override func copy(_ sender: Any?) {
         let range = selectedRange()
-        let text = range.length == 0 ? plainText : (string as NSString).substring(with: range)
+        let text = range.length == 0 ? plainText : textStorage?.textWithIconNames(in: range) ?? ""
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }

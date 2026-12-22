@@ -199,6 +199,9 @@ struct ToastEnvironment {
             (panel.contentView as? ToastHostView)?.onClick = nil
             panel.ignoresMouseEvents = true
             panel.orderOut(nil)
+            // A hidden panel keeps rendering its content: the `.progress` indicator's
+            // TimelineView would tick at display rate and the capsule would keep its action.
+            panel.contentView = nil
             panels[id] = nil
         }
         guard !stack.isEmpty else { return }

@@ -266,8 +266,49 @@ Useful picker helpers:
 - `PickerSelection.move(selected, by: 1, count: results.count, allowsEmpty: false)` for ↑/↓ wrap-safe movement.
 - `FuzzyMatcher.filter(items, matching: query, texts: { [$0.title, $0.alias] })` for ranked filtering.
 - `QuietButtonStyle(palette: palette, prominent: false, height: 28)` for compact bordered or accent buttons.
+- `.disclosureGroupStyle(.fullRow)` on a `DisclosureGroup`: a click anywhere in the header row opens and closes it. The automatic macOS style reacts only to the chevron. The theme settings use it for `More colors`.
 - `GlyphButton(.close, label: "Dismiss", help: "Dismiss", palette: palette) { ... }` for inline icon actions.
 - `ToastController(theme: .shared)` for transient top-of-screen messages (see below).
+
+### Icons from data (`IconSource` + `IconView`)
+
+For a row whose icon comes from a script, a config file or JSON. Parsing is pure (BobukCore); the
+picture loads off the main thread when the view appears, so use it in a `LazyVStack` or `List`.
+
+```swift
+import BobukCore
+import BobukUI
+
+// "app:com.apple.mail", "file:/Applications/Mail.app", "base64:iVBORw0…", "🌐" or "globe"
+let icon = IconSource(text) ?? .placeholder   // a bad icon must not stop the list
+IconView(icon, size: 28)
+```
+
+- `file:` shows the Finder icon of the path, never the content of the file. `base64:` takes PNG or
+  JPEG, up to 64 KB of text. Web addresses are refused: showing text must not make a request.
+- A missing app or file and an unknown SF Symbol show a neutral sign of the same size.
+
+### Markdown (`MarkdownText` + `MarkdownRenderer`)
+
+One parser for output panels and chats. `MarkdownText` is pure (BobukCore); a chat reply is
+`ChatAssistantReply`, which reads it with `.chat`. For a text view:
+
+```swift
+let renderer = MarkdownRenderer(bodySize: 13, ink: .labelColor, muted: .secondaryLabelColor)
+textView.textStorage?.setAttributedString(renderer.render(markdown))
+textView.textStorage?.loadIcons()             // icons appear when loaded; the layout stays
+
+// copy(_:) of the text view: an icon is one attachment character
+storage.textWithIconNames(in: textView.selectedRange())
+// textView(_:clickedOnLink:at:): never opens a file, only shows it in Finder
+MarkdownLinkAction.follow(url)
+```
+
+- `![Mail](app:com.apple.mail)`, `![](<file:/Applications/Google Chrome.app>)`, `![](base64:…)` and
+  `![](globe)` are icons as high as the line (`IconSource`). `![](https://…)` is never loaded.
+- `.output` keeps program output literal where it can. `.chat` adds `~~strikethrough~~`, bare
+  addresses and entities, shows only the name of a link it refuses, and has no `---` headings, as
+  those flicker while a reply streams in.
 
 ### Toasts (`ToastController` + `ToastKind`)
 

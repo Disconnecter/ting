@@ -283,6 +283,7 @@ private struct ThemeRoleSpec: Identifiable {
                         colorRow(spec, bindings: bindings)
                     }
                 }
+                .disclosureGroupStyle(.fullRow)
             }
 
             LabeledContent("Preview") {
@@ -331,6 +332,9 @@ private struct ThemeRoleSpec: Identifiable {
                 ColorPicker(spec.title, selection: bindings.colorBinding(for: spec.role), supportsOpacity: false)
                     .labelsHidden()
             }
+            // A color well has no text baseline, so the row would put its name above the well's center.
+            // Half the cap height of the 13 pt body font below the center lines the two up.
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
         }
     }
 }
@@ -478,12 +482,12 @@ private struct ThemeRoleSpec: Identifiable {
                             detailColorRow(spec, bindings: bindings)
                         }
                     }
-                    .padding(.top, 8)
                 } label: {
                     Text("More colors")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(tokens.mutedColor)
                 }
+                .disclosureGroupStyle(.fullRow)
             }
 
             Rectangle().fill(tokens.strokeColor).frame(height: 1)

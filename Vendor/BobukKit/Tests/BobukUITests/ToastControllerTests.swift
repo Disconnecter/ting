@@ -349,6 +349,73 @@ import Testing
         #expect(clicks == 0)
     }
 
+    // MARK: Hidden panels drop their content
+
+    /// A hidden panel that kept its content would keep the `.progress` TimelineView ticking at
+    /// display rate and keep the click action. Every way out drops it; the next show works.
+    @Test func hideDropsThePanelContentAndShowWorksAgain() throws {
+        let world = offscreenWorld()
+        let toast = make(world)
+        var clicks: [String] = []
+        toast.show("Running Backup", indicator: .progress, duration: nil, onClick: { clicks.append("run") })
+        let panel = try #require(toast.windows.first)
+        #expect(panel.contentView is ToastHostView)
+        #expect(panel.isVisible)
+        toast.hide()
+        #expect(panel.contentView == nil)
+        #expect(!panel.isVisible)
+
+        toast.show("Backup finished", indicator: .success, onClick: { clicks.append("done") })
+        let again = try #require(toast.windows.first)
+        #expect(again.contentView is ToastHostView)
+        #expect(again.isVisible)
+        #expect(toast.isVisible)
+        click(again, at: try center(in: again))
+        #expect(clicks == ["done"])
+        #expect(again.contentView == nil)
+        #expect(!toast.isVisible)
+    }
+
+    @Test func timedHideDropsThePanelContent() throws {
+        let world = offscreenWorld()
+        let toast = make(world)
+        toast.show("Running Backup", indicator: .progress, duration: 2, onClick: {})
+        let panel = try #require(toast.windows.first)
+        world.input(at: 1001)
+        world.advance(to: 1003.5)
+        #expect(toast.entries.isEmpty)
+        #expect(panel.contentView == nil)
+        #expect(!panel.isVisible)
+
+        toast.show("Again", indicator: .progress, duration: nil)
+        let again = try #require(toast.windows.first)
+        #expect(again.contentView is ToastHostView)
+        #expect(again.isVisible)
+        toast.hide()
+    }
+
+    @Test func clickDropsThePanelContent() throws {
+        let world = offscreenWorld()
+        let toast = make(world)
+        var clicks = 0
+        toast.show("Running Backup", indicator: .progress, duration: nil, onClick: { clicks += 1 })
+        let panel = try #require(toast.windows.first)
+        click(panel, at: try center(in: panel))
+        #expect(clicks == 1)
+        #expect(toast.entries.isEmpty)
+        #expect(panel.contentView == nil)
+        #expect(!panel.isVisible)
+
+        var next = 0
+        toast.show("Running Sync", indicator: .progress, duration: nil, onClick: { next += 1 })
+        let again = try #require(toast.windows.first)
+        #expect(again.contentView is ToastHostView)
+        #expect(again.isVisible)
+        click(again, at: try center(in: again))
+        #expect(next == 1)
+        #expect(clicks == 1)
+    }
+
     @Test func indicatorsKeepTheCapsuleSize() {
         let sizes = [ToastIndicator.progress, .success, .failure].map { indicator in
             NSHostingView(rootView: ToastCapsule(message: "Backup Photos", indicator: indicator, palette: .bobukAmber)).fittingSize

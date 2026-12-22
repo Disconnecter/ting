@@ -7,80 +7,34 @@ import SwiftUI
 import Testing
 
 @MainActor struct AgentChatSessionTests {
-    @Test func markdownParserSeparatesBlocksWhilePreservingCode() {
-        let raw = """
-        # Title
-
-        Hello **world**.
-
-        - First item
-        - Second item
-
-        1. Step one
-
-        > Quoted note
-
-        ```swift
-        let x = 1
-        ```
-        """
-        let blocks = ChatMarkdownBlock.parse(raw)
-        #expect(blocks == [
-            .heading(level: 1, text: "Title"),
-            .paragraph("Hello **world**."),
-            .bullet("First item"),
-            .bullet("Second item"),
-            .ordered(number: "1", text: "Step one"),
-            .quote("Quoted note"),
-            .code(language: "swift", code: "let x = 1"),
-        ])
-    }
-
-    @Test func markdownParserHandlesTablesAndHorizontalRules() {
-        let raw = """
-        ---
-
-        | Agent | Status |
-        | --- | --- |
-        | Antigravity | Ready |
-        | Kimi | Ready |
-        """
-        let blocks = ChatMarkdownBlock.parse(raw)
-        #expect(blocks == [
-            .rule,
-            .table(headers: ["Agent", "Status"], rows: [["Antigravity", "Ready"], ["Kimi", "Ready"]]),
-        ])
-    }
-
-    @Test func assistantReplyMarkdownKeepsListsCodeAndInlineBold() {
-        let raw = """
-        Use **bold** and `code`.
-
-        - First **step**
-        * Second step
-        2. Numbered
-
-        ```bash
-        - not a list
-        **not bold**
-        ```
-        """
-        #expect(ChatMarkdownBlock.parse(raw) == [
-            .paragraph("Use **bold** and `code`."),
-            .bullet("First **step**"),
-            .bullet("Second step"),
-            .ordered(number: "2", text: "Numbered"),
-            .code(language: "bash", code: "- not a list\n**not bold**"),
-        ])
-
-        let inline = ChatMarkdownView.inlineMarkdown("Use **bold** and `code`.")
-        #expect(String(inline.characters) == "Use bold and code.")
-        let bold = inline.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
-        #expect(bold.map { String(inline[$0.range].characters) } == ["bold"])
-        let code = inline.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }
-        #expect(code.map { String(inline[$0.range].characters) } == ["code"])
+    @Test func replyTextKeepsItsStylesAndLinks() throws {
+        func chat(_ text: String) -> AttributedString { ChatMarkdownView.attributed(MarkdownText.inline(text, options: .chat)) }
+        func parts(_ text: AttributedString, _ intent: InlinePresentationIntent) -> [String] {
+            text.runs.filter { $0.inlinePresentationIntent?.contains(intent) == true }.map { String(text[$0.range].characters) }
+        }
+        let text = chat("Use **bold**, *it*, ~~old~~ and `code` at https://example.com.")
+        #expect(String(text.characters) == "Use bold, it, old and code at https://example.com.")
+        #expect(parts(text, .stronglyEmphasized) == ["bold"])
+        #expect(parts(text, .emphasized) == ["it"])
+        #expect(parts(text, .strikethrough) == ["old"])
+        #expect(parts(text, .code) == ["code"])
+        #expect(text.runs.compactMap(\.link) == [try #require(URL(string: "https://example.com"))])
         // A broken marker stays visible instead of dropping the text.
-        #expect(String(ChatMarkdownView.inlineMarkdown("2 ** 3 = 8").characters) == "2 ** 3 = 8")
+        #expect(String(chat("2 ** 3 = 8").characters) == "2 ** 3 = 8")
+    }
+
+    @Test func replyLoadsPicturesOfEveryBlock() {
+        let blocks = MarkdownText.parse("""
+        # ![](app:a.b)
+
+        - ![](app:c.d) ![](globe)
+
+        | ![](file:/x) | ![x](app:) |
+        |---|---|
+        | ![](app:e.f) | `![](app:no.no)` |
+        """, options: .chat)
+        #expect(ChatMarkdownView.pictures(in: blocks) ==
+            [.app(bundleID: "a.b"), .app(bundleID: "c.d"), .file(path: "/x"), .app(bundleID: "e.f")])
     }
 
     @Test func assistantReplyRendersAtTheChatTextScale() {

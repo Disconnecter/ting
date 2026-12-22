@@ -181,6 +181,15 @@ import BobukUpdates
     ```swift
     let folder = "Invoices/\\(year)-\\(month)"
     ```
+
+    | App | Memory |
+    |---|---:|
+    | ![Finder](app:com.apple.finder) Finder | 412 MB |
+    | ![](terminal) node | 98 MB |
+    | ![](app:no.such.app) Missing | 1 MB |
+
+    - A list
+      - with a nested item, ~~old~~ text and https://example.com
     """
     let content = VStack(alignment: .leading, spacing: 18) {
         ChatAssistantReply(markdown: sample, tokens: tokens, onRegenerate: {})
@@ -200,6 +209,8 @@ import BobukUpdates
     window.contentView = hosting
     hosting.setFrameSize(size)
     hosting.layoutSubtreeIfNeeded()
+    // The icons of the table load in the background.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw CocoaError(.fileWriteUnknown) }
     hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
     guard let data = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }

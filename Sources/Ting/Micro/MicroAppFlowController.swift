@@ -242,7 +242,7 @@ final class MicroAppFlowController: NSObject {
         self.approvals = approvals ?? MicroAppApprovalStore()
         self.values = values ?? MicroAppValueStore()
         self.linkNotice = linkNotice ?? MicroAppLinkNoticeStore()
-        self.linkOpener = linkOpener ?? MicroAppFlowController.follow
+        self.linkOpener = linkOpener ?? { MarkdownLinkAction.follow($0) }
         self.runner = runner
         self.pasteboard = pasteboard
         self.presentsWindow = presentsWindow
@@ -674,25 +674,6 @@ final class MicroAppFlowController: NSObject {
     /// Cancel in the warning: the link is not followed, and the warning shows on the next click.
     func cancelLink() {
         session.pendingLink = nil
-    }
-
-    /// Web and mail links open; a folder opens in Finder; any other file is shown selected in Finder.
-    private static func follow(_ url: URL) {
-        let workspace = NSWorkspace.shared
-        let action = MarkdownLinkAction.of(url) { url in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
-                && !workspace.isFilePackage(atPath: url.path)
-        }
-        switch action {
-        case .open(let url):
-            workspace.open(url)
-        case .showFolder(let url):
-            workspace.selectFile(nil, inFileViewerRootedAtPath: url.path)
-        case .revealFile(let url):
-            guard FileManager.default.fileExists(atPath: url.path) else { NSSound.beep(); return }
-            workspace.activateFileViewerSelecting([url])
-        }
     }
 
     private func copyAll(_ content: MicroAppPanelContent) {

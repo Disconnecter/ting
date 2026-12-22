@@ -70,7 +70,7 @@ final class MicroAppOutputRendererTests: XCTestCase {
         // Every row has the same stops, so the numbers end at one right edge past the longest label.
         let tabs = try tabStops(of: "Words", in: rendered)
         XCTAssertEqual(try tabStops(of: "Characters", in: rendered), tabs)
-        let labelWidth = MicroAppOutputRenderer.spansString([MarkdownSpan("Characters")]).size().width
+        let labelWidth = MicroAppOutputRenderer.markdownRenderer().spans([MarkdownSpan("Characters")]).size().width
         XCTAssertGreaterThan(tabs[1].location, tabs[0].location + labelWidth)
         // Enter copies the result as it is.
         XCTAssertEqual(content.plainText, content.text)
@@ -204,5 +204,27 @@ final class MicroAppOutputRendererTests: XCTestCase {
         XCTAssertEqual((md.attribute(.font, at: headingRange.location, effectiveRange: nil) as? NSFont)?.pointSize, 25)
         XCTAssertEqual((md.attribute(.font, at: bodyRange.location, effectiveRange: nil) as? NSFont)?.pointSize, 18)
         XCTAssertEqual((md.attribute(.font, at: inlineCodeRange.location, effectiveRange: nil) as? NSFont)?.pointSize, 17)
+    }
+
+    func testIconsAreDrawnOnlyInMarkdown() throws {
+        let source = "| ![Mail](app:com.apple.mail) Mail | 1 |\n|---|---|\n| ![](globe) Web | 2 |"
+        let rendered = MicroAppOutputRenderer.render(source, style: .markdown)
+        XCTAssertEqual(rendered.string, "\t\u{FFFC} Mail\t1\n\t\u{FFFC} Web\t2")
+        XCTAssertEqual(rendered.textWithIconNames(in: NSRange(location: 0, length: 7)), "\tMail Mail")
+        for style in [MicroApp.OutputStyle.text, .code, .console] {
+            XCTAssertEqual(MicroAppOutputRenderer.render(source, style: style).string, source)
+        }
+    }
+
+    /// Live output renders its whole text again: what did not change, icons included, stays in place.
+    func testNewLiveTextKeepsTheIconsBeforeIt() throws {
+        let first = MicroAppOutputRenderer.render("![](app:com.apple.mail) one\n\ntwo", style: .markdown)
+        let second = MicroAppOutputRenderer.render("![](app:com.apple.mail) one\n\ntwo three", style: .markdown)
+        let storage = NSTextStorage(attributedString: first)
+        let kept = SelectableText.replaceChanged(storage, shown: first, with: second)
+        XCTAssertGreaterThan(kept.start, 5)
+        XCTAssertEqual(storage.string, second.string)
+        XCTAssertTrue(storage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment
+            === first.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
     }
 }

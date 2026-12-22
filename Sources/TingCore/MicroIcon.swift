@@ -15,16 +15,11 @@ public enum MicroIcon: Equatable, Sendable {
     /// `nil` when `text` is neither one character nor shaped like an SF Symbol name.
     public init?(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.count == 1 {
-            // One character can be any number of combining marks, or only an invisible one.
-            let scalars = text.unicodeScalars
-            let invisible: Set<Unicode.GeneralCategory> = [.format, .control, .nonspacingMark, .enclosingMark]
-            guard scalars.count <= 16, scalars.contains(where: { !invisible.contains($0.properties.generalCategory) }) else { return nil }
-            self = .glyph(text)
-        } else if (2...64).contains(text.count), text.allSatisfy({ $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == ".") }) {
-            self = .symbol(text)
-        } else {
-            return nil
+        // The rules of a `choose` icon, without its app:, file: and base64: forms.
+        switch IconSource.character(text) ?? IconSource.symbolName(text) {
+        case .glyph(let glyph): self = .glyph(glyph)
+        case .symbol(let name): self = .symbol(name)
+        default: return nil
         }
     }
 }

@@ -26,11 +26,14 @@ recipes, exact API signatures, and known macOS/Swift 6 pitfalls — also vendore
 | Grow a panel with its content, top edge fixed | `window.fitHeight(to:)`, `PanelPlacement.resize` | BobukUI / BobukCore |
 | Line icons (close, terminate Q, back, download, lock, reload, plus, check, settings…) | `Glyph`, `GlyphView` (AppKit), `GlyphImage` (SwiftUI) | BobukUI |
 | An icon action inside content (dismiss a card, remove a row) | `GlyphButton` (SwiftUI; square or `width:height:glyphSize:hoverFill:`, separate `help:`) | BobukUI |
+| An icon that comes from data as one string: `app:<bundle id>`, `file:<path>`, `base64:<PNG or JPEG>`, an emoji or an SF Symbol name | `IconSource(text) ?? .placeholder`, `IconView(source, size:)`, `IconStore` (background loading, bounded cache) | BobukCore / BobukUI |
+| Markdown: parse it, show it in a text view with aligned tables, links and `![name](app:…)` icons | `MarkdownText.parse(_:options:)` (`.output`, `.chat`), `MarkdownRenderer`, `NSTextStorage.loadIcons()`, `textWithIconNames(in:)`, `MarkdownLinkAction.follow` | BobukCore / BobukUI |
 | Picker rows, badges, search field, shortcut hints (+ optional Settings gear), panel frame | `PickerRow`, `PickerBadge`, `PickerSearchField`, `ShortcutFooter(..., onSettings:)`, `.pickerPanel` (SwiftUI), `PickerSurfaceView` (AppKit panels); text size: `\.panelTextScale`, `.scaledFont(size:)` | BobukUI |
 | Light/dark colors from hex, the shared amber palette | `NSColor.dynamic(light:dark:)`, `BobukColors`, `PickerPalette.bobukAmber` | BobukUI |
 | App-wide Light/Dark/System setting | `AppearanceChoice` (`apply()`, `stored(in:key:)`) | BobukUI |
 | Color themes: 18 multi-color presets, 10 customizable color roles, WCAG contrast tokens, live store & Settings UI | `RGB`, `ThemeColorRole`, `ThemePreset`, `ThemeColors`, `ThemePaletteConfig`, `ThemeTokens`, `ThemeStore`, `ThemedSection`, `ThemeSettingsSection`, `ThemeSettingsFormRows`, `ThemeSwatchStrip`, `ThemePreview`, `.themedSurface(_:)`, `ChromeWindow.bindTheme`, `BobukPanel.bindTheme` | BobukCore / BobukUI |
 | Small bordered or accent button, mono caps label | `QuietButtonStyle(palette:prominent:)`, `MonoLabel` | BobukUI |
+| `DisclosureGroup` that opens from its whole header row, not only from the chevron | `.disclosureGroupStyle(.fullRow)` (`FullRowDisclosureStyle`) | BobukUI |
 | A short message near the top of the screen: waits for the user's next input, then 3 s (confirmation) or 6 s (warning, error); up to three stacked; optionally clickable, persistent or with a running/done indicator | `ToastController.show(_:kind:indicator:duration:onClick:)`, `ToastKind`, `ToastIndicator`; rules in `ToastStack` | BobukUI / BobukCore |
 | Global hotkey (no Accessibility permission) | `GlobalHotkeyCenter(signature:)` | BobukSystem |
 | Hotkey strings `option+shift+cmd+f`, key names, modifier taps | `Hotkey`, `KeyCodes`, `ModifierSet`, `ModifierTapDetector` | BobukCore |

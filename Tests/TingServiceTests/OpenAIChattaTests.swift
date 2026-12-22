@@ -135,7 +135,7 @@ final class OpenAIChattaTests: XCTestCase {
         let live = transcriptReply(streaming)
         XCTAssertEqual(live.markdown, OpenAIChatStub.streamedMarkdown[0])
         XCTAssertEqual(live.status, "GENERATING · TEST-MODEL")
-        assertFormatted(live.markdown, blocks: [.paragraph("Here is **bold** text:")], bold: ["bold"])
+        assertFormatted(live.markdown, blocks: [.paragraph([MarkdownSpan("Here is "), MarkdownSpan("bold", bold: true), MarkdownSpan(" text:")])], bold: ["bold"])
         OpenAIChatStub.openGate()
         await chat.waitForReply()
         XCTAssertNil(chat.error)
@@ -145,8 +145,9 @@ final class OpenAIChattaTests: XCTestCase {
         let finished = transcriptReply(try XCTUnwrap(chat.transcript.last))
         XCTAssertEqual(finished.markdown, streamed)
         XCTAssertNil(finished.status)
-        assertFormatted(streamed, blocks: [.paragraph("Here is **bold** text:"), .bullet("one"), .bullet("two"),
-                                           .code(language: "swift", code: "let x = 1")], bold: ["bold"])
+        assertFormatted(streamed, blocks: [.paragraph([MarkdownSpan("Here is "), MarkdownSpan("bold", bold: true), MarkdownSpan(" text:")]), .list([MarkdownListItem(marker: .bullet, spans: [MarkdownSpan("one")]),
+                                                  MarkdownListItem(marker: .bullet, spans: [MarkdownSpan("two")])]),
+                                           .code(language: "swift", text: "let x = 1")], bold: ["bold"])
         XCTAssertEqual(OpenAIChatStub.requests.last?.authorization, "Bearer gated-key")
 
         // A completed (non-streaming) reply, sent with the earlier turns.
@@ -159,8 +160,9 @@ final class OpenAIChattaTests: XCTestCase {
         let reply = transcriptReply(try XCTUnwrap(chat.transcript.last))
         XCTAssertEqual(reply.markdown, OpenAIChatStub.completedMarkdown)
         XCTAssertNil(reply.status)
-        assertFormatted(reply.markdown, blocks: [.heading(level: 1, text: "Done"),
-                                                 .paragraph("A *completed* reply with `code`.")])
+        assertFormatted(reply.markdown, blocks: [.heading(level: 1, spans: [MarkdownSpan("Done")]),
+                                                 .paragraph([MarkdownSpan("A "), MarkdownSpan("completed", italic: true),
+                                                             MarkdownSpan(" reply with "), MarkdownSpan("code", code: true), MarkdownSpan(".")])])
         let sent = try XCTUnwrap(OpenAIChatStub.requests.last?.body)
         let sentMessages = try XCTUnwrap((JSONSerialization.jsonObject(with: sent) as? [String: Any])?["messages"] as? [[String: String]])
         XCTAssertEqual(sentMessages.map { $0["content"] ?? "" }, ["Show me *markdown*", streamed, "Second prompt"])
@@ -625,19 +627,19 @@ func transcriptReply(_ turn: OpenAIChatSession.Turn, model: String = "test-model
 }
 
 /// The reply is shown as Markdown: blocks and inline styles, not the raw marker characters.
-func assertFormatted(_ markdown: String, blocks expected: [ChatMarkdownBlock], bold: [String] = [],
+func assertFormatted(_ markdown: String, blocks expected: [MarkdownBlock], bold: [String] = [],
                      file: StaticString = #filePath, line: UInt = #line) {
-    let blocks = ChatMarkdownBlock.parse(markdown)
+    let blocks = MarkdownText.parse(markdown, options: .chat)
     XCTAssertEqual(blocks, expected, file: file, line: line)
     var strong: [String] = []
     for block in blocks {
-        let text: String
+        let spans: [MarkdownSpan]
         switch block {
-        case .paragraph(let value), .bullet(let value): text = value
-        case .heading(_, let value): text = value
+        case .paragraph(let value), .heading(_, let value): spans = value
+        case .list(let items): spans = items.flatMap(\.spans)
         default: continue
         }
-        let inline = ChatMarkdownView.inlineMarkdown(text)
+        let inline = ChatMarkdownView.attributed(spans)
         XCTAssertFalse(String(inline.characters).contains("**"), file: file, line: line)
         strong += inline.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
             .map { String(inline[$0.range].characters) }

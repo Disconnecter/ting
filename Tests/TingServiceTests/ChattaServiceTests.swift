@@ -101,8 +101,9 @@ final class ChattaServiceTests: XCTestCase {
         let reply = transcriptReply(try XCTUnwrap(chat.transcript.last))
         XCTAssertEqual(reply.markdown, OpenAIChatStub.completedMarkdown)
         XCTAssertNil(reply.status)
-        assertFormatted(reply.markdown, blocks: [.heading(level: 1, text: "Done"),
-                                                 .paragraph("A *completed* reply with `code`.")])
+        assertFormatted(reply.markdown, blocks: [.heading(level: 1, spans: [MarkdownSpan("Done")]),
+                                                 .paragraph([MarkdownSpan("A "), MarkdownSpan("completed", italic: true),
+                                                             MarkdownSpan(" reply with "), MarkdownSpan("code", code: true), MarkdownSpan(".")])])
         win.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(win.frame.size, initialSize)
         // ↑/↓ recall in the direct composer; a new chat keeps the history, as ACP does.
