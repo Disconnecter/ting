@@ -183,7 +183,7 @@ final class LaunchaController: NSObject {
     func panelActions() -> [PanelMenuAction] {
         LaunchaView.actions(model: model, onActivate: { [weak self] reveal in self?.activate(reveal: reveal) },
                             onEditShortcut: { [weak self] row in self?.editShortcut(for: row) },
-                            onDismiss: { [weak self] in self?.close() })
+                            onDismiss: { [weak self] in self?.close(keepSearch: false) })
     }
 
     /// Tests exercise the controller without showing a window or taking keyboard focus.
@@ -218,6 +218,7 @@ final class LaunchaController: NSObject {
         model.shortcutsEnabled = config.launcha.shortcuts
         model.quicklinks = config.quicklinks
         model.runningApps = config.launcha.runningApps
+        model.keepSearchFor = TimeInterval(config.launcha.keepSearchFor)
         model.appSwitching = config.launcha.appSwitching
         model.fileLayoutSwap = config.launcha.fileLayoutSwap
         model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
@@ -260,10 +261,13 @@ final class LaunchaController: NSObject {
         TingLog.windows.notice("launcha shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
     }
 
-    func close() {
+    /// Hides launcha. A focus loss, its hotkey, the leader or another panel keep the search for
+    /// `launcha.keepSearchFor`; Esc, ⌘W and the Close action pass `keepSearch: false`, as an open does.
+    func close(keepSearch: Bool = true) {
         chrome.shortcutEditor?.cancel()
+        // First: the focus loss of hiding then finds launcha closed and keeps nothing on its own.
+        model.close(keepSearch: keepSearch)
         hidePanel()
-        model.close()
     }
 
     /// After sleep, an unlock or a change of screens. The panel is kept: `open()` places it on the
@@ -404,9 +408,9 @@ final class LaunchaController: NSObject {
             if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
         }
         // Focus loss, Esc and ⌘W close the open launcher (not while a menu tracks over it).
-        panel.onDismiss = { [weak self] _ in
+        panel.onDismiss = { [weak self] reason in
             guard let self, self.isOpen else { return }
-            self.close()
+            self.close(keepSearch: reason == .resignedKey)
         }
         panel.onReveal = { [weak self] in self?.activate(reveal: true) }
         panel.onMove = { [weak self] delta in self?.model.moveSelection(by: delta) }
@@ -425,7 +429,7 @@ final class LaunchaController: NSObject {
         }
         let view = LaunchaView(model: model, chrome: chrome,
                                onActivate: { [weak self] reveal in self?.activate(reveal: reveal) },
-                               onDismiss: { [weak self] in self?.close() },
+                               onDismiss: { [weak self] in self?.close(keepSearch: false) },
                                onEditShortcut: { [weak self] row in self?.editShortcut(for: row) },
                                onShowActions: { [weak self] in self?.onShowActions?() },
                                onCardHeight: { [weak self, weak panel] height in

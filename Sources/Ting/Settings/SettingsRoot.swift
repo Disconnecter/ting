@@ -461,6 +461,13 @@ private struct LaunchaSettingsSection: View {
                 }
             }
             .disabled(!launcha.doubleTap)
+            LabeledContent("Keep search after closing") {
+                Stepper(value: model.binding(\.launcha.keepSearchFor), in: LaunchaSettings.keepSearchForRange, step: 5) {
+                    Text(launcha.keepSearchFor == 0 ? "Off" : "\(launcha.keepSearchFor) s").monospacedDigit()
+                }
+            }
+            Text("Reopened within this time, launcha shows the last query, selected, and the selected result. Esc and opening a result start fresh. Off starts empty every time.")
+                .font(.caption).foregroundStyle(.secondary)
             SettingsToggle("Calculate in launcha", detail: "Try 2*(3+4). Return copies the result.",
                            isOn: model.binding(\.launcha.calculator))
             SettingsToggle("Convert in launcha", detail: "Units, number bases and dates. Try 5 yd to m or now + 2 days.",

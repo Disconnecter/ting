@@ -321,6 +321,78 @@ final class LaunchaModelTests: XCTestCase {
         model.close()
     }
 
+    func testKeptSearchComesBackWithinTimeAndOnlyAfterAFocusLoss() async throws {
+        let apps = root.appendingPathComponent("Applications")
+        try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        _ = try app("Alpha", id: "io.bobuk.Alpha", in: apps)
+        _ = try app("Alpine", id: "io.bobuk.Alpine", in: apps)
+        let report = root.appendingPathComponent("Projects/alpha-report.txt")
+        try FileManager.default.createDirectory(at: report.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: report)
+        let fixture = try makeModel(files: [report])
+        let model = fixture.model
+        var time: TimeInterval = 1000
+        model.now = { time }
+        model.keepSearchFor = 30
+        model.open()
+        try await wait("index") { model.hasIndex }
+        model.query = "alp"
+        try await wait("files") { model.rows.contains(where: \.isFile) }
+
+        // A selected app comes back with its query, within the time.
+        model.moveSelection(by: 1)
+        let app = try XCTUnwrap(model.selectedRow)
+        XCTAssertFalse(app.isFile)
+        model.close(keepSearch: true)
+        time += 30
+        model.open()
+        XCTAssertEqual(model.query, "alp")
+        XCTAssertEqual(model.selectedRow?.id, app.id)
+
+        // A selected file is selected again once Spotlight lists it.
+        model.selectFirstFile()
+        try await wait("file selected") { model.selectedRow?.kind == .file(report) }
+        model.close(keepSearch: true)
+        time += 5
+        model.open()
+        XCTAssertEqual(model.query, "alp")
+        try await wait("kept file selected") { model.selectedRow?.kind == .file(report) }
+
+        // Past the time, the next open starts empty.
+        model.close(keepSearch: true)
+        time += 30.5
+        model.open()
+        XCTAssertEqual(model.query, "")
+        XCTAssertEqual(model.selection, 0)
+
+        // Esc (no keep) drops it, and so does opening a result.
+        model.query = "alp"
+        model.close(keepSearch: false)
+        model.open()
+        XCTAssertEqual(model.query, "")
+        model.query = "alpha"
+        _ = await model.activateSelection()
+        model.open()
+        XCTAssertEqual(model.query, "")
+
+        // A kept search is used once: an Esc after it does not bring it back.
+        model.query = "alp"
+        model.close(keepSearch: true)
+        model.open()
+        XCTAssertEqual(model.query, "alp")
+        model.close(keepSearch: false)
+        model.open()
+        XCTAssertEqual(model.query, "")
+
+        // Off (0) keeps nothing.
+        model.keepSearchFor = 0
+        model.query = "alp"
+        model.close(keepSearch: true)
+        model.open()
+        XCTAssertEqual(model.query, "")
+        model.close()
+    }
+
     func testIncompleteAndFailedStatesAreShown() async throws {
         let fixture = try makeModel(files: [])
         let model = fixture.model
