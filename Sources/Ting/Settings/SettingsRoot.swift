@@ -466,7 +466,7 @@ private struct LaunchaSettingsSection: View {
                     Text(launcha.keepSearchFor == 0 ? "Off" : "\(launcha.keepSearchFor) s").monospacedDigit()
                 }
             }
-            Text("Reopened within this time, launcha shows the last query, selected, and the selected result. Esc and opening a result start fresh. Off starts empty every time.")
+            Text("After a click elsewhere, launcha's hotkey, the leader or another Ting panel closes it, launcha reopened within this time shows the last query, selected, and the selected result. Closing it with Esc, ⌘W or Close, or opening a result, starts empty. Off always starts empty.")
                 .font(.caption).foregroundStyle(.secondary)
             SettingsToggle("Calculate in launcha", detail: "Try 2*(3+4). Return copies the result.",
                            isOn: model.binding(\.launcha.calculator))

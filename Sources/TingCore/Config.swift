@@ -229,8 +229,9 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// Lists open windows whose title or app matches the query, below the apps. On by default;
     /// needs Accessibility, and without it launcha never reads windows.
     public var windows: Bool = true
-    /// Seconds launcha keeps its query and selection after it closes without Esc or an open; reopened
-    /// within that time, it shows them with the query selected. 0 (default) starts empty every time.
+    /// Seconds launcha keeps its query and selection after a click elsewhere, its hotkey, the leader or
+    /// another Ting panel closes it; reopened within that time, it shows them with the query selected.
+    /// 0 (default) starts empty every time.
     public var keepSearchFor: Int = 0
 
     public init() {}

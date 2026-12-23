@@ -432,10 +432,10 @@ final class LaunchaModel {
     @ObservationIgnored private var spotlightQuery: String?
     /// The user put the selection on a file (⌘↓, arrows): it stays on files while the query changes.
     @ObservationIgnored private var followsFiles = false
-    /// Seconds a closed search is kept (`launcha.keepSearchFor`); 0 starts every open empty.
-    @ObservationIgnored var keepSearchFor: TimeInterval = 0
-    /// Monotonic seconds; a fake clock in tests.
-    @ObservationIgnored var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    /// How long a closed search is kept (`launcha.keepSearchFor`); 0 starts every open empty.
+    @ObservationIgnored var keepSearchFor: Duration = .zero
+    /// A clock that also runs while the Mac sleeps; a fake one in tests.
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     /// The search a close kept, with the time it closed.
     @ObservationIgnored private var keptSearch: KeptSearch?
     /// The row selected when the kept search closed: selected again once it is listed (files come later).
@@ -445,7 +445,7 @@ final class LaunchaModel {
         var query: String
         var selectionID: LaunchaRow.ID?
         var followsFiles: Bool
-        var closedAt: TimeInterval
+        var closedAt: ContinuousClock.Instant
     }
     /// The last finished file results, shown narrowed to the current query until Spotlight
     /// answers it, so file rows do not vanish on every keystroke.
@@ -511,11 +511,11 @@ final class LaunchaModel {
         loadHistory()
     }
 
-    /// Starts a session: empty, or with the search kept by the last close when it closed less than
+    /// Starts a session: empty, or with the search kept by the last close when that was at most
     /// `keepSearchFor` ago. The search field selects the kept query, so typing replaces it.
     func open() {
         guard !isOpen else { return }
-        let kept = keptSearch.flatMap { now() - $0.closedAt <= keepSearchFor ? $0 : nil }
+        let kept = keptSearch.flatMap { keepSearchFor > .zero && $0.closedAt.duration(to: now()) <= keepSearchFor ? $0 : nil }
         keptSearch = nil
         // Set while closed, so the query change does not search before the session is ready.
         query = kept?.query ?? ""
@@ -547,7 +547,7 @@ final class LaunchaModel {
     /// `keepSearch` and `keepSearchFor` above zero, the query and selection are kept for the next open.
     func close(keepSearch: Bool = false) {
         guard isOpen else { return }
-        keptSearch = keepSearch && keepSearchFor > 0
+        keptSearch = keepSearch && keepSearchFor > .zero
             ? KeptSearch(query: query, selectionID: selectedRow?.id, followsFiles: followsFiles, closedAt: now())
             : nil
         restoringSelectionID = nil
@@ -567,6 +567,9 @@ final class LaunchaModel {
         }
         selection = 0
     }
+
+    /// Drops a search kept by an earlier close: the next open starts empty.
+    func forgetSearch() { keptSearch = nil }
 
     /// The micro-apps to list, with the folder their files are in. Redraws an open list.
     func setMicroApps(_ candidates: [LaunchaMicroCandidate], folder: URL) {
@@ -624,7 +627,7 @@ final class LaunchaModel {
         // Resolve a window switch before close(): it forgets the elements the switch needs.
         var switchToWindow: WindowSwitchAction?
         if !reveal, case .window(let window) = row.kind { switchToWindow = windowSource.switcher(for: window) }
-        // Closed first, so the focus loss of hiding the panel does not keep this search.
+        // Before the panel hides: its focus loss must find launcha already closed.
         close()
         onRequestClose?()
         if reveal, let revealURL { return opener.reveal(revealURL) }
@@ -827,7 +830,9 @@ final class LaunchaModel {
     /// (see `wantsFiles`). Cancels Spotlight as soon as the query no longer wants files.
     private func recompute(keepSelection: Bool) {
         guard isOpen else { return }
-        let previous = restoringSelectionID ?? (keepSelection ? selectedRow?.id : nil)
+        let current = keepSelection ? selectedRow?.id : nil
+        // Read here: starting Spotlight below reports back at once and recomputes inside this call.
+        let restoring = restoringSelectionID
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var entries: [LaunchaEntry] = []
         if clipbawdEnabled { entries.append(.clipbawd) }
@@ -884,10 +889,16 @@ final class LaunchaModel {
             rows = nextRows
             rowsVersion += 1
         }
+        func index(of id: LaunchaRow.ID?) -> Int? {
+            guard let id else { return nil }
+            return rows.firstIndex { $0.id == id && (!followsFiles || $0.isFile) }
+        }
         let nextSelection: Int
-        if let previous, let index = rows.firstIndex(where: { $0.id == previous }), !followsFiles || rows[index].isFile {
-            nextSelection = index
-            if previous == restoringSelectionID { restoringSelectionID = nil }
+        if let restored = index(of: restoring) {
+            nextSelection = restored
+            restoringSelectionID = nil
+        } else if let kept = index(of: current) {
+            nextSelection = kept
         } else if followsFiles, let firstFile = firstFileIndex {
             nextSelection = firstFile
         } else {

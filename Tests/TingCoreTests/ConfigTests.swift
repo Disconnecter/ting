@@ -336,7 +336,7 @@ import Testing
         config.microApps = settings
         #expect(try ConfigCodec.decode(ConfigCodec.encode(config)).microApps.keepPanelsFor == expected)
     }
-    @Test(arguments: [(-1, 0), (0, 0), (45, 45), (180, 180), (181, 180)])
+    @Test(arguments: [(-100, 0), (-1, 0), (0, 0), (1, 1), (45, 45), (179, 179), (180, 180), (181, 180), (86_400, 180)])
     func keepSearchForClamping(_ value: Int, _ expected: Int) throws {
         let settings = try decode(#"{"launcha":{"keepSearchFor":\#(value)}}"#).launcha
         #expect(settings.keepSearchFor == expected)
@@ -345,7 +345,9 @@ import Testing
         #expect(try ConfigCodec.decode(ConfigCodec.encode(config)).launcha.keepSearchFor == expected)
     }
     @Test func keepSearchForDefaultsToOff() throws {
+        #expect(LaunchaSettings.keepSearchForRange == 0...180)
         #expect(LaunchaSettings().keepSearchFor == 0)
+        #expect(try decode("{}").launcha.keepSearchFor == 0)
         #expect(try decode(#"{"launcha":{}}"#).launcha.keepSearchFor == 0)
     }
     @Test func keepPanelsForDefaultAndEncoding() throws {
