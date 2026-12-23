@@ -852,7 +852,8 @@ final class MicroAppFlowController: NSObject {
 
     // MARK: Kept flow
 
-    /// launcha's hotkey or double tap on the shown panel: hides it as a focus loss would.
+    /// launcha's hotkey or double tap on the shown panel: acts as a focus loss, so an approval closes
+    /// refused and, with `keepPanelsFor`, any other panel hides and is kept. Nothing when already kept or closed.
     func hide() {
         dismiss(.resignedKey)
     }

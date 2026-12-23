@@ -146,8 +146,8 @@ final class AppModel {
     @ObservationIgnored let accessibility: AccessibilityWindowController
     /// Held-key guard for the launcha hotkey: a repeat while held never toggles twice.
     @ObservationIgnored private var launchaKey = LeaderDoubleTap(isEnabled: false)
-    /// A micro-app panel was on screen when the leader menu was closed and the leader went down: a double
-    /// tap from there hides the panel instead of bringing it back.
+    /// A micro-app panel was on screen when the leader went down with selecta closed: a double tap that
+    /// began there hides or refuses that panel and never opens launcha, whatever the first tap did to it.
     @ObservationIgnored private var microOnScreenAtLeaderTap = false
     @ObservationIgnored private var clipbawdKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var chattaKey = LeaderDoubleTap(isEnabled: false)
@@ -454,7 +454,8 @@ final class AppModel {
         leader.onRun = { [weak self] item in self?.run(item) }
         leader.onDoubleTap = { [weak self] in
             guard let self else { return }
-            // The first tap's selecta may already have hidden the panel, so its state before that tap counts.
+            // The first tap makes selecta key at once, even while `showDelay` keeps it invisible, so the panel
+            // has already lost focus: its state before that tap counts.
             guard !self.toggleMicroFlow(wasOnScreen: self.microOnScreenAtLeaderTap) else { return }
             self.launcha.open()
         }
@@ -1346,11 +1347,15 @@ final class AppModel {
         launcha.open()
     }
 
-    /// launcha's hotkey and double tap with `microApps.keepPanelsFor` above zero: a micro-app panel on
-    /// screen hides and its flow is kept, as on a focus loss; a kept flow comes back. launcha opens only
-    /// when there is no flow (Esc closed it, or its time ran out). false then.
+    /// launcha's hotkey and double tap with `microApps.keepPanelsFor` above zero toggle a visible or kept
+    /// micro-app panel. A gesture that began with a visible panel is used up by it: the panel hides and its
+    /// flow is kept, or an approval is refused and closed, also when the first tap's focus loss or the end of
+    /// the run has already closed the flow. A kept panel comes back. false when there was neither, so launcha
+    /// opens: also over a live run without a panel (before `runningPanelDelay`, `running_panel: toast`, after
+    /// a `keys` or `paste` step).
     private func toggleMicroFlow(wasOnScreen: Bool) -> Bool {
-        guard wasOnScreen, microFlow.isOpen, microFlow.keepPanelsFor > .zero else { return restoreMicroFlow() }
+        guard wasOnScreen, microFlow.keepPanelsFor > .zero else { return restoreMicroFlow() }
+        // Does nothing when the flow is already kept or closed.
         microFlow.hide()
         return true
     }

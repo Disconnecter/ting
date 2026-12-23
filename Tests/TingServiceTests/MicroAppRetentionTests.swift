@@ -104,12 +104,14 @@ final class MicroAppRetentionTests: XCTestCase {
         let pasteboard: NSPasteboard
         let approvals: MicroAppApprovalStore
         let store: ConfigStore
+        let keyboard: FakeKeyboard
     }
 
     private static let files = [
         "demo.yaml": "format: ting.microapp/2\ndescription: Demo.\ninput: none\nsteps:\n  - text: demo\noutput:\n  to: [panel]\n",
         "other.yaml": "format: ting.microapp/2\ndescription: Other.\ninput: none\nsteps:\n  - text: other\noutput:\n  to: [panel]\n",
         "copy.yaml": "format: ting.microapp/2\ndescription: Copy.\ninput: none\nsteps:\n  - text: copy\noutput:\n  to: [clipboard]\n",
+        "toast.yaml": "format: ting.microapp/2\nrunning_panel: toast\ndescription: Toast.\ninput: none\nsteps:\n  - text: toast\noutput:\n  to: [panel]\n",
         "form.yaml": """
         format: ting.microapp/2
         description: Form.
@@ -160,9 +162,10 @@ final class MicroAppRetentionTests: XCTestCase {
         runner.path = { "/usr/bin:/bin" }
         runner.environment = [:]
         runner.timeLimit = 1
+        let keyboard = FakeKeyboard()
         let flow = MicroAppFlowController(approvals: approvals,
             values: MicroAppValueStore(url: dir.appendingPathComponent("values.json")),
-            runner: runner, pasteboard: pasteboard, presentsWindow: false, frontmost: { nil },
+            runner: runner, pasteboard: pasteboard, presentsWindow: false, keyboard: keyboard, frontmost: { nil },
             linkNotice: MicroAppLinkNoticeStore(url: dir.appendingPathComponent("links.json")))
         addTeardownBlock { @MainActor in flow.close() }
         let expiry = FakeExpiry()
@@ -184,7 +187,7 @@ final class MicroAppRetentionTests: XCTestCase {
             }
         }
         return Fixture(model: model, flow: flow, expiry: expiry, execution: execution, pasteboard: pasteboard,
-                       approvals: approvals, store: store)
+                       approvals: approvals, store: store, keyboard: keyboard)
     }
 
     @MainActor
@@ -336,6 +339,246 @@ final class MicroAppRetentionTests: XCTestCase {
         f.flow.dismiss(.escape)
         hotkey()
         XCTAssertTrue(f.model.launcha.isOpen)
+    }
+
+    // MARK: launcha gestures
+
+    /// The ways to ask for launcha. A double tap differs in what its first tap does to the flow panel.
+    private enum Gesture: String, CaseIterable {
+        case hotkey
+        /// The second tap comes before the flow panel has lost focus.
+        case doubleTap
+        /// selecta is key but still invisible (`showDelay`), so the first tap already took the focus.
+        case doubleTapDuringShowDelay
+        /// selecta showed before the second tap.
+        case slowDoubleTap
+    }
+
+    /// The clock of the simulated presses: every gesture is a fresh one.
+    private var pressTime: TimeInterval = 100
+
+    /// A fixture whose leader has a (never registered) hotkey, so its double tap works.
+    private func gestureFixture(keep: Int = 30, approve: Bool = true) throws -> Fixture {
+        let f = try fixture(keep: keep, approve: approve)
+        f.model.update { $0.leader = Hotkey(string: "cmd+f13") }
+        XCTAssertFalse(f.model.config.leaders.isEmpty)
+        return f
+    }
+
+    /// Feeds the hotkey callbacks of `gesture`; `between` runs between the taps of a double tap.
+    private func perform(_ gesture: Gesture, _ f: Fixture, between: () async throws -> Void = {}) async throws {
+        defer { pressTime += 10 }
+        guard gesture != .hotkey else {
+            f.model.hotkeyPressed(.launcha, at: pressTime)
+            f.model.hotkeyReleased(.launcha)
+            return
+        }
+        f.model.hotkeyPressed(.leader, at: pressTime)
+        f.model.hotkeyReleased(.leader)
+        XCTAssertTrue(f.model.leader.isOpen, gesture.rawValue)
+        XCTAssertFalse(f.model.leader.session.isVisible, gesture.rawValue)
+        if gesture == .slowDoubleTap { f.model.leader.session.isVisible = true }
+        // The panel's own callback, as AppKit calls it when selecta becomes key. A hidden panel gets none.
+        if gesture != .doubleTap, f.flow.isOnScreen { f.flow.flowPanel?.dismiss(.resignedKey) }
+        try await between()
+        f.model.hotkeyPressed(.leader, at: pressTime + 0.1)
+        f.model.hotkeyReleased(.leader)
+        XCTAssertFalse(f.model.leader.isOpen, gesture.rawValue)
+    }
+
+    /// A fresh `gesture` with no flow panel opens launcha; closes it again.
+    private func assertOpensLauncha(_ gesture: Gesture, _ f: Fixture, _ note: String = "", line: UInt = #line) async throws {
+        try await perform(gesture, f)
+        XCTAssertTrue(f.model.launcha.isOpen, "\(gesture) \(note)", line: line)
+        f.model.launcha.close()
+    }
+
+    /// `gesture` hides the shown panel and keeps its flow; the next one brings it back in the same state.
+    private func assertHidesAndRestores(_ gesture: Gesture, _ f: Fixture, line: UInt = #line) async throws {
+        let before = state(f)
+        let note = "\(gesture) \(before)"
+        XCTAssertTrue(f.flow.isOnScreen, note, line: line)
+        try await perform(gesture, f)
+        XCTAssertTrue(f.flow.isRetained, note, line: line)
+        XCTAssertFalse(f.flow.isOnScreen, note, line: line)
+        XCTAssertFalse(f.model.launcha.isOpen, note, line: line)
+        XCTAssertEqual(f.expiry.pending.count, 1, note, line: line)
+        try await perform(gesture, f)
+        XCTAssertFalse(f.flow.isRetained, note, line: line)
+        XCTAssertTrue(f.flow.isOnScreen, note, line: line)
+        XCTAssertFalse(f.model.launcha.isOpen, note, line: line)
+        XCTAssertTrue(f.expiry.pending.isEmpty, note, line: line)
+        XCTAssertEqual(state(f), before, note, line: line)
+    }
+
+    func testEveryLaunchaGestureRefusesAnApprovalWithoutOpeningLauncha() async throws {
+        let f = try gestureFixture(approve: false)
+        for gesture in Gesture.allCases {
+            f.flow.start(id: "demo")
+            XCTAssertEqual(state(f), "approval", gesture.rawValue)
+            XCTAssertTrue(f.flow.isOnScreen, gesture.rawValue)
+            try await perform(gesture, f)
+            XCTAssertEqual(state(f), "closed", gesture.rawValue)
+            XCTAssertFalse(f.flow.isRetained, gesture.rawValue)
+            XCTAssertFalse(f.flow.isOnScreen, gesture.rawValue)
+            XCTAssertFalse(f.model.launcha.isOpen, gesture.rawValue)
+            f.approvals.load()
+            XCTAssertTrue(f.approvals.approvals.approvals.isEmpty, gesture.rawValue)
+            // The refused panel used up only its own gesture.
+            try await assertOpensLauncha(gesture, f, "after a refusal")
+        }
+        // Nothing was ever kept or run.
+        XCTAssertTrue(f.expiry.timers.isEmpty)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(f.execution.runs.isEmpty)
+    }
+
+    func testADoubleTapBegunOnAPanelIsUsedUpWhenTheRunEndsBetweenTheTaps() async throws {
+        let f = try gestureFixture()
+        for (index, gesture) in Gesture.allCases.filter({ $0 != .hotkey }).enumerated() {
+            f.flow.start(id: "copy")
+            let run = try await started(f, count: index + 1)
+            XCTAssertTrue(f.flow.isOnScreen, gesture.rawValue)
+            try await perform(gesture, f) {
+                run.finish(stdout: "copied \(index)")
+                try await waitUntil("closed") { state(f) == "closed" }
+            }
+            XCTAssertEqual(f.pasteboard.string(forType: .string), "copied \(index)")
+            XCTAssertEqual(state(f), "closed", gesture.rawValue)
+            XCTAssertFalse(f.flow.isRetained, gesture.rawValue)
+            XCTAssertFalse(f.model.launcha.isOpen, gesture.rawValue)
+            XCTAssertTrue(f.expiry.pending.isEmpty, gesture.rawValue)
+            try await assertOpensLauncha(gesture, f, "after the run ended")
+        }
+        XCTAssertEqual(f.execution.runs.count, 3)
+    }
+
+    func testEveryLaunchaGestureHidesAndRestoresEachPanelOfOneRun() async throws {
+        let f = try gestureFixture()
+        for (index, gesture) in Gesture.allCases.enumerated() {
+            f.flow.start(id: "form")
+            let form = try XCTUnwrap(f.flow.session.form)
+            form.setText("typed", at: 0)
+            try await assertHidesAndRestores(gesture, f)
+            XCTAssertTrue(f.flow.session.form === form, gesture.rawValue)
+            XCTAssertEqual(form.form.fields[0].value, "typed", gesture.rawValue)
+            f.flow.handle(.enter)
+
+            let run = try await started(f, count: index + 1)
+            run.progress(MicroAppRunProgress(index: 0, count: 1, kind: .text, liveOutput: "half"))
+            try await waitUntil("output") { f.flow.session.progress?.liveOutput == "half" }
+            try await assertHidesAndRestores(gesture, f)
+            XCTAssertEqual(f.flow.session.progress?.liveOutput, "half", gesture.rawValue)
+
+            let ask = Task { try await run.ask(.ask(prompt: "Name", defaultValue: "", placeholder: "", multiline: false, required: true)) }
+            try await waitUntil("question") { f.flow.session.interaction != nil }
+            f.flow.session.interaction?.text = "answer"
+            try await assertHidesAndRestores(gesture, f)
+            XCTAssertEqual(f.flow.session.interaction?.text, "answer", gesture.rawValue)
+            f.flow.handle(.enter)
+            let answer = try await ask.value
+            XCTAssertEqual(answer, "answer", gesture.rawValue)
+
+            run.finish(stdout: "done")
+            try await waitUntil("result") { result(f) != nil }
+            try await assertHidesAndRestores(gesture, f)
+            XCTAssertEqual(result(f)?.text, "done", gesture.rawValue)
+            XCTAssertEqual(run.cancellations, 0, gesture.rawValue)
+            XCTAssertEqual(f.execution.runs.count, index + 1, gesture.rawValue)
+
+            // Esc on the restored panel ends the flow; so does the end of its time while hidden.
+            f.flow.dismiss(.escape)
+            try await assertOpensLauncha(gesture, f, "after Esc")
+            f.flow.start(id: "form")
+            try await perform(gesture, f)
+            XCTAssertTrue(f.flow.isRetained, gesture.rawValue)
+            f.expiry.fire()
+            XCTAssertEqual(state(f), "closed", gesture.rawValue)
+            try await assertOpensLauncha(gesture, f, "after expiry")
+        }
+    }
+
+    func testLaunchaOpensOverALiveRunWithNeitherAShownNorAKeptPanel() async throws {
+        let f = try gestureFixture()
+        let keys = MicroAppKeyboardAction.keys([try XCTUnwrap(Hotkey(string: "cmd+a"))])
+        let cases: [(name: String, id: String, delay: Duration, action: MicroAppKeyboardAction?)] = [
+            ("before runningPanelDelay", "demo", .seconds(60), nil),
+            ("running_panel: toast", "toast", .zero, nil),
+            ("after keys", "demo", .zero, keys),
+            ("after paste", "demo", .zero, .paste("text", keepOnClipboard: false)),
+        ]
+        for (index, item) in cases.enumerated() {
+            f.flow.runningPanelDelay = item.delay
+            f.flow.start(id: item.id)
+            let run = try await started(f, count: index + 1)
+            if let action = item.action {
+                XCTAssertTrue(f.flow.isOnScreen, item.name)
+                try await XCTUnwrap(run.runner.keyboard)(action)
+                XCTAssertEqual(f.keyboard.sent.last?.action, action, item.name)
+            }
+            for gesture in Gesture.allCases {
+                XCTAssertEqual(state(f), "working", item.name)
+                XCTAssertFalse(f.flow.isOnScreen, item.name)
+                XCTAssertFalse(f.flow.isRetained, item.name)
+                try await assertOpensLauncha(gesture, f, item.name)
+            }
+            // The run went on, and its result still shows.
+            XCTAssertEqual(run.cancellations, 0, item.name)
+            run.finish(stdout: item.name)
+            try await waitUntil("result") { result(f) != nil }
+            XCTAssertEqual(result(f)?.text, item.name)
+            XCTAssertTrue(f.flow.isOnScreen, item.name)
+            f.flow.close()
+        }
+        XCTAssertEqual(f.execution.runs.count, cases.count)
+        XCTAssertTrue(f.expiry.timers.isEmpty)
+    }
+
+    func testZeroKeepsEveryLaunchaGestureOpeningLauncha() async throws {
+        let f = try gestureFixture(keep: 0)
+        for (index, gesture) in Gesture.allCases.enumerated() {
+            f.flow.start(id: "demo")
+            let run = try await started(f, count: index + 1)
+            try await assertOpensLauncha(gesture, f, "over a run")
+            XCTAssertEqual(state(f), "working", gesture.rawValue)
+            XCTAssertEqual(run.cancellations, 0, gesture.rawValue)
+            f.flow.close()
+        }
+        let unapproved = try gestureFixture(keep: 0, approve: false)
+        for gesture in Gesture.allCases {
+            unapproved.flow.start(id: "demo")
+            XCTAssertEqual(state(unapproved), "approval", gesture.rawValue)
+            try await assertOpensLauncha(gesture, unapproved, "over an approval")
+        }
+        XCTAssertTrue(unapproved.execution.runs.isEmpty)
+        XCTAssertTrue(f.expiry.timers.isEmpty)
+        XCTAssertTrue(unapproved.expiry.timers.isEmpty)
+    }
+
+    func testOpenLaunchaFromTheMenuOrASelectaBindingOnlyRestores() async throws {
+        let f = try gestureFixture()
+        let binding = Item.open("l", "launcha", .launcha)
+        let routes: [(String, () -> Void)] = [
+            ("menu", { f.model.openLauncha() }),
+            ("selecta binding", { f.model.leader.onRun?(binding) }),
+        ]
+        f.flow.start(id: "demo")
+        _ = try await started(f)
+        for (index, (name, route)) in routes.enumerated() {
+            // A shown panel is not toggled: launcha opens.
+            route()
+            try await waitUntil("launcha from the \(name)") { f.model.launcha.isOpen }
+            XCTAssertTrue(f.flow.isOnScreen, name)
+            XCTAssertEqual(f.expiry.timers.count, index, name)
+            f.model.launcha.close()
+            // A kept one comes back.
+            f.flow.dismiss(.resignedKey)
+            XCTAssertTrue(f.flow.isRetained, name)
+            route()
+            try await waitUntil("the kept panel from the \(name)") { f.flow.isOnScreen }
+            XCTAssertFalse(f.model.launcha.isOpen, name)
+        }
+        XCTAssertEqual(f.execution.runs.count, 1)
     }
 
     func testFormQuestionAndChoiceKeepWhatWasTyped() async throws {
