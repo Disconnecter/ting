@@ -171,7 +171,14 @@ and approval to the user.
   Ting keeps that one flow in memory: the run goes on, its output, question and result arrive without showing a
   window or taking focus, and typed form values, a typed answer and the selected choice stay. The same micro-app
   hotkey, or the launcha hotkey, double tap or **Open launcha**, shows the kept panel again as it is now, without
-  restarting the run or opening launcha; the countdown stops and the next focus loss starts a full new one. The
+  restarting the run or opening launcha; the countdown stops and the next focus loss starts a full new one.
+  The launcha hotkey and double tap toggle a visible or kept panel: a visible Running, result, form or question
+  panel hides and is kept, as on a focus loss, and launcha does not open. On a visible approval panel they refuse
+  it: it closes, nothing is approved, run or kept, and launcha does not open. A double tap goes by the panel at its
+  first tap, before selecta took the focus, so it never opens launcha when a panel was visible then, even if the
+  run finished and closed between the taps; the next press or double tap opens launcha. launcha also opens after
+  `Esc` closed the panel or its time ran out, and while a run works with no visible or kept panel: before
+  `runningPanelDelay` is over, with `running_panel: toast`, or after a `keys` or `paste` step hid the panel. The
   micro-app's own `timeout` still stops the run, and its panel then shows the partial output with the timeout note.
   A result that goes only to the clipboard or the app is delivered as before and ends the kept flow.
   When the time runs out, or another micro-app starts, the kept flow is dropped: its run stops and an open question
