@@ -201,7 +201,7 @@ final class LaunchaController: NSObject {
             })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
+                MainActor.assumeIsolated { self?.recover() }
             })
     }
 
@@ -218,6 +218,7 @@ final class LaunchaController: NSObject {
         model.shortcutsEnabled = config.launcha.shortcuts
         model.quicklinks = config.quicklinks
         model.runningApps = config.launcha.runningApps
+        model.keepSearchFor = .seconds(config.launcha.keepSearchFor)
         model.appSwitching = config.launcha.appSwitching
         model.fileLayoutSwap = config.launcha.fileLayoutSwap
         model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
@@ -238,7 +239,7 @@ final class LaunchaController: NSObject {
     }
 
     func toggle() {
-        if isOpen { close() } else { open() }
+        if isOpen { close(keepSearch: true) } else { open() }
     }
 
     func open() {
@@ -260,16 +261,21 @@ final class LaunchaController: NSObject {
         TingLog.windows.notice("launcha shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
     }
 
-    func close() {
+    /// Hides launcha and forgets the search. A focus loss, launcha's hotkey, the leader and a switch
+    /// to another Ting panel pass `keepSearch: true`: the search stays for `launcha.keepSearchFor`.
+    func close(keepSearch: Bool = false) {
         chrome.shortcutEditor?.cancel()
+        // The model first: hiding resigns key, and that focus loss must find launcha already closed.
+        model.close(keepSearch: keepSearch)
         hidePanel()
-        model.close()
     }
 
     /// After sleep, an unlock or a change of screens. The panel is kept: `open()` places it on the
-    /// screen under the pointer, and replaces it when it belongs to another Space.
+    /// screen under the pointer, and replaces it when it belongs to another Space. A search kept
+    /// before (a lock takes the focus first) is forgotten too.
     func recover() {
         if isOpen { close() }
+        model.forgetSearch()
     }
 
     private func hidePanel() {
@@ -404,9 +410,9 @@ final class LaunchaController: NSObject {
             if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
         }
         // Focus loss, Esc and ⌘W close the open launcher (not while a menu tracks over it).
-        panel.onDismiss = { [weak self] _ in
+        panel.onDismiss = { [weak self] reason in
             guard let self, self.isOpen else { return }
-            self.close()
+            self.close(keepSearch: reason == .resignedKey)
         }
         panel.onReveal = { [weak self] in self?.activate(reveal: true) }
         panel.onMove = { [weak self] delta in self?.model.moveSelection(by: delta) }

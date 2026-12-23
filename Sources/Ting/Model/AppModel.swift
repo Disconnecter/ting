@@ -166,14 +166,15 @@ final class AppModel {
     /// `openWindows`, `layoutService` and `accessibilityCheck` replace the windows of this Mac and
     /// the Accessibility permission (tests); without windows, tests get no window list at all and
     /// layouts neither read nor move windows. `toastPresenter` and `microAppFlow` keep toasts and
-    /// micro-app runs off screen and away from the person's approvals (tests).
+    /// micro-app runs off screen and away from the person's approvals (tests). `launchaServices`
+    /// replaces launcha's app index and Spotlight (tests).
     init(presentsWindows: Bool = true, store: ConfigStore? = nil, hotkeys: HotkeyService? = nil,
          clipbawd: ClipbawdHistory? = nil, theme: ThemeStore? = nil, windowManager: WindowManaging? = nil,
          scheduleService: (any ScheduleServing)? = nil, extendedKeys: (() -> ExtendedKeySource?)? = nil,
          openWindows: OpenWindowsSource? = nil, galleryClient: GalleryClient? = nil, accessibilityCheck: (() -> Bool)? = nil,
          layoutService: WindowLayoutService? = nil, openAIChat: OpenAIChatSession? = nil, poppa: PoppaShow? = nil,
          toastPresenter: ToastPresenting? = nil, microAppFlow: MicroAppFlowController? = nil,
-         widgetApprovals: WidgetApprovalPresenting? = nil) {
+         widgetApprovals: WidgetApprovalPresenting? = nil, launchaServices: LaunchaModel.ServiceFactory? = nil) {
         self.presentsWindows = presentsWindows
         openAIChatSession = openAIChat
         // Tests (no windows) never read the keyboards or ask for Input Monitoring.
@@ -246,7 +247,7 @@ final class AppModel {
             shortcuts: listShortcuts,
             // Tests (no windows) never read the person's running apps.
             runningAppIDs: presentsWindows ? { LaunchaModel.runningAppIDs() } : { LaunchaRunningApps() },
-            windows: windowSource, windowsAccess: accessCheck)
+            windows: windowSource, windowsAccess: accessCheck, makeServices: launchaServices)
         launcha = LaunchaController(model: launchaModel, presentsWindow: presentsWindows)
         launchaModel.onToggleWidget = { [weak self] id in self?.activateWidgetFromLauncha(id) }
         launcha.onBeginShortcutRecording = { [weak self] owner in self?.beginHotkeyRecording(owner) }
@@ -877,12 +878,13 @@ final class AppModel {
     func openWidgetRow(_ row: WidgetPanelRow) {
         switch row.lock {
         case .approval(let micro):
-            launcha.close()
             if config.widga.enabled, let review = widgetApprovalReview(for: row.id), !review.sources.isEmpty {
+                launcha.close(keepSearch: true)
                 widgetApprovals.present(review, showHeader: config.showPanelHeader,
                                         onApprove: { [weak self] in self?.approveWidgetSources(review) },
                                         onCancel: {})
             } else {
+                launcha.close()
                 microAppReviewOpener(micro)
             }
         case .accessibility: accessibility.show()
@@ -1365,7 +1367,7 @@ final class AppModel {
     private func restoreMicroFlow() -> Bool {
         guard microFlow.isRetained else { return false }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         emojja.close()
         lingva.close()
@@ -1382,7 +1384,7 @@ final class AppModel {
             return
         }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         schedule.close()
         emojja.close()
         lingva.close()
@@ -1394,7 +1396,7 @@ final class AppModel {
     func openSchedule() {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         emojja.close()
         lingva.close()
@@ -1406,7 +1408,7 @@ final class AppModel {
     func openEmojja() {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         schedule.close()
         windowSwitch.close()
@@ -1423,7 +1425,7 @@ final class AppModel {
             return
         }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         schedule.close()
         windowSwitch.close()
@@ -1449,7 +1451,7 @@ final class AppModel {
     func openWindowSwitch() {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         emojja.close()
         lingva.close()
@@ -1462,7 +1464,7 @@ final class AppModel {
     func openGallery() {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         emojja.close()
         lingva.close()
@@ -1474,7 +1476,7 @@ final class AppModel {
     func openChatta(mode: ChattaMode? = nil, setupPrompt: String? = nil) {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
-        launcha.close()
+        launcha.close(keepSearch: true)
         clipbawdPanel.close()
         emojja.close()
         lingva.close()
@@ -1713,6 +1715,8 @@ final class AppModel {
             gallery.close()
             schedule.close()
             if isPaused || launcha.chrome.shortcutEditor == nil { launcha.close() }
+            // Also a search kept when the click on the menu bar took launcha's focus.
+            if isPaused { launchaModel.forgetSearch() }
         }
         refreshAppShortcutProblems()
         refreshMicroShortcutProblems()
@@ -1760,7 +1764,7 @@ final class AppModel {
             // is ignored and leaves launcha open.
             if !leader.isOpen { microOnScreenAtLeaderTap = microFlow.isOnScreen }
             leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, lingva, schedule, windowSwitch, gallery] in
-                if launcha.isOpen { launcha.close() }
+                if launcha.isOpen { launcha.close(keepSearch: true) }
                 clipbawdPanel.close()
                 emojja.close()
                 lingva.close()
@@ -1788,7 +1792,7 @@ final class AppModel {
         case .micro(let index):
             guard !isPaused, !isRecordingHotkey, activeMicroShortcuts.indices.contains(index) else { return }
             leader.close()
-            launcha.close()
+            launcha.close(keepSearch: true)
             clipbawdPanel.close()
             emojja.close()
             lingva.close()
@@ -1857,7 +1861,7 @@ final class AppModel {
                 return skipPress(slot, "held, previous press \(clipbawdKey.lastPressAt ?? -1)")
             }
             if leader.isOpen { leader.close() }
-            if launcha.isOpen { launcha.close() }
+            if launcha.isOpen { launcha.close(keepSearch: true) }
             schedule.close()
             windowSwitch.close()
             gallery.close()
@@ -1868,7 +1872,7 @@ final class AppModel {
                 return skipPress(slot, "held, previous press \(chattaKey.lastPressAt ?? -1)")
             }
             if leader.isOpen { leader.close() }
-            if launcha.isOpen { launcha.close() }
+            if launcha.isOpen { launcha.close(keepSearch: true) }
             clipbawdPanel.close()
             emojja.close()
             lingva.close()
@@ -1880,7 +1884,7 @@ final class AppModel {
             guard !isPaused, !isRecordingHotkey,
                   emojjaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
-            if launcha.isOpen { launcha.close() }
+            if launcha.isOpen { launcha.close(keepSearch: true) }
             clipbawdPanel.close()
             schedule.close()
             windowSwitch.close()
@@ -1891,7 +1895,7 @@ final class AppModel {
             guard !isPaused, !isRecordingHotkey, config.lingva.enabled,
                   lingvaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
-            if launcha.isOpen { launcha.close() }
+            if launcha.isOpen { launcha.close(keepSearch: true) }
             clipbawdPanel.close()
             schedule.close()
             windowSwitch.close()
@@ -1903,7 +1907,7 @@ final class AppModel {
             guard !isPaused, !isRecordingHotkey,
                   scheduleKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
-            if launcha.isOpen { launcha.close() }
+            if launcha.isOpen { launcha.close(keepSearch: true) }
             clipbawdPanel.close()
             emojja.close()
             lingva.close()
@@ -1914,7 +1918,7 @@ final class AppModel {
             guard !isPaused, !isRecordingHotkey,
                   windowSwitchKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
-            if launcha.isOpen { launcha.close() }
+            if launcha.isOpen { launcha.close(keepSearch: true) }
             clipbawdPanel.close()
             emojja.close()
             lingva.close()

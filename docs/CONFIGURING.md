@@ -131,7 +131,7 @@ and approval to the user.
   `launcha` (`{"hotkey": null, "doubleTap": true, "doubleTapWindow": 0.3, "calculator": true,
   "converter": true, "appSwitching": false, "runningApps": "any", "ignore": [],
   "respectGitignore": false, "fileLayoutSwap": false, "systemSettings": false, "shortcuts": false,
-  "windows": true}`; `calculator` shows the value of a query such as `2*(3+4)` first in
+  "windows": true, "keepSearchFor": 0}`; `calculator` shows the value of a query such as `2*(3+4)` first in
   launcha, `converter` that of `5 yd to m`, `255 to hex` or `now + 2 days`; `appSwitching` also ranks
   apps by how often you bring them to the front outside launcha, counted at most once per app every
   30 minutes; `runningApps` (`higher`, `lower` or `any`, used only with `appSwitching`) lists running
@@ -145,7 +145,14 @@ and approval to the user.
   them with `shortcuts run`; `windows` lists up to 5 open windows whose title or app matches a typed
   query, below the apps, quicklinks and micro-apps and above files, and Return switches to the
   window. It needs Accessibility: without it launcha shows no windows and never asks for the
-  permission. Window rows never go into the launch history),
+  permission. Window rows never go into the launch history; `keepSearchFor` is a whole number of
+  seconds, 0–180 (default `0`, out-of-range values are clamped), set in **Settings › launcha › Keep
+  search after closing**: when launcha closes on a click elsewhere, its hotkey, a leader or a switch
+  to another Ting panel, and opens again within that time, it shows the same query, selected so that
+  typing replaces it, and selects the same result again (a file once Spotlight lists it, unless you
+  edit the query or move the selection first). Time asleep counts. `Esc`, `⌘W`, **Close**, opening a
+  result, `⌘,`, a change of Space, the hotkey of an app, a quicklink, a window command or a layout,
+  pausing Ting, and a wake, an unlock or a change of screens start the next launcha empty, as does `0`),
   `clipbawd` (`{"hotkey": null, "enabled": true, "fetchLinks": false, "maxItems": 100,
   "persistent": false, "maxMegabytes": 50, "maxDays": 30,
   "excludedApps": [], "ignoredPrefixes": [], "pastePlainText": false}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,

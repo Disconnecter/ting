@@ -188,11 +188,14 @@ public enum RunningAppsOrder: String, Codable, Sendable, CaseIterable {
 /// Launcha settings: the name search panel.
 /// JSON: {"hotkey": Hotkey string or null, "doubleTap": Bool, "doubleTapWindow": seconds, "calculator": Bool,
 ///       "converter": Bool, "appSwitching": Bool, "runningApps": "higher" | "lower" | "any",
-///       "ignore": [gitignore line], "respectGitignore": Bool, "fileLayoutSwap": Bool, "windows": Bool, ...}.
+///       "ignore": [gitignore line], "respectGitignore": Bool, "fileLayoutSwap": Bool, "windows": Bool,
+///       "keepSearchFor": seconds, ...}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// Allowed range of `doubleTapWindow`. Decoding clamps to it.
     public static let doubleTapWindowRange: ClosedRange<Double> = 0.1...1.0
+    /// Allowed range of `keepSearchFor`. Decoding clamps to it.
+    public static let keepSearchForRange: ClosedRange<Int> = 0...180
 
     /// Separate global hotkey for launcha. nil (default) means no separate hotkey.
     public var hotkey: Hotkey? = nil
@@ -226,11 +229,15 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
     /// Lists open windows whose title or app matches the query, below the apps. On by default;
     /// needs Accessibility, and without it launcha never reads windows.
     public var windows: Bool = true
+    /// Seconds launcha keeps its query and selection after a click elsewhere, its hotkey, the leader or
+    /// another Ting panel closes it; reopened within that time, it shows them with the query selected.
+    /// 0 (default) starts empty every time.
+    public var keepSearchFor: Int = 0
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, fileLayoutSwap, systemSettings, shortcuts, windows
+        case hotkey, doubleTap, doubleTapWindow, calculator, converter, appSwitching, runningApps, ignore, respectGitignore, fileLayoutSwap, systemSettings, shortcuts, windows, keepSearchFor
     }
 
     public init(from decoder: Decoder) throws {
@@ -252,6 +259,8 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         systemSettings = try container.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? defaults.systemSettings
         shortcuts = try container.decodeIfPresent(Bool.self, forKey: .shortcuts) ?? defaults.shortcuts
         windows = try container.decodeIfPresent(Bool.self, forKey: .windows) ?? defaults.windows
+        let keep = try container.decodeIfPresent(Int.self, forKey: .keepSearchFor) ?? defaults.keepSearchFor
+        keepSearchFor = min(max(keep, Self.keepSearchForRange.lowerBound), Self.keepSearchForRange.upperBound)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -273,6 +282,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
         try container.encode(systemSettings, forKey: .systemSettings)
         try container.encode(shortcuts, forKey: .shortcuts)
         try container.encode(windows, forKey: .windows)
+        try container.encode(keepSearchFor, forKey: .keepSearchFor)
     }
 }
 
