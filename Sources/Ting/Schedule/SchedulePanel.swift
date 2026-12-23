@@ -377,7 +377,4 @@ final class ScheduleController: NSObject {
         self.panel = panel
         return panel
     }
-
-    func suspendKeys() { panel?.suspendDismissal() }
-    func resumeKeys() { panel?.resumeDismissal() }
 }

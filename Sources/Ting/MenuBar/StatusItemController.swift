@@ -53,53 +53,31 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     // MARK: Menu
 
-    /// Shows a menu and blocks while it tracks; tests replace it and never put a menu on screen.
-    var presentMenu: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
-
-    /// A separate menu instance uses exactly the tray's builder and action targets.
-    /// `present` shows the menu and blocks while it tracks; tests replace it.
-    func popUp(from view: NSView, present: ((NSMenu, NSPoint) -> Void)? = nil) {
-        guard let window = view.window else { return }
-        let screenPoint = window.convertPoint(toScreen: view.convert(NSPoint(x: 0, y: view.bounds.maxY), to: nil))
-        let menu = NSMenu()
-        menu.delegate = self
-        menuNeedsUpdate(menu)
-        track(menu, at: screenPoint, present: present ?? presentMenu)
+    /// Shows a panel's actions list at its gear; tests replace it and never put one on screen.
+    var presentActions: (PanelActionsWindow, NSView?) -> Void = { list, gear in
+        if let gear { list.show(at: gear) } else { list.close() }
     }
+    private(set) var openActions: PanelActionsWindow?
 
-    /// The actions menu of a panel (#99), over the panel: its actions, Settings… for its page, then
-    /// the status menu's items for panels. The chosen item runs after the menu closed.
-    /// `event` (the current one) opened the menu: a click opens it under the pointer, a key at the gear.
-    /// Returns the menu, for tests; nil when another menu already tracks.
+    /// The actions list of a panel (#99), over the panel: its actions, Settings… for its page, then
+    /// the status menu's items for panels. Called again for the same panel it closes the list and returns nil.
     @discardableResult
-    func popUpActions(_ kind: PanelKind, actions: [PanelMenuAction], in window: NSWindow?,
-                      event: NSEvent? = nil,
-                      openSettings: @escaping () -> Void) -> PanelActionMenu? {
-        guard !model.isMenuTracking else { return nil }
+    func toggleActions(_ kind: PanelKind, actions: [PanelMenuAction], in window: NSWindow?,
+                       openSettings: @escaping () -> Void) -> PanelActionsWindow? {
+        let open = openActions
+        open?.close()
+        if let open, open.actions.kind == kind { return nil }
         let menu = PanelActionMenu(kind: kind, actions: actions, openSettings: openSettings, shared: panelMenuItems())
         // The gear may still be where the last results left it.
         window?.contentView?.layoutSubtreeIfNeeded()
-        let anchor = PanelActionMenu.anchor(in: window, event: event ?? NSApp.currentEvent)
-        // The gear shows pressed while the menu tracks, after ⌘K as after a click; drawn before the menu blocks.
-        let gear = PanelActionMenu.gear(in: window)
-        gear?.isLit = true
-        window?.contentView?.layoutSubtreeIfNeeded()
-        window?.displayIfNeeded()
-        track(menu.menu, at: anchor, present: presentMenu)
-        gear?.isLit = false
-        menu.runChosen()
-        return menu
+        let list = PanelActionsWindow(actions: menu, panel: window)
+        list.onClose = { [weak self] in self?.openActions = nil }
+        openActions = list
+        presentActions(list, PanelActionMenu.gear(in: window))
+        return list
     }
 
-    /// The panels stay open under the menu. They ignore keys and hotkeys while it tracks, so keys
-    /// (Esc too) go to the menu only; then they take keys again.
-    private func track(_ menu: NSMenu, at point: NSPoint, present: (NSMenu, NSPoint) -> Void) {
-        model.beginMenuTracking()
-        present(menu, point)
-        model.endMenuTracking()
-    }
-
-    /// The status menu's items that a panel's actions menu repeats: open the panels, Pause Ting,
+    /// The status menu's items that a panel's actions list repeats: open the panels, Pause Ting,
     /// Needs Attention and Tools.
     func panelMenuItems() -> [NSMenuItem] {
         var items = openPanelItems(includingPoppaAndWindows: false)

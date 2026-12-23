@@ -3,7 +3,7 @@ import XCTest
 import TingCore
 @testable import Ting
 
-/// The menus over the launchers: the status menu from the gear and each panel's actions menu (#99).
+/// The menus over the launchers: each panel's actions list (#99).
 /// No launcher window is ever shown and no menu is presented on screen: a temporary `TING_CONFIG`,
 /// fake hotkeys and an isolated pasteboard.
 @MainActor
@@ -24,7 +24,7 @@ final class LauncherMenuGearTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    private func gear() -> (StatusItemController, AppModel, NSView, NSWindow) {
+    private func gear() -> (StatusItemController, AppModel) {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString))
         let monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { nil }, secureInput: { false })
         let history = ClipbawdHistory(monitor: monitor, pasteboard: pasteboard)
@@ -42,11 +42,7 @@ final class LauncherMenuGearTests: XCTestCase {
                              scheduleService: QuietSchedule(), openWindows: FakeOpenWindows(SampleWindows.all),
                              accessibilityCheck: { true })
         let controller = StatusItemController(model: model, makesStatusItem: false, openSettings: {}, openWelcome: {})
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
-                              styleMask: [.borderless], backing: .buffered, defer: true)
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
-        window.contentView = view
-        return (controller, model, view, window)
+        return (controller, model)
     }
 
     private func waitUntil(_ message: String, _ condition: () -> Bool) async throws {
@@ -57,50 +53,9 @@ final class LauncherMenuGearTests: XCTestCase {
         }
     }
 
-    func testGearKeepsSelectaOpenInItsNestedPath() {
-        let (controller, model, view, window) = gear()
-        defer { withExtendedLifetime(window) {} }
-        var config = Config()
-        let child = Item(key: "c", label: "C", action: .url("https://example.com/c"))
-        config.items = [Item(key: "g", label: "G", action: .group([child]))]
-        model.leader.configure(config)
-        model.leader.leaderPressed(at: 1)
-        model.leader.leaderReleased()
-        model.leader.select("g")
-        XCTAssertEqual(model.leader.session.path, ["g"])
-        let items = model.leader.session.items
-        var whilePresented = false
-        controller.popUp(from: view) { _, _ in
-            whilePresented = model.leader.isOpen && model.isMenuTracking
-                && model.leader.session.path == ["g"] && model.leader.session.items == items
-        }
-        XCTAssertTrue(whilePresented)
-        XCTAssertTrue(model.leader.isOpen)
-        XCTAssertEqual(model.leader.session.path, ["g"])
-        XCTAssertEqual(model.leader.session.items, items)
-        XCTAssertFalse(model.isMenuTracking)
-    }
-
-    func testGearKeepsLaunchaOpenWithItsQuery() {
-        let (controller, model, view, window) = gear()
-        defer { withExtendedLifetime(window) {} }
-        model.launcha.open()
-        model.launcha.model.query = "safari"
-        XCTAssertTrue(model.launcha.isOpen)
-        var whilePresented = false
-        controller.popUp(from: view) { _, _ in
-            whilePresented = model.launcha.isOpen && model.isMenuTracking && model.launcha.model.query == "safari"
-        }
-        XCTAssertTrue(whilePresented)
-        XCTAssertTrue(model.launcha.isOpen)
-        XCTAssertEqual(model.launcha.model.query, "safari")
-        model.launcha.close()
-    }
-
     /// The menu-bar menu is unchanged by the actions menu that shares its items.
     func testStatusMenuKeepsItsItemsInTheirOrder() throws {
-        let (controller, model, _, window) = gear()
-        defer { withExtendedLifetime(window) {} }
+        let (controller, model) = gear()
         let menu = NSMenu()
         controller.menuNeedsUpdate(menu)
         let titles = menu.items.map { $0.isSeparatorItem ? "—" : $0.title.components(separatedBy: " (").first! }
@@ -123,8 +78,7 @@ final class LauncherMenuGearTests: XCTestCase {
 
     /// The actions menu (the gear and ⌘K) over every panel: each keeps its input and selection.
     func testActionsMenuKeepsEveryPanelOpenWithItsInputAndSelection() async throws {
-        let (controller, model, _, window) = gear()
-        defer { withExtendedLifetime(window) {} }
+        let (controller, model) = gear()
         model.start()
         model.update {
             $0.items = [.url("n", "Project Notes", "https://example.com/notes"),
@@ -134,9 +88,10 @@ final class LauncherMenuGearTests: XCTestCase {
         var presented: [String] = []
         var check: () -> Bool = { false }
         var held: [Bool] = []
-        controller.presentMenu = { menu, _ in
-            presented.append(menu.title)
-            held.append(check() && model.isMenuTracking)
+        controller.presentActions = { list, _ in
+            presented.append(list.actions.menu.title)
+            held.append(check())
+            list.close()
         }
 
         model.leader.leaderPressed(at: 1)
@@ -207,8 +162,7 @@ final class LauncherMenuGearTests: XCTestCase {
 
         XCTAssertEqual(presented, ["selecta Actions", "launcha Actions", "Clipbawd Actions", "Emojja Actions",
                                    "My Schedule Actions", "Switch Window Actions", "Chatta Actions"])
-        XCTAssertEqual(held, Array(repeating: true, count: 7), "each panel waits under its menu with its input and selection")
-        XCTAssertFalse(model.isMenuTracking)
+        XCTAssertEqual(held, Array(repeating: true, count: 7), "each panel stays under its list with its input and selection")
 
         // A closed panel has no actions menu.
         model.showPanelActions(.launcha)

@@ -157,10 +157,8 @@ final class LingvaFreshnessTests: XCTestCase {
         PanelActionMenu(kind: .lingva, actions: controller.panelActions(), openSettings: {}, shared: [])
     }
 
-    /// Chooses an item of an open menu, which runs once the menu closed.
     private func choose(_ title: String, in menu: PanelActionMenu) throws {
         menu.choose(try XCTUnwrap(menu.item(titled: title), title))
-        menu.runChosen()
     }
 
     private func isEnabled(_ title: String, in menu: PanelActionMenu) throws -> Bool {

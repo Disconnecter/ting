@@ -170,37 +170,38 @@ private struct PanelFooterPlate: View {
     }
 }
 
-private struct PanelFooterGear: View {
-    let settings: PanelFooterSettings
-    @Environment(\.panelFooterHover) private var shownHover
-    /// The actions menu shows, after ⌘K or a click: the gear looks as it does under the pointer.
-    @State private var lit = false
+/// BobukKit's `ShortcutFooter` with Ting's gear (Chatta, Switch Window), so the actions menu opens at it.
+struct ShortcutHintFooter: View {
+    let hints: [ShortcutHint]
+    var palette = TingPickerStyle.palette
+    var settings: PanelFooterSettings?
 
     var body: some View {
-        let palette = TingPickerStyle.palette
+        HStack(alignment: .center, spacing: 8) {
+            ShortcutFooter(hints, palette: palette)
+            if let settings { PanelFooterGear(settings: settings, palette: palette) }
+        }
+    }
+}
+
+private struct PanelFooterGear: View {
+    let settings: PanelFooterSettings
+    var palette = TingPickerStyle.palette
+    @Environment(\.panelFooterHover) private var shownHover
+
+    var body: some View {
         let size = PanelFooter.targetHeight
         Group {
             if shownHover == .settings {
                 // Only offscreen renders take this path; it never changes in the app.
                 PanelFooterLitGear().accessibilityLabel(settings.label)
             } else {
-                // The button stays mounted while the menu tracks, so it keeps its own hover: AppKit
-                // sends no new "entered" to a pointer that did not move.
                 GlyphButton(.settings, label: settings.label, help: settings.help, palette: palette,
                             width: size, height: size, glyphSize: 13, action: settings.action)
                     .focusable(false)
-                    .overlay {
-                        if lit {
-                            // The panel's surface covers the button, whose own plate may be lit too.
-                            PanelFooterLitGear()
-                                .background(Color(nsColor: palette.surface))
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
             }
         }
-        .background(PanelFooterGearMarker(lit: $lit))
+        .background(PanelFooterGearMarker())
     }
 }
 
@@ -217,16 +218,10 @@ private struct PanelFooterLitGear: View {
     }
 }
 
-/// Marks where the gear is and lights it while the actions menu shows (`PanelActionsGearView`).
+/// Marks where the actions menu opens (`PanelActionsGearView`).
 private struct PanelFooterGearMarker: NSViewRepresentable {
-    @Binding var lit: Bool
-
     func makeNSView(context: Context) -> PanelActionsGearView { PanelActionsGearView() }
-
-    func updateNSView(_ view: PanelActionsGearView, context: Context) {
-        let lit = $lit
-        view.onLit = { lit.wrappedValue = $0 }
-    }
+    func updateNSView(_ view: PanelActionsGearView, context: Context) {}
 }
 
 /// Footer targets in a row; whole targets wrap onto another row only when the panel is too narrow.

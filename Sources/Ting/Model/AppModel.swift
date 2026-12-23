@@ -134,8 +134,6 @@ final class AppModel {
     @ObservationIgnored var microAppReviewOpener: (String) -> Void = {
         SettingsOpener.open(page: .microApps, target: "micro:\($0)")
     }
-    /// True while the gear menu tracks: the launchers stay open but take no keys or hotkeys.
-    @ObservationIgnored private(set) var isMenuTracking = false
     /// The menu-bar item, which also shows the panels' actions menu (the gear and ⌘K).
     @ObservationIgnored weak var statusMenu: StatusItemController?
     /// The one open micro-app flow: approval, working state and result.
@@ -591,8 +589,6 @@ final class AppModel {
     /// Forgets held keys and stuck states, registers every hotkey again and drops the launcher
     /// panels made for the old screens.
     func repairAfterWake() {
-        // A menu really tracking runs the main run loop in event tracking mode.
-        if isMenuTracking, RunLoop.main.currentMode != .eventTracking { endMenuTracking() }
         leader.recover()
         launcha.recover()
         clipbawdPanel.recover()
@@ -1325,7 +1321,7 @@ final class AppModel {
             listener.handler(event)
             return
         }
-        guard !isPaused, !isRecordingHotkey, !isMenuTracking else { return }
+        guard !isPaused, !isRecordingHotkey, statusMenu?.openActions == nil else { return }
         leader.handleExtendedKey(event)
     }
 
@@ -1753,7 +1749,6 @@ final class AppModel {
 
     func hotkeyPressed(_ slot: HotkeyService.Slot, at time: TimeInterval) {
         TingLog.hotkeys.notice("press \(String(describing: slot), privacy: .public) at \(time, format: .fixed(precision: 3), privacy: .public)")
-        guard !isMenuTracking else { return skipPress(slot, "menu tracking") }
         if isPaused || isRecordingHotkey {
             // Every hotkey is unregistered then, so this press came from a stale registration.
             TingLog.hotkeys.notice("press \(String(describing: slot), privacy: .public) while \(self.isPaused ? "paused" : "recording a hotkey", privacy: .public)")
@@ -1930,31 +1925,6 @@ final class AppModel {
     /// A hotkey press that did nothing, and why.
     private func skipPress(_ slot: HotkeyService.Slot, _ reason: String) {
         TingLog.hotkeys.notice("press \(String(describing: slot), privacy: .public) skipped: \(reason, privacy: .public)")
-    }
-
-    func beginMenuTracking() {
-        isMenuTracking = true
-        leader.suspendKeys()
-        launcha.suspendKeys()
-        clipbawdPanel.suspendKeys()
-        emojja.suspendKeys()
-        lingva.suspendKeys()
-        windowSwitch.suspendKeys()
-        gallery.suspendKeys()
-        schedule.suspendKeys()
-    }
-
-    /// The menu ended. A launcher takes keys again unless a chosen item opened another window.
-    func endMenuTracking() {
-        isMenuTracking = false
-        leader.resumeKeys()
-        launcha.resumeKeys()
-        clipbawdPanel.resumeKeys()
-        emojja.resumeKeys()
-        lingva.resumeKeys()
-        windowSwitch.resumeKeys()
-        gallery.resumeKeys()
-        schedule.resumeKeys()
     }
 
     /// The "ting" for an opened app, link or file: `config.sound` at `config.soundVolume`.

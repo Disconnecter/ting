@@ -1,7 +1,5 @@
-// The actions menu of a Ting panel (#99): the gear and ⌘K open it over the panel, which stays open
-// with its input and selection. The panel's actions with their keys, Settings… for the panel's page,
-// then the status menu's own items. A chosen item runs once, after the menu closed and the panel
-// took keys again, so it acts as its key or its status-menu item would; Esc closes only the menu.
+// The items of a Ting panel's actions list (#99), which `PanelActionsWindow` shows: the panel's actions
+// with their keys, Settings… for the panel's page, then the status menu's own items.
 import AppKit
 import BobukUI
 import TingCore
@@ -45,7 +43,7 @@ extension PanelFooterSettings {
     }
 }
 
-/// What a menu item runs once the menu is gone.
+/// What an item runs once the list is gone.
 final class PanelMenuChoice: NSObject {
     enum Kind {
         /// A panel action or Settings….
@@ -55,7 +53,6 @@ final class PanelMenuChoice: NSObject {
     }
 
     let kind: Kind
-    /// The title without its key: the item shows `title⇥keys` as its attributed title.
     let title: String?
     /// The key the item shows at its right edge; nil for the status menu's items.
     let keys: String?
@@ -91,14 +88,8 @@ final class PanelMenuChoice: NSObject {
     }
 }
 
-/// Sits behind a footer's gear: where ⌘K opens the actions menu, and what lights the gear while
-/// the menu shows, as under the pointer after a click.
+/// Sits behind a footer's gear: where the actions menu opens.
 final class PanelActionsGearView: NSView {
-    var onLit: ((Bool) -> Void)?
-    var isLit = false {
-        didSet { if isLit != oldValue { onLit?(isLit) } }
-    }
-
     /// Only a marker: clicks and hover belong to the gear in front of it.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -107,11 +98,11 @@ final class PanelActionsGearView: NSView {
 final class PanelActionMenu: NSObject {
     let kind: PanelKind
     let menu: NSMenu
-    /// The item chosen while the menu tracked; nil after Esc or a click outside.
-    private(set) var chosen: NSMenuItem?
+    /// Runs before a chosen item does.
+    var onChoose: () -> Void = {}
 
     /// `shared`: the status menu's items for panels (`StatusItemController.panelMenuItems()`), taken over
-    /// so that they too run after the menu closed.
+    /// so that they too close the list first.
     init(kind: PanelKind, actions: [PanelMenuAction], openSettings: @escaping () -> Void, shared: [NSMenuItem]) {
         self.kind = kind
         menu = NSMenu(title: "\(kind.title) Actions")
@@ -164,41 +155,21 @@ final class PanelActionMenu: NSObject {
 
     static func choice(of item: NSMenuItem) -> PanelMenuChoice? { item.representedObject as? PanelMenuChoice }
 
-    /// Runs the chosen item once and forgets it.
-    func runChosen() {
-        guard let item = chosen, let choice = Self.choice(of: item) else { return }
-        chosen = nil
-        choice.run(from: item)
-    }
-
+    /// Closes the list, then runs the item, so it acts as its key or its status-menu item would.
     @objc func choose(_ sender: NSMenuItem) {
-        chosen = sender
+        onChoose()
+        Self.choice(of: sender)?.run(from: sender)
     }
 
-    /// An item with its key at the right edge, in the menu's secondary color.
     private func item(_ title: String, keys: String, choice: PanelMenuChoice) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = choice
-        item.attributedTitle = Self.title(title, keys: keys)
-        item.setAccessibilityLabel("\(title), \(keys)")
         return item
     }
 
-    static func title(_ title: String, keys: String) -> NSAttributedString {
-        let font = NSFont.menuFont(ofSize: 0)
-        let width = (title as NSString).size(withAttributes: [.font: font]).width
-        let style = NSMutableParagraphStyle()
-        style.tabStops = [NSTextTab(textAlignment: .right, location: max(220, width + 90))]
-        let text = NSMutableAttributedString(string: title, attributes: [.font: font, .paragraphStyle: style])
-        text.append(NSAttributedString(string: "\t\(keys)", attributes: [
-            .font: font, .paragraphStyle: style, .foregroundColor: NSColor.secondaryLabelColor,
-        ]))
-        return text
-    }
-
-    /// Takes a status-menu item and its submenu: they record the choice here and send their own
-    /// selector after the menu closed. An item without an action stays disabled (paused, notes).
+    /// Takes a status-menu item and its submenu: they close the list and then send their
+    /// own selector. An item without an action stays disabled (paused, notes).
     private func adopt(_ item: NSMenuItem) {
         if let submenu = item.submenu {
             submenu.autoenablesItems = false
@@ -226,21 +197,6 @@ final class PanelActionMenu: NSObject {
         return PanelActions.isMenuShortcut(latin: KeyEquivalent.latin(of: event), command: flags.contains(.command),
                                            shift: flags.contains(.shift), option: flags.contains(.option),
                                            control: flags.contains(.control))
-    }
-
-    /// Where the menu opens: under the pointer after a click on the gear; after ⌘K at the gear's
-    /// center, as if it were clicked; without a gear near the panel's lower right corner.
-    static func anchor(in window: NSWindow?, event: NSEvent?) -> NSPoint {
-        if let event, [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].contains(event.type) {
-            return NSEvent.mouseLocation
-        }
-        guard let window else { return NSEvent.mouseLocation }
-        if let gear = gear(in: window) {
-            let rect = window.convertToScreen(gear.convert(gear.bounds, to: nil))
-            return NSPoint(x: rect.midX, y: rect.midY)
-        }
-        let frame = window.frame
-        return NSPoint(x: max(frame.minX, frame.maxX - 280), y: frame.minY + 56)
     }
 
     /// The view behind the footer's gear of this window (`PanelFooterGear`), if it shows one.
@@ -288,7 +244,7 @@ extension AppModel {
             guard windowSwitch.isOpen else { return }
             (actions, window) = (windowSwitch.panelActions(), windowSwitch.actionsWindow)
         }
-        statusMenu.popUpActions(kind, actions: actions, in: window) { [weak self] in
+        statusMenu.toggleActions(kind, actions: actions, in: window) { [weak self] in
             self?.openSettingsFromLauncher(page: kind.settingsPage)
         }
     }
