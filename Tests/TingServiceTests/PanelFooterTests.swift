@@ -687,82 +687,10 @@ final class PanelFooterTests: XCTestCase {
         }
     }
 
-    /// Tells the hosting view's own tracking area that the pointer came to or left a point of the
-    /// window: SwiftUI hovers the view there, without a window on screen or a real pointer.
-    private func pointer(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) throws {
-        let hosting = try XCTUnwrap(window.contentView)
-        hosting.updateTrackingAreas()
-        XCTAssertFalse(hosting.trackingAreas.isEmpty)
-        for area in hosting.trackingAreas {
-            let event = try XCTUnwrap(NSEvent.enterExitEvent(with: type, location: point, modifierFlags: [],
-                                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                                             // How AppKit names the area to SwiftUI.
-                                                             trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil))
-            let owner = area.owner as? NSResponder
-            if type == .mouseEntered { owner?.mouseEntered(with: event) } else { owner?.mouseExited(with: event) }
-        }
-    }
-
-    /// The menu lights the gear in a layer above the live button: the same picture as under the
-    /// pointer, once, whether the pointer is there or not, and the button keeps its hover after it.
-    func testTheOpenMenuLightsTheGearAndLeavesTheButtonsHover() async throws {
-        let previous = NSApp.appearance
-        defer { NSApp.appearance = previous }
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        for scale in [CGFloat(1), 1.5, 2] {
-            func footer(_ hover: PanelFooterTarget? = nil) -> (NSHostingView<AnyView>, NSWindow) {
-                host(PanelFooter(commands: [PanelFooterCommand("esc", "close") {}], settings: PanelFooterSettings {})
-                    .frame(width: 300).padding(20).background(Color(nsColor: TingPickerStyle.palette.surface))
-                    .environment(\.panelFooterHover, hover), scale: scale)
-            }
-            func picture(_ view: NSView) throws -> Data {
-                view.layoutSubtreeIfNeeded()
-                let rep = try bitmap(view)
-                return Data(bytes: try XCTUnwrap(rep.bitmapData), count: rep.bytesPerRow * rep.pixelsHigh)
-            }
-            func waitFor(_ expected: Data, _ message: String, in view: NSView) async throws {
-                try await waitUntil("\(message) at \(scale)") { (try? picture(view)) == expected }
-            }
-            let (preview, previewWindow) = footer(.settings)
-            let (view, window) = footer()
-            defer { [previewWindow, window].forEach { $0.close() } }
-            let hovered = try picture(preview)
-            let plain = try picture(view)
-            XCTAssertNotEqual(hovered, plain)
-            let gear = try XCTUnwrap(PanelActionMenu.gear(in: window))
-            let center = gear.convert(NSPoint(x: gear.bounds.midX, y: gear.bounds.midY), to: nil)
-
-            // ⌘K, the pointer elsewhere: lit while the menu tracks, then plain.
-            gear.isLit = true
-            XCTAssertEqual(try picture(view), hovered, "lit before the menu blocks, at \(scale)")
-            XCTAssertTrue(PanelActionMenu.gear(in: window) === gear)
-            gear.isLit = false
-            XCTAssertEqual(try picture(view), plain, "the menu closed at \(scale)")
-
-            // A click: the pointer rests on the gear before, during and after the menu.
-            try pointer(.mouseEntered, at: center, in: window)
-            try await waitFor(hovered, "the button's own hover", in: view)
-            gear.isLit = true
-            XCTAssertEqual(try picture(view), hovered, "one plate, not two, at \(scale)")
-            gear.isLit = false
-            XCTAssertEqual(try picture(view), hovered, "a pointer that did not move keeps the hover at \(scale)")
-
-            // The pointer leaves while the menu tracks: nothing stays lit.
-            gear.isLit = true
-            _ = try picture(view)
-            try pointer(.mouseExited, at: NSPoint(x: -10, y: -10), in: window)
-            XCTAssertEqual(try picture(view), hovered, "the menu still holds the light at \(scale)")
-            gear.isLit = false
-            try await waitFor(plain, "the plain gear", in: view)
-            XCTAssertFalse(window.isVisible)
-        }
-    }
-
-    /// The lit layer takes no click from the button under it.
-    func testTheLitGearStillTakesClicks() throws {
+    /// The marker behind the gear takes no click from the button.
+    func testTheGearTakesClicks() throws {
         let spy = Spy()
-        let (view, window) = host(PanelFooter(commands: [], settings: .actions(spy.record("actions"))).frame(width: 300), scale: 1)
+        let (_, window) = host(PanelFooter(commands: [], settings: .actions(spy.record("actions"))).frame(width: 300), scale: 1)
         defer { window.close() }
         // SwiftUI takes clicks only in a window that is ordered in: this one is clear and outside every display.
         window.alphaValue = 0
@@ -771,22 +699,18 @@ final class PanelFooterTests: XCTestCase {
         let gear = try XCTUnwrap(PanelActionMenu.gear(in: window))
         let center = gear.convert(NSPoint(x: gear.bounds.midX, y: gear.bounds.midY), to: nil)
         XCTAssertNil(gear.hitTest(gear.convert(center, from: nil)))
-        for lit in [false, true] {
-            gear.isLit = lit
-            view.layoutSubtreeIfNeeded()
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: center, modifierFlags: [],
-                                                                  timestamp: ProcessInfo.processInfo.systemUptime,
-                                                                  windowNumber: window.windowNumber, context: nil,
-                                                                  eventNumber: 0, clickCount: 1,
-                                                                  pressure: type == .leftMouseDown ? 1 : 0)))
-            }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: center, modifierFlags: [],
+                                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                                              windowNumber: window.windowNumber, context: nil,
+                                                              eventNumber: 0, clickCount: 1,
+                                                              pressure: type == .leftMouseDown ? 1 : 0)))
         }
-        XCTAssertEqual(spy.log, ["actions", "actions"])
+        XCTAssertEqual(spy.log, ["actions"])
     }
 
-    /// launcha's footer below the open explanation of folder access: whole, in one row and lit like
-    /// any other, with larger text too.
+    /// launcha's footer below the open explanation of folder access: whole and in one row, with
+    /// larger text too.
     func testLaunchaFooterStaysWholeUnderTheFolderExplanationWithLargerText() async throws {
         let model = launchaModel()
         model.quicklinks = (0..<40).map { Quicklink(name: "Demo \($0)", link: "https://example.com/\($0)") }
@@ -815,14 +739,6 @@ final class PanelFooterTests: XCTestCase {
             let rect = gear.convert(gear.bounds, to: nil)
             XCTAssertEqual(rect.height, PanelFooter.targetHeight * scale, accuracy: 0.5)
             XCTAssertEqual(size.height - rect.minY, LaunchaController.cardTop + measured - 16, accuracy: 1.5, "whole at \(scale)")
-            let before = try bitmap(hosting)
-            gear.isLit = true
-            hosting.layoutSubtreeIfNeeded()
-            let lit = try bitmap(hosting)
-            // Two points inside the plate's top-left corner.
-            let corner = (x: rect.minX + 2, y: size.height - rect.maxY + 2)
-            XCTAssertGreaterThan(distance(try color(before, hosting, x: corner.x, y: corner.y),
-                                          try color(lit, hosting, x: corner.x, y: corner.y)), 0.02, "lit at \(scale)")
         }
     }
 

@@ -450,10 +450,4 @@ final class LaunchaController: NSObject {
         guard isOpen, chrome.shortcutEditor == nil else { return }
         Task { await model.activateSelection(reveal: reveal) }
     }
-
-    /// While a menu tracks over the panel, losing key status keeps it open.
-    func suspendKeys() { panel?.suspendDismissal() }
-
-    /// The menu is gone: take keys again, or close if another window took focus meanwhile.
-    func resumeKeys() { panel?.resumeDismissal() }
 }
