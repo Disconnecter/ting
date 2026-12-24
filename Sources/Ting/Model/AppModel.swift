@@ -541,7 +541,7 @@ final class AppModel {
         lingva.store.onUpdate = { [weak self] change in self?.update { change(&$0.lingva) } }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
         schedule.onShowActions = { [weak self] in self?.showPanelActions(.schedule) }
-        launchaModel.onCopyValue = { [weak self] value in self?.copyValue(value) }
+        launchaModel.onCopyValue = { [weak self] value, expression in self?.copyValue(value, expression: expression) }
         launchaModel.onStartMicro = { [weak self] start in
             switch start {
             case .id(let id): self?.microFlow.start(id: id)
@@ -985,10 +985,11 @@ final class AppModel {
     }
 
     /// Puts the agent prompt on the clipboard and shows the toast.
-    /// The value of a launcha calculation goes to the clipboard.
-    func copyValue(_ value: String, pasteboard: NSPasteboard = .general) {
+    /// The value of a launcha calculation goes to the clipboard; Clipbawd shows the expression as its source.
+    func copyValue(_ value: String, expression: String, pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
         pasteboard.setString(value, forType: .string)
+        clipbawd.monitor.attribute(changeCount: pasteboard.changeCount, to: .calculation(expression))
         toast.show("Copied \(value)", kind: .confirmation)
     }
 

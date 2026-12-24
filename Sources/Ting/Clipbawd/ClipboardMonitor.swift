@@ -76,6 +76,8 @@ final class ClipboardMonitor {
     private var lastChange: Int
     /// Change counts of Ting's own writes (copy or paste from the history).
     private var ignored: Set<Int> = []
+    /// Ting's own write that is recorded, and what it came from instead of the app in front.
+    private var attributed: (changeCount: Int, source: ClipSource)?
     private var timer: Timer?
     private var generation = 0
 
@@ -109,10 +111,14 @@ final class ClipboardMonitor {
         timer?.invalidate()
         timer = nil
         ignored.removeAll()
+        attributed = nil
     }
 
     /// The change with this count is Ting's own write and is not recorded.
     func ignore(changeCount: Int) { ignored.insert(changeCount) }
+
+    /// The change with this count is recorded with `source`, whatever app is in front.
+    func attribute(changeCount: Int, to source: ClipSource) { attributed = (changeCount, source) }
 
     func poll() {
         let count = pasteboard.changeCount
@@ -120,14 +126,21 @@ final class ClipboardMonitor {
         lastChange = count
         let own = ignored.contains(count)
         ignored = ignored.filter { $0 > count }
+        let source = attributed?.changeCount == count ? attributed?.source : nil
+        attributed = nil
         guard !own, !ClipboardQuiet.isActive else { return }
 
         // Secure input (a password field): the data is never read, only skipped.
         let secure = secureInput()
         var capture = secure ? ClipCapture(types: pasteboard.types?.map(\.rawValue) ?? []) : Self.read(pasteboard)
+        capture.privateContext = secure
+        if let source {
+            capture.source = source
+            deliver(capture)
+            return
+        }
         let app = frontmost()
         if let app { capture.source = ClipSource(bundleID: app.bundleID, name: app.name) }
-        capture.privateContext = secure
         let marked = capture.types.contains(where: ClipboardTypes.skipMarkers.contains)
         if !capture.privateContext, !marked, let app, let id = app.bundleID,
            let check = ClipPrivateWindow.check(for: id) {

@@ -298,8 +298,8 @@ final class LaunchaModel {
     @ObservationIgnored var onRequestClose: (() -> Void)?
     /// Starts the micro-app flow for a micro-app or a broken file, after the panel closed.
     @ObservationIgnored var onStartMicro: ((LaunchaMicroStart) -> Void)?
-    /// Copies the value of a calculation, after the panel closed.
-    @ObservationIgnored var onCopyValue: ((String) -> Void)?
+    /// Copies the value of a calculation, after the panel closed. `expression` is the query it came from.
+    @ObservationIgnored var onCopyValue: ((_ value: String, _ expression: String) -> Void)?
     @ObservationIgnored var onToggleWidget: ((String) -> Void)?
     @ObservationIgnored var onOpenClipbawd: (() -> Void)?
     @ObservationIgnored var onOpenSchedule: (() -> Void)?
@@ -643,6 +643,7 @@ final class LaunchaModel {
         // Resolve a window switch before close(): it forgets the elements the switch needs.
         var switchToWindow: WindowSwitchAction?
         if !reveal, case .window(let window) = row.kind { switchToWindow = windowSource.switcher(for: window) }
+        let expression = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Before the panel hides: its focus loss must find launcha already closed.
         close()
         onRequestClose?()
@@ -650,7 +651,7 @@ final class LaunchaModel {
         let outcome: LaunchOutcome
         switch row.kind {
         case .calculation(let value):
-            onCopyValue?(value)
+            onCopyValue?(value, expression)
             return nil
         case .widget(let id):
             onToggleWidget?(id)

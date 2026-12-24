@@ -266,7 +266,7 @@ private struct ClipIcon: View {
                         .frame(width: size, height: size)
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                 } else {
-                    Image(systemName: ClipFormat.symbol(entry.content))
+                    Image(systemName: ClipFormat.symbol(entry))
                         .scaledFont(size: size * 0.5, weight: .medium)
                         .foregroundStyle(Color.tingInk.opacity(0.75))
                         .frame(width: size, height: size)
@@ -444,8 +444,9 @@ enum ClipFormat {
         }
     }
 
-    static func symbol(_ content: ClipContent) -> String {
-        switch content {
+    static func symbol(_ entry: ClipEntry) -> String {
+        if entry.source?.isCalculation == true { return "plus.forwardslash.minus" }
+        return switch entry.content {
         case .text(_, let rich): rich ? "doc.richtext" : "text.alignleft"
         case .link: "link"
         case .image: "photo"

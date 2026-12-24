@@ -71,6 +71,54 @@ final class ClipbawdServiceTests: XCTestCase {
         XCTAssertEqual(history.entries[0].copyCount, 1)
     }
 
+    func testCalculationIsRecordedWithItsExpressionAsSource() throws {
+        let history = makeHistory()
+        defer { history.monitor.stop() }
+        var settings = ClipbawdSettings()
+        settings.excludedApps = ["com.example.editor"]
+        history.configure(settings)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ting-calculation-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(presentsWindows: false, store: ConfigStore(url: directory.appendingPathComponent("config.json")),
+                             clipbawd: history)
+        func calculate(_ value: String, _ expression: String) {
+            model.copyValue(value, expression: expression, pasteboard: pasteboard)
+        }
+
+        // The app in front is excluded, but the value did not come from it.
+        calculate("2", "1+1")
+        history.monitor.poll()
+        calculate("2", "4-2")
+        history.monitor.poll()
+        XCTAssertEqual(history.entries.map(\.title), ["2"])
+        XCTAssertEqual(history.entries[0].copyCount, 2)
+        XCTAssertEqual(history.entries[0].source, .calculation("4-2"))
+        XCTAssertEqual(ClipFormat.symbol(history.entries[0]), "plus.forwardslash.minus")
+        XCTAssertNotNil(NSImage(systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: nil))
+
+        // Nor is a browser in front asked about a private window.
+        front = .init(pid: 2, bundleID: "com.apple.Safari", name: "Safari")
+        privacy.answers = [true]
+        calculate("1.609344", "1 mi to km")
+        history.monitor.poll()
+        XCTAssertTrue(privacy.asked.isEmpty)
+        XCTAssertEqual(history.history.search("mi to km").map(\.title), ["1.609344"])
+
+        // A copy that replaced the value before the poll belongs to the app in front.
+        front = .init(pid: 3, bundleID: "com.example.notes", name: "Notes")
+        calculate("9", "3*3")
+        copy("from notes")
+        history.monitor.poll()
+        XCTAssertEqual(history.entries.first?.source?.name, "Notes")
+        XCTAssertEqual(ClipFormat.symbol(try XCTUnwrap(history.entries.first)), "text.alignleft")
+
+        // The mark survives an archive; an archive without it still loads.
+        let restored = try ClipHistory.decode(history.history.encoded())
+        XCTAssertEqual(restored.search("4-2").first?.source, .calculation("4-2"))
+        let old = try JSONDecoder().decode(ClipSource.self, from: Data(#"{"name":"Editor"}"#.utf8))
+        XCTAssertEqual(old, ClipSource(bundleID: nil, name: "Editor"))
+    }
+
     func testPrivateContextsAreNotKept() async throws {
         let history = makeHistory()
         defer { history.monitor.stop() }
