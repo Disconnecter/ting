@@ -1,0 +1,519 @@
+format: ting.microapp/2
+name: Uninstall Application
+description: Move an app to the Trash with its settings, caches and other files.
+icon: trash
+input: none
+# A toast takes no focus, so a password question of Finder stays in front.
+running_panel: toast
+timeout: 300
+
+steps:
+  # 1. Installed apps. Apple's own apps and Ting itself are not listed.
+  - python: |
+      import datetime
+      import glob
+      import json
+      import os
+      import plistlib
+      import subprocess
+      import sys
+      import time
+
+      ROOTS = ["/Applications", os.path.expanduser("~/Applications")]
+
+      def info(app):
+          try:
+              with open(app + "/Contents/Info.plist", "rb") as file:
+                  return plistlib.load(file)
+          except Exception:
+              return {}
+
+      apps = []
+      for root in ROOTS:
+          for path in glob.glob(root + "/*.app") + glob.glob(root + "/*/*.app"):
+              if ".app/" in path or os.path.islink(path):
+                  continue
+              data = info(path)
+              bundle = str(data.get("CFBundleIdentifier") or "")
+              if bundle.lower().startswith("com.apple.") or bundle == "io.bobuk.ting":
+                  continue
+              apps.append((path, bundle, str(data.get("CFBundleShortVersionString") or "")))
+      apps.sort(key=lambda app: os.path.basename(app[0]).lower())
+
+      # Spotlight knows the size and the dates; an app it does not know stays without them.
+      facts = {}
+      if apps:
+          try:
+              raw = subprocess.run(
+                  ["/usr/bin/mdls", "-plist", "-", "-name", "kMDItemFSSize", "-name", "kMDItemLastUsedDate",
+                   "-name", "kMDItemDateAdded"]
+                  + [app[0] for app in apps],
+                  capture_output=True, timeout=20).stdout
+              found = plistlib.loads(raw)
+              found = found if isinstance(found, list) else [found]
+              if len(found) == len(apps):
+                  facts = {app[0]: fact for app, fact in zip(apps, found)}
+          except Exception:
+              pass
+
+      # Sizes that Spotlight does not have.
+      unknown = [app[0] for app in apps if not facts.get(app[0], {}).get("kMDItemFSSize")]
+      measured = {}
+      if unknown:
+          try:
+              raw = subprocess.run(["/usr/bin/du", "-skP", *unknown], capture_output=True, text=True,
+                                   errors="replace", timeout=20).stdout
+              for line in raw.splitlines():
+                  count, _, path = line.partition("\t")
+                  measured[path] = int(count) * 1024
+          except (OSError, ValueError, subprocess.SubprocessError):
+              pass
+
+      # Spotlight does not record every start: a running app is in use now.
+      try:
+          commands = subprocess.run(["/bin/ps", "-axww", "-o", "comm="], capture_output=True, text=True,
+                                    errors="replace", timeout=10).stdout
+          running = {line.partition(".app/")[0] + ".app" for line in commands.splitlines() if ".app/" in line}
+      except (OSError, subprocess.SubprocessError):
+          running = set()
+
+      # Spotlight dates are UTC without a zone.
+      def stamp(value):
+          if isinstance(value, datetime.datetime):
+              return value.replace(tzinfo=datetime.timezone.utc).timestamp()
+          return None
+
+      # Not every Python build has st_birthtime.
+      created = {}
+      undated = [app[0] for app in apps if not facts.get(app[0], {}).get("kMDItemDateAdded")]
+      if undated:
+          try:
+              raw = subprocess.run(["/usr/bin/stat", "-f", "%B %N", *undated], capture_output=True, text=True,
+                                   errors="replace", timeout=10).stdout
+              for line in raw.splitlines():
+                  seconds, _, path = line.partition(" ")
+                  created[path] = float(seconds)
+          except (OSError, ValueError, subprocess.SubprocessError):
+              pass
+
+      def day(word, value):
+          return f"{word} {datetime.datetime.fromtimestamp(value):%Y-%m-%d}" if value else ""
+
+      def size(count):
+          for unit, digits in ((1e9, 2), (1e6, 0)):
+              if count >= unit:
+                  return f"{count / unit:.{digits}f} {'GB' if unit == 1e9 else 'MB'}"
+          return f"{count / 1e3:.0f} KB"
+
+      rows = []
+      for path, bundle, version in apps:
+          fact = facts.get(path, {})
+          installed = stamp(fact.get("kMDItemDateAdded")) or created.get(path)
+          used = time.time() if path in running else stamp(fact.get("kMDItemLastUsedDate"))
+          parts = [version, day("installed", installed), day("used", used)]
+          count = fact.get("kMDItemFSSize") or measured.get(path)
+          name = os.path.basename(path)[:-4]
+          rows.append({
+              "title": name,
+              "subtitle": " · ".join(" ".join(part.split()) for part in parts if part),
+              "icon": "file:" + path,
+              "trailing": size(count) if count else "",
+              "value": path,
+              "copy": path,
+              "sort": {"Name": name, "Installed": installed, "Last used": used, "Size": count},
+          })
+      json.dump(rows, sys.stdout, ensure_ascii=False)
+
+  - choose: Which app should be uninstalled?
+    sort: [Name, Installed, Last used, Size]
+
+  # 2. Its files. A file is listed only when its name belongs to this app and to no other installed app.
+  - python: |
+      import concurrent.futures
+      import glob
+      import json
+      import os
+      import plistlib
+      import re
+      import subprocess
+      import sys
+      import unicodedata
+
+      HOME = os.path.expanduser("~")
+      LIB = HOME + "/Library"
+      app = sys.stdin.read().rstrip("\n")
+
+      # Names that many apps or macOS itself use for their folders.
+      GENERIC = {
+          "adobe", "agent", "app", "apple", "applet", "application", "audio", "caches", "chromium",
+          "cloudstorage", "code signing", "com", "crashreporter", "data", "default", "desktop", "dock",
+          "electron", "facetime", "google", "helper", "icloud", "installer", "java", "jetbrains", "knowledge",
+          "launcher", "logs", "main", "microsoft", "mozilla", "music", "networkserviceproxy", "node", "nwjs",
+          "plugins", "preferences", "python", "qt", "runner", "setapp", "steam link", "sync", "syncservices",
+          "system", "temp", "test", "tmp", "update", "updater", "videosubscriptionsd",
+      }
+
+      def info(path):
+          try:
+              with open(path + "/Contents/Info.plist", "rb") as file:
+                  return plistlib.load(file)
+          except Exception:
+              return {}
+
+      def plain(name):
+          return unicodedata.normalize("NFC", " ".join(name.lower().split()))
+
+      def names_of(path, data):
+          names = {os.path.basename(path)[:-4], str(data.get("CFBundleName") or "")}
+          names = {plain(name) for name in names}
+          return {name for name in names if len(name) > 2 and name not in GENERIC}
+
+      def bundle_of(data):
+          return str(data.get("CFBundleIdentifier") or "").lower()
+
+      def listing(folder):
+          try:
+              return [folder + "/" + name for name in sorted(os.listdir(folder))]
+          except OSError:
+              return []
+
+      data = info(app)
+      bundle = bundle_of(data)
+      names = names_of(app, data)
+      vendor = bundle.split(".")[1] if bundle.count(".") >= 2 else ""
+
+      others = []
+      for root in ("/Applications", HOME + "/Applications", "/System/Applications"):
+          others += glob.glob(root + "/*.app") + glob.glob(root + "/*/*.app")
+      others = [other for other in others if ".app/" not in other and not os.path.islink(other) and other != app]
+      other_info = {other: info(other) for other in others}
+      other_bundles = {bundle_of(value) for value in other_info.values()} - {""}
+      other_names = {name for other, value in other_info.items() for name in names_of(other, value)}
+      other_vendors = {value.split(".")[1] for value in other_bundles if value.count(".") >= 2}
+      twin = bundle in other_bundles
+
+      def covers(owner, name):
+          return name == owner or (owner.count(".") >= 2 and name.startswith(owner + "."))
+
+      def by_bundle(name):
+          name = re.sub(r"^([a-z0-9]{10}\.)?(group\.)?", "", name.lower())
+          stem = re.sub(r"\.(plist|savedstate|binarycookies)$", "", name)
+          if not bundle or not covers(bundle, stem):
+              return False
+          return not any(len(other) > len(bundle) and covers(other, stem) for other in other_bundles)
+
+      kept = []
+
+      def by_name(path, wanted=None):
+          name = plain(os.path.basename(path))
+          if name not in (wanted or names):
+              return False
+          if name in other_names or (wanted is None and name in other_vendors):
+              kept.append(path)
+              return False
+          return True
+
+      def groups_of(path):
+          raw = subprocess.run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", path],
+                               capture_output=True, timeout=20).stdout
+          try:
+              groups = plistlib.loads(raw).get("com.apple.security.application-groups") or []
+          except Exception:
+              groups = []
+          return {groups} if isinstance(groups, str) else set(groups)
+
+      found = {}
+
+      def add(path, kind):
+          # A link is left alone: Finder would move its target.
+          if os.path.exists(path) and not os.path.islink(path):
+              found.setdefault(path, kind)
+
+      if not twin:
+          places = [
+              ("Application Support", "Data", True), ("Caches", "Cache", True), ("Logs", "Logs", True),
+              ("Preferences", "Settings", False), ("Preferences/ByHost", "Settings", False),
+              ("LaunchAgents", "Background item", False), ("LaunchDaemons", "Background item", False),
+              ("PrivilegedHelperTools", "Helper tool", False), ("Containers", "Sandbox data", False),
+              ("Application Scripts", "Scripts", False), ("HTTPStorages", "Web data", False),
+              ("WebKit", "Web data", False), ("Cookies", "Cookies", False),
+              ("Saved Application State", "Window state", False),
+          ]
+          for library in (LIB, "/Library"):
+              for place, kind, named in places:
+                  for path in listing(library + "/" + place):
+                      if by_bundle(os.path.basename(path)) or (named and by_name(path)):
+                          add(path, kind)
+                      elif place == "LaunchAgents" or place == "LaunchDaemons":
+                          try:
+                              with open(path, "rb") as file:
+                                  job = plistlib.load(file)
+                              programs = [job.get("Program") or ""] + list(job.get("ProgramArguments") or [])
+                          except Exception:
+                              continue
+                          if any(str(program).startswith(app + "/") for program in programs):
+                              add(path, kind)
+
+          # Vendor/App, such as Google/Chrome for "Google Chrome". The vendor folder stays.
+          if len(vendor) > 2 and vendor != "apple":
+              short = names | {name[len(vendor) + 1:] for name in names if name.startswith(vendor + " ")}
+              short = {name for name in short if len(name) > 2}
+              for place, kind in (("Application Support", "Data"), ("Caches", "Cache"), ("Logs", "Logs")):
+                  for folder in listing(LIB + "/" + place):
+                      if os.path.basename(folder).lower() == vendor and folder not in found:
+                          for path in listing(folder):
+                              if by_name(path, short):
+                                  add(path, kind)
+
+          # Group containers can be shared by the apps of one vendor.
+          containers = {os.path.basename(path): path for path in listing(LIB + "/Group Containers")}
+          try:
+              mine = {name for name in containers if by_bundle(name)} | (groups_of(app) & set(containers))
+              if mine:
+                  with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                      for groups in pool.map(groups_of, others):
+                          kept += [containers[name] for name in sorted(mine & groups)]
+                          mine -= groups
+              for name in mine:
+                  add(containers[name], "Shared container")
+          except (OSError, subprocess.SubprocessError):
+              pass
+
+      executable = str(data.get("CFBundleExecutable") or "")
+      reports = []
+      if not twin and executable and executable.lower() not in GENERIC:
+          pattern = re.compile(re.escape(executable) + r"[-_]\d{4}-\d\d-\d\d.*\.(ips|crash|diag|hang|spin)$")
+          reports = [path for path in listing(LIB + "/Logs/DiagnosticReports")
+                     if pattern.match(os.path.basename(path)) and not os.path.islink(path)]
+
+      # macOS asks before Ting reads inside a container of another app, so those have no size.
+      closed = (LIB + "/Containers/", LIB + "/Group Containers/")
+      sizes = {}
+      measured = [path for path in [app, *found, *reports] if not path.startswith(closed)]
+      try:
+          raw = subprocess.run(["/usr/bin/du", "-skP", *measured], capture_output=True, text=True,
+                               errors="replace", timeout=60).stdout
+          for line in raw.splitlines():
+              count, _, path = line.partition("\t")
+              sizes[path] = int(count) * 1024
+      except (OSError, ValueError, subprocess.SubprocessError):
+          pass
+
+      def size(count):
+          for unit, digits, label in ((1e9, 2, "GB"), (1e6, 0, "MB")):
+              if count >= unit:
+                  return f"{count / unit:.{digits}f} {label}"
+          return f"{count / 1e3:.0f} KB"
+
+      def short_path(path):
+          path = " ".join(path.split())
+          return "~" + path[len(HOME):] if path.startswith(HOME + "/") else path
+
+      def fence(paths):
+          more = f"\n… and {len(paths) - 40} more" if len(paths) > 40 else ""
+          return "~~~\n" + "\n".join(map(short_path, paths[:40])) + more + "\n~~~"
+
+      def row(title, kind, paths, icon):
+          known = [sizes[path] for path in paths if path in sizes]
+          return {
+              "title": title,
+              "subtitle": kind,
+              "icon": icon,
+              "trailing": size(sum(known)) if known else "",
+              "detail": fence(paths),
+              "value": json.dumps({"app": app, "bundle": bundle, "paths": paths}, ensure_ascii=False),
+              "copy": "\n".join(paths),
+          }
+
+      title = " ".join(os.path.basename(app)[:-4].split())
+      icon = "file:" + app
+      rows = [row(title + ".app", "Application only", [app], icon)]
+      by_place = {}
+      for path, kind in found.items():
+          by_place.setdefault((kind, os.path.dirname(path)), []).append(path)
+      batches = []
+      for (kind, folder), paths in by_place.items():
+          # Many files of one kind, such as old settings, are one line.
+          batches += [(kind, folder, paths)] if len(paths) > 5 else [(kind, folder, [path]) for path in paths]
+      batches.sort(key=lambda batch: -sum(sizes.get(path, 0) for path in batch[2]))
+      for kind, folder, paths in batches:
+          name = " ".join(os.path.basename(paths[0]).split()) if len(paths) == 1 else f"{kind} ({len(paths)})"
+          rows.append(row(name, f"{kind} · {short_path(folder)}", paths, "folder" if os.path.isdir(paths[0]) else "doc"))
+      if reports:
+          rows.append(row(f"Crash reports ({len(reports)})", "Logs · ~/Library/Logs/DiagnosticReports", reports, "doc.text"))
+
+      everything = row("Everything", f"{title} and {len(found) + len(reports)} related items", [app, *found, *reports], "trash")
+      notes = ["Return moves all of this to the Trash. To remove only a part, mark items with Tab."]
+      if twin:
+          notes.append("Another copy of this app is installed, so its settings and data stay.")
+      if kept:
+          notes.append("Other installed apps may use these, so they stay:\n\n" + fence(sorted(set(kept))))
+      everything["detail"] = "\n\n".join([*notes, everything["detail"]])
+      json.dump([everything, *rows], sys.stdout, ensure_ascii=False)
+
+  - choose: What should move to the Trash?
+    multiple: true
+    details: true
+
+  # 3. Quit the app, unload its agents, move the files. Finder moves the app and system files, as it
+  # can ask for a password. It never gets files of the user Library: for a protected one it opens
+  # an error window and waits.
+  - python: |
+      import glob
+      import json
+      import os
+      import plistlib
+      import subprocess
+      import sys
+
+      HOME = os.path.expanduser("~")
+      chosen = [json.loads(value) for value in json.load(sys.stdin)]
+      app = chosen[0]["app"]
+      paths = []
+      for item in chosen:
+          for path in item["paths"]:
+              if path not in paths and os.path.exists(path) and not os.path.islink(path):
+                  paths.append(path)
+
+      ROOTS = (HOME + "/Library/", "/Library/", HOME + "/Applications/", "/Applications/")
+      for path in paths:
+          if os.path.normpath(path) != path or not path.startswith(ROOTS):
+              sys.exit("Unexpected path, nothing was removed: " + path)
+      if not paths:
+          sys.exit("These files are already gone.")
+
+      QUIT = """
+      ObjC.import("AppKit");
+      // macOS can spell one path in two ways: /tmp and /private/tmp, one or two characters for an accent.
+      const plain = path => ObjC.unwrap($(path).stringByResolvingSymlinksInPath).normalize("NFC");
+      function running(bundle) {
+        const path = plain(bundle);
+        return ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).filter(app => {
+          const url = app.bundleURL;
+          if (url.isNil()) return false;
+          const own = plain(ObjC.unwrap(url.path));
+          return own === path || own.startsWith(path + "/");
+        });
+      }
+      function run(argv) {
+        running(argv[0]).forEach(app => app.terminate);
+        for (let i = 0; i < 100; i++) {
+          if (running(argv[0]).length === 0) return "gone";
+          $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+        }
+        return "running";
+      }
+      """
+      quit_app = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", QUIT, app],
+                                capture_output=True, text=True, errors="replace")
+      if quit_app.stdout.strip() != "gone":
+          sys.exit("The app is still running, so nothing was removed. Quit it and try again.\n" + quit_app.stderr)
+
+      for path in paths:
+          if path.startswith(HOME + "/Library/LaunchAgents/") or path.startswith("/Library/LaunchAgents/"):
+              try:
+                  with open(path, "rb") as file:
+                      label = plistlib.load(file)["Label"]
+                  subprocess.run(["/bin/launchctl", "bootout", f"gui/{os.getuid()}/{label}"], capture_output=True)
+              except Exception:
+                  pass
+
+      FINDER = """
+      on run argv
+        set theItems to {}
+        repeat with onePath in argv
+          set end of theItems to (POSIX file (contents of onePath)) as alias
+        end repeat
+        with timeout of 120 seconds
+          tell application "Finder" to delete theItems
+        end timeout
+      end run
+      """
+
+      # Returns the errors by path; the system answers at once and never opens a window.
+      TRASH = """
+      ObjC.import("Foundation");
+      function run(argv) {
+        const errors = {};
+        for (const path of argv) {
+          const error = $();
+          const url = $.NSURL.fileURLWithPath(path);
+          if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, error))
+            errors[path] = ObjC.unwrap(error.localizedDescription);
+        }
+        return JSON.stringify(errors);
+      }
+      """
+
+      def trash(items):
+          if not items:
+              return {}
+          result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", TRASH, *items],
+                                  capture_output=True, text=True, errors="replace")
+          try:
+              return json.loads(result.stdout)
+          except ValueError:
+              return {item: result.stderr.strip() or "Unknown error" for item in items}
+
+      LIBRARY = HOME + "/Library/"
+      by_finder = [path for path in paths if not path.startswith(LIBRARY)]
+      if by_finder:
+          result = subprocess.run(["/usr/bin/osascript", "-e", FINDER, *by_finder],
+                                  capture_output=True, text=True, errors="replace")
+          stuck = [path for path in by_finder if os.path.lexists(path)]
+          if stuck:
+              problem = result.stderr.strip()
+              if "-1743" in problem:
+                  problem = "Allow Ting to control Finder in System Settings › Privacy & Security › Automation."
+              elif "-1712" in problem:
+                  problem = "Finder did not answer. Look for its window with a question."
+              elif "-128" in problem:
+                  problem = "Cancelled."
+              gone = len(by_finder) - len(stuck)
+              sys.exit("Finder did not move these, so the files in your Library were not touched:\n"
+                       + "\n".join(stuck) + (f"\n\nAlready in the Trash: {gone}" if gone else "") + "\n\n" + problem)
+
+      errors = trash([path for path in paths if path.startswith(LIBRARY)])
+      # macOS can refuse to move a container itself; then only what is inside moves.
+      emptied = []
+      for path in list(errors):
+          if os.path.dirname(path) in (LIBRARY + "Containers", LIBRARY + "Group Containers"):
+              try:
+                  inside = [path + "/" + name for name in os.listdir(path) if not name.startswith(".com.apple.")]
+              except OSError:
+                  continue
+              if inside and not trash(inside):
+                  emptied.append(path)
+                  del errors[path]
+
+      left = [path for path in paths if path in errors]
+      moved = [path for path in paths if path not in errors and path not in emptied]
+
+      def show(items):
+          more = f"\n… and {len(items) - 40} more" if len(items) > 40 else ""
+          return "~~~\n" + "\n".join(" ".join(item.split()) for item in items[:40]) + more + "\n~~~"
+
+      name = os.path.basename(app)
+      report = []
+      if moved:
+          report.append(f"**Moved to the Trash: {len(moved)}**\n\n" + show(moved))
+      if emptied:
+          report.append(f"**Emptied, macOS keeps the folder: {len(emptied)}**\n\n" + show(emptied))
+      if left:
+          report.append(f"**Still there: {len(left)}**\n\n" + show(left))
+          report.append("macOS said:\n\n" + show(sorted(set(errors.values()))[:5]))
+      if any(path.startswith("/Library/LaunchDaemons/") for path in moved):
+          report.append("Its system background item stops after a restart.")
+      if app in moved:
+          casks = glob.glob("/opt/homebrew/Caskroom/*/*/" + glob.escape(name)) \
+              + glob.glob("/usr/local/Caskroom/*/*/" + glob.escape(name))
+          # The cask keeps a link to the app, which is broken now; glob lists it anyway.
+          tokens = sorted({path.split("/Caskroom/")[1].split("/")[0] for path in casks})
+          if tokens:
+              report.append(f"Homebrew still lists it. To clear that: `brew uninstall --cask --force {tokens[0]}`")
+      if moved:
+          report.append("Nothing is deleted for good until you empty the Trash.")
+      print("\n\n".join(report))
+
+output:
+  to: [panel]

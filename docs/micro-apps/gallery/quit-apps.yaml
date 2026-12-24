@@ -1,6 +1,6 @@
 format: ting.microapp/2
 name: Quit Apps
-description: Mark running apps and quit them together.
+description: Mark running apps by name, memory or opening time, and quit them together.
 icon: power
 input: none
 timeout: 20
@@ -9,18 +9,39 @@ steps:
   - command: |
       /usr/bin/osascript -l JavaScript <<'JS'
       ObjC.import("AppKit");
+      const shell = Application.currentApplication();
+      shell.includeStandardAdditions = true;
+      const processes = shell.doShellScript("/bin/ps -axww -o rss=,comm=", { alteringLineEndings: false })
+        .split("\n")
+        .map(line => line.match(/^\s*(\d+)\s+(.*)$/))
+        .filter(Boolean)
+        .map(match => ({ size: Number(match[1]) * 1024, path: match[2] }));
+      // An app with the helpers inside its bundle.
+      const memory = path => processes
+        .filter(process => path && process.path.startsWith(path + "/"))
+        .reduce((sum, process) => sum + process.size, 0);
+      const megabytes = size => size >= 1024 ** 3
+        ? (size / 1024 ** 3).toFixed(1) + " GB" : Math.round(size / 1024 ** 2) + " MB";
+      const two = number => String(number).padStart(2, "0");
+      const clock = date => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate())
+        + " " + two(date.getHours()) + ":" + two(date.getMinutes());
       const apps = ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications)
         .filter(app => app.activationPolicy === $.NSApplicationActivationPolicyRegular)
         .filter(app => ObjC.unwrap(app.bundleIdentifier) !== "com.apple.finder")
         .map(app => {
           const id = ObjC.unwrap(app.bundleIdentifier) || "";
           const path = ObjC.unwrap(app.bundleURL.path) || "";
+          const title = ObjC.unwrap(app.localizedName) || id || path;
+          const size = memory(path);
+          const opened = app.launchDate.isNil() ? null : app.launchDate.timeIntervalSince1970;
           return {
-            title: ObjC.unwrap(app.localizedName) || id || path,
-            subtitle: id,
+            title: title,
+            subtitle: [app.hidden ? "hidden" : "", opened ? "opened " + clock(new Date(opened * 1000)) : "", id]
+              .filter(Boolean).join(" · "),
             icon: "file:" + path,
-            trailing: app.hidden ? "hidden" : "",
+            trailing: size ? megabytes(size) : "",
             value: JSON.stringify({ pid: app.processIdentifier, path: path }),
+            sort: { Name: title, Memory: size || null, Opened: opened },
           };
         });
       apps.sort((a, b) => a.title.localeCompare(b.title));
@@ -28,6 +49,7 @@ steps:
       JS
   - choose: Which apps should quit?
     multiple: true
+    sort: [Name, Memory, Opened]
   # The path is checked again: the process ID can belong to another program by now.
   - command: |
       /usr/bin/osascript -l JavaScript -e '

@@ -325,6 +325,37 @@ final class MicroAppInteractionFlowTests: XCTestCase {
         XCTAssertEqual(flow.session.state, .closed)
     }
 
+    func testSortColumnsOrderTheListAndASecondPressTurnsItAround() async throws {
+        let list = """
+          - text: |
+              [{"title": "Beta", "value": "b", "sort": {"Name": "Beta", "Size": 1}},
+               {"title": "Alphabet", "value": "l", "sort": {"Name": "Alphabet", "Size": 3}},
+               {"title": "Bet", "value": "t", "sort": {"Name": "Bet", "Size": 2}}]
+          - choose: Pick
+            sort: [Name, Empty, Size]
+
+        """
+        let flow = try flow(list)
+        let model = try await waitForQuestion(flow)
+        func shown() -> String { model.filteredChoices.map(\.value).joined() }
+        XCTAssertEqual(model.sortColumns, ["Name", "Size"])
+        XCTAssertEqual(shown(), "ltb")
+        flow.handle(.sort(1))
+        XCTAssertEqual(shown(), "ltb")
+        XCTAssertEqual(model.sort, .init(column: "Size", ascending: false))
+        flow.handle(.sort(1))
+        XCTAssertEqual(shown(), "btl")
+        XCTAssertEqual(model.selectedChoice?.value, "b")
+        flow.handle(.sort(5))
+        XCTAssertEqual(shown(), "btl")
+        // Typing keeps the order, and ↩ takes the best match.
+        flow.handle(.sort(0))
+        model.query = "bet"
+        XCTAssertEqual(shown(), "ltb")
+        XCTAssertNotEqual(model.selectedChoice?.value, "l")
+        flow.close()
+    }
+
     func testAPlainListHasNoMarks() async throws {
         let flow = try flow(copyList + "\n  - choose: Pick\n")
         let model = try await waitForQuestion(flow)

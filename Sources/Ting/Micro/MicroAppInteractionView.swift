@@ -10,10 +10,19 @@ final class MicroAppInteractionModel {
     var text: String
     var query = "" {
         didSet {
-            filteredChoices = query.isEmpty ? choices : MicroAppInteraction.filterChoices(choices, matching: query)
-            selectedID = filteredChoices.first?.id
+            let matches = query.isEmpty ? choices : MicroAppInteraction.filterChoices(choices, matching: query)
+            filteredChoices = ordered(matches)
+            // The list keeps the chosen order, but ↩ takes the best match.
+            selectedID = (query.isEmpty ? filteredChoices : matches).first?.id
         }
     }
+    struct Sort: Equatable {
+        var column: String
+        var ascending: Bool
+    }
+    /// The columns of the list that have values, and the one that orders it now.
+    private(set) var sortColumns: [String] = []
+    private(set) var sort: Sort?
     var selectedID: Int?
     var error: String?
     /// The choices matching `query`, filtered once per change of the query: the view reads
@@ -28,22 +37,46 @@ final class MicroAppInteractionModel {
     init(_ request: MicroAppInteraction) {
         self.request = request
         if case .ask(_, let initial, _, _, _) = request { text = initial } else { text = "" }
-        filteredChoices = choices
+        if case .choose(_, let choices, _, _, let columns) = request {
+            sortColumns = columns.filter { column in choices.contains { $0.sort[column] != nil } }
+            sort = sortColumns.first.map { Sort(column: $0, ascending: MicroAppInteraction.startsAscending(choices, by: $0)) }
+        }
+        filteredChoices = ordered(choices)
         hasIcons = choices.contains { $0.icon != nil }
         hasTrailing = choices.contains { $0.trailing != nil }
-        selectedID = choices.first?.id
+        selectedID = filteredChoices.first?.id
+    }
+
+    private func ordered(_ list: [MicroAppInteraction.Choice]) -> [MicroAppInteraction.Choice] {
+        guard let sort else { return list }
+        return MicroAppInteraction.sorted(list, by: sort.column, ascending: sort.ascending)
+    }
+
+    /// Orders the list by a column; the column that orders it already turns the order around.
+    func sort(at index: Int) {
+        guard sortColumns.indices.contains(index) else { return }
+        let column = sortColumns[index]
+        if sort?.column == column {
+            sort?.ascending.toggle()
+        } else {
+            sort = Sort(column: column, ascending: MicroAppInteraction.startsAscending(choices, by: column))
+        }
+        // From the original order, so equal values never depend on the sort before.
+        let shown = Set(filteredChoices.map(\.id))
+        filteredChoices = ordered(choices.filter { shown.contains($0.id) })
+        selectedID = filteredChoices.first?.id
     }
 
     var choices: [MicroAppInteraction.Choice] {
-        if case .choose(_, let choices, _, _) = request { return choices }
+        if case .choose(_, let choices, _, _, _) = request { return choices }
         return []
     }
 
     var isChoice: Bool { if case .choose = request { return true }; return false }
     var isPreview: Bool { if case .preview = request { return true }; return false }
     /// The choose step asked for `details`: the selected value is shown beside the list.
-    var showsDetails: Bool { if case .choose(_, _, let details, _) = request { return details }; return false }
-    var isMultiple: Bool { if case .choose(_, _, _, let multiple) = request { return multiple }; return false }
+    var showsDetails: Bool { if case .choose(_, _, let details, _, _) = request { return details }; return false }
+    var isMultiple: Bool { if case .choose(_, _, _, let multiple, _) = request { return multiple }; return false }
     private var markedChoices: [MicroAppInteraction.Choice] { choices.filter { marked.contains($0.id) } }
 
     /// What ⌘↩ copies: the `copy` text of the selected option, or of every marked one by line.
@@ -115,6 +148,7 @@ struct MicroAppInteractionBody: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
                     .accessibilityLabel("Filter options")
+                if !model.sortColumns.isEmpty { sortBar }
                 if model.showsDetails {
                     HStack(alignment: .top, spacing: 0) {
                         // The list's scroller sits in the gap before the divider.
@@ -159,6 +193,38 @@ struct MicroAppInteractionBody: View {
         .onAppear { focused = true }
     }
 
+    private var sortBar: some View {
+        HStack(spacing: 6) {
+            Text("Sort").foregroundStyle(Color.tingMuted).accessibilityHidden(true)
+            ForEach(Array(model.sortColumns.enumerated()), id: \.element) { index, column in
+                let active = model.sort?.column == column
+                let ascending = model.sort?.ascending == true
+                Button { model.sort(at: index) } label: {
+                    HStack(spacing: 4) {
+                        Text(column).lineLimit(1)
+                        // Always there, so the names do not move when the order changes.
+                        Image(systemName: ascending ? "arrow.up" : "arrow.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .opacity(active ? 1 : 0)
+                    }
+                    .foregroundStyle(active ? Color.tingAmber : Color.tingMuted)
+                    .padding(.leading, 8)
+                    .padding(.trailing, 5)
+                    .padding(.vertical, 3)
+                    .background(active ? Color.tingAmber.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Sort by \(column) (⌘\(index + 1)); again to turn the order around")
+                .accessibilityLabel("Sort by \(column)")
+                .accessibilityValue(active ? (ascending ? "ascending" : "descending") : "")
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+    }
+
     /// Reaches the card's left edge and `trailingGutter` to the right, with the rows inset as
     /// before, so the scroller sits in the gutter rather than over the text.
     private func choiceList(trailingGutter: CGFloat) -> some View {
@@ -181,6 +247,10 @@ struct MicroAppInteractionBody: View {
             .frame(height: min(300, max(70, CGFloat(model.filteredChoices.count) * 54)))
             .onChange(of: model.selectedID) { _, id in
                 if let id { reader.scrollTo(id) }
+            }
+            // The same option can stay selected and move far away in the new order.
+            .onChange(of: model.sort) {
+                if let id = model.selectedID { reader.scrollTo(id) }
             }
         }
     }

@@ -17,9 +17,12 @@ public enum MicroAppInteraction: Equatable, Sendable {
         public var trailing: String?
         /// Markdown shown beside the list instead of `value`, see `details`.
         public var detail: String?
+        /// What the `sort` columns of the list compare, by column name.
+        public var sort: [String: SortValue]
 
         public init(id: Int, title: String, subtitle: String? = nil, value: String, copy: String? = nil,
-                    icon: IconSource? = nil, trailing: String? = nil, detail: String? = nil) {
+                    icon: IconSource? = nil, trailing: String? = nil, detail: String? = nil,
+                    sort: [String: SortValue] = [:]) {
             self.id = id
             self.title = title
             self.subtitle = subtitle
@@ -28,19 +31,26 @@ public enum MicroAppInteraction: Equatable, Sendable {
             self.icon = icon
             self.trailing = trailing
             self.detail = detail
+            self.sort = sort
         }
+    }
+
+    public enum SortValue: Equatable, Sendable {
+        case number(Double)
+        case text(String)
     }
 
     case preview(text: String, style: MicroApp.OutputStyle)
     /// `details`: the selected option's `detail`, or else its value, is shown beside the list.
     /// `multiple`: several options can be marked, and the answer is `answer(of:)`.
-    case choose(prompt: String, choices: [Choice], details: Bool = false, multiple: Bool = false)
+    /// `sort`: the columns the person can order the list by; the first one orders it at the start.
+    case choose(prompt: String, choices: [Choice], details: Bool = false, multiple: Bool = false, sort: [String] = [])
     case ask(prompt: String, defaultValue: String, placeholder: String, multiline: Bool, required: Bool)
 
     public var prompt: String {
         switch self {
         case .preview: "Preview"
-        case .choose(let prompt, _, _, _), .ask(let prompt, _, _, _, _): prompt
+        case .choose(let prompt, _, _, _, _), .ask(let prompt, _, _, _, _): prompt
         }
     }
 
@@ -79,9 +89,23 @@ public enum MicroAppInteraction: Equatable, Sendable {
                 case let text as String: text.isEmpty ? nil : IconSource(text) ?? .placeholder
                 default: .placeholder
                 }
+                var sort: [String: SortValue] = [:]
+                if let values = object["sort"], !(values is NSNull) {
+                    guard let values = values as? [String: Any] else {
+                        throw InvalidInput("choose: sort of an item must be an object of texts and numbers")
+                    }
+                    for (column, value) in values {
+                        switch value {
+                        case is NSNull: break
+                        case let text as String: sort[column] = .text(text)
+                        case let number as NSNumber: sort[column] = .number(number.doubleValue)
+                        default: throw InvalidInput("choose: sort of an item must be an object of texts and numbers")
+                        }
+                    }
+                }
                 return Choice(id: index, title: title, subtitle: object["subtitle"] as? String, value: value,
                               copy: object["copy"] as? String, icon: icon, trailing: object["trailing"] as? String,
-                              detail: object["detail"] as? String)
+                              detail: object["detail"] as? String, sort: sort)
             }
         } else {
             choices = input.components(separatedBy: .newlines)
@@ -90,6 +114,41 @@ public enum MicroAppInteraction: Equatable, Sendable {
         }
         guard !choices.isEmpty else { throw InvalidInput("No options") }
         return choices
+    }
+
+    /// Texts start from A, numbers (sizes, dates) from the largest.
+    public static func startsAscending(_ choices: [Choice], by column: String) -> Bool {
+        for choice in choices {
+            switch choice.sort[column] {
+            case .text: return true
+            case .number: return false
+            case nil: continue
+            }
+        }
+        return true
+    }
+
+    /// Orders by one column. Choices without a value stay last in both directions, and equal ones
+    /// keep their order; numbers come before texts.
+    public static func sorted(_ choices: [Choice], by column: String, ascending: Bool) -> [Choice] {
+        func order(_ lhs: SortValue, _ rhs: SortValue) -> ComparisonResult {
+            switch (lhs, rhs) {
+            case (.number(let l), .number(let r)): l < r ? .orderedAscending : l > r ? .orderedDescending : .orderedSame
+            case (.text(let l), .text(let r)): l.localizedStandardCompare(r)
+            case (.number, .text): .orderedAscending
+            case (.text, .number): .orderedDescending
+            }
+        }
+        let known = choices.enumerated().compactMap { offset, choice in
+            choice.sort[column].map { (offset: offset, choice: choice, value: $0) }
+        }
+        return known.sorted { lhs, rhs in
+            switch order(lhs.value, rhs.value) {
+            case .orderedSame: lhs.offset < rhs.offset
+            case .orderedAscending: ascending
+            case .orderedDescending: !ascending
+            }
+        }.map(\.choice) + choices.filter { $0.sort[column] == nil }
     }
 
     /// The answer of a `multiple` list: a JSON array of the values, also for one.
@@ -103,11 +162,11 @@ public enum MicroAppInteraction: Equatable, Sendable {
     public func validate(_ answer: String) throws -> String {
         switch self {
         case .preview: return ""
-        case .choose(_, let choices, _, true):
+        case .choose(_, let choices, _, true, _):
             let known = Set(choices.map(\.value))
             guard let values = try? JSONDecoder().decode([String].self, from: Data(answer.utf8)),
                   !values.isEmpty, values.allSatisfy(known.contains) else { throw InvalidInput("Choose available options") }
-        case .choose(_, let choices, _, false):
+        case .choose(_, let choices, _, false, _):
             guard choices.contains(where: { $0.value == answer }) else { throw InvalidInput("Choose an available option") }
         case .ask(_, _, _, _, let required):
             if required && answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

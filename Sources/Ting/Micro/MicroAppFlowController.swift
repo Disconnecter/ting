@@ -14,7 +14,11 @@ import TingCore
 /// BobukPanel sends ⌘C/⌘V/⌘X/⌘A/⌘Z to the text by the Latin layout and swallows other ⌘ shortcuts,
 /// so ⌘Q never quits Ting.
 final class MicroAppFlowPanel: BobukPanel {
-    enum Key { case enter, commandEnter, escape, toggleOptional, up, down, mark }
+    enum Key: Equatable {
+        case enter, commandEnter, escape, toggleOptional, up, down, mark
+        /// ⌘1 to ⌘9: a sort column of the list, counted from 0.
+        case sort(Int)
+    }
     var onKey: ((Key) -> Void)?
     var multilineInput = false
     var choosing = false
@@ -39,6 +43,10 @@ final class MicroAppFlowPanel: BobukPanel {
         if command == .commandReturn { return .commandEnter }
         if command == .other, latin == "o", flags.intersection([.command, .shift, .option, .control]) == .command {
             return .toggleOptional
+        }
+        if command == .other, let digit = latin.flatMap(Int.init), (1...9).contains(digit),
+           flags.intersection([.command, .shift, .option, .control]) == .command {
+            return .sort(digit - 1)
         }
         return nil
     }
@@ -640,6 +648,8 @@ final class MicroAppFlowController: NSObject {
             session.interaction?.move(1)
         case (.interaction, .mark):
             session.interaction?.markAndMoveOn()
+        case (.interaction, .sort(let index)):
+            session.interaction?.sort(at: index)
         case (.form, .toggleOptional):
             session.form?.toggleOptional()
         case (_, .enter) where session.pendingLink != nil:

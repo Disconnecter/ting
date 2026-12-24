@@ -350,7 +350,7 @@ blank lines are ignored. JSON accepts strings or objects:
 ```
 
 Objects need nonempty string `title` and string `value`; the other keys are
-optional strings. Ting displays them, but passes only `value` on:
+optional strings, except `sort`. Ting displays them, but passes only `value` on:
 
 | Key | Value |
 |---|---|
@@ -359,6 +359,7 @@ optional strings. Ting displays them, but passes only `value` on:
 | `trailing` | Short text at the right edge that is easy to compare, such as `1.84 GB`. |
 | `detail` | Markdown shown beside the list with `details: true`. |
 | `copy` | Text for Command-Return, see below. |
+| `sort` | An object with the values of the [sort columns](#sort-columns): texts or numbers. |
 
 `icon`, `trailing`, `detail` and `multiple` need Ting 0.9.0 or later. Older
 versions ignore the three item keys and refuse a file with `multiple`. `copy` makes Command-Return copy that text for the
@@ -404,6 +405,30 @@ output:
   to: [panel]
   as: console
 ```
+
+#### Sort columns
+
+`sort` lists 1 to 9 column names. Ting shows them above the list, and the person orders the
+list with a click or Command-1 to Command-9; the same column again turns the order around. Needs
+Ting 0.9.1 or later; older versions refuse the file.
+
+```yaml
+format: ting.microapp/2
+description: Pick a report by name, date or size.
+input: none
+steps:
+  - text: |
+      [{"title": "June", "trailing": "2 MB", "value": "june", "sort": {"Name": "June", "Date": 1782777600, "Size": 2000000}},
+       {"title": "May", "trailing": "9 MB", "value": "may", "sort": {"Name": "May", "Date": 1780185600, "Size": 9000000}}]
+  - choose: Which report?
+    sort: [Name, Date, Size]
+```
+
+The list opens ordered by the first column. Texts start from A, numbers from the largest, so
+give a date as a number, such as Unix time, to start from the newest. An option without a
+value for the column (missing or `null`) stays last in both directions, and a column without
+any values is not shown. Typing in the filter keeps the order and selects the best match.
+Every opening starts with the first column again.
 
 #### Icons
 

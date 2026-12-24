@@ -116,6 +116,11 @@ struct MicroAppFlowView: View {
             if model.isMultiple {
                 commands.append(key("tab", "mark", spoken: "mark the selected option", .mark))
             }
+            if !model.sortColumns.isEmpty {
+                // The key of the current column: a click turns the order around, as the key does.
+                let index = model.sortColumns.firstIndex { $0 == model.sort?.column } ?? 0
+                commands.append(key("⌘\(index + 1)", "reverse", spoken: "turn the order of the list around", .sort(index)))
+            }
             if model.copyText != nil {
                 commands.append(key("⌘↩", "copy", spoken: model.marked.isEmpty
                     ? "copy the link of the selected option" : "copy the links of the marked options", .commandEnter))

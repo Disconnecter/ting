@@ -1,7 +1,7 @@
 format: ting.microapp/2
 id: kill-process
 name: Kill Process
-description: Pick a running process, sorted by memory, and stop it.
+description: Pick a running process by memory, CPU, name or start time, and stop it.
 icon: xmark.octagon
 input: none
 timeout: 30
@@ -13,6 +13,7 @@ steps:
       import re
       import subprocess
       import sys
+      import time
 
       SHELLS = {"zsh", "bash", "sh", "fish", "login", "tmux"}
       STATE_LABELS = {
@@ -34,6 +35,12 @@ steps:
               mb = rss_kb / 1024
               return f"{mb:.0f} MB" if mb >= 10 else f"{mb:.1f} MB"
           return f"{rss_kb} KB"
+
+      def start_time(text):
+          try:
+              return time.mktime(time.strptime(text, "%a %b %d %H:%M:%S %Y"))
+          except (OverflowError, ValueError):
+              return None
 
       def display_name(comm):
           clean_comm = clean_line(comm)
@@ -189,6 +196,7 @@ steps:
               "value": json.dumps({"pid": pid, "started": lstart, "name": name, "memory": mem_label},
                                   ensure_ascii=False),
               "copy": str(pid),
+              "sort": {"Memory": rss_kb, "CPU": pcpu, "Name": name, "Started": start_time(lstart)},
           }
           encoded_len = len(json.dumps(item, ensure_ascii=False).encode("utf-8")) + 2
           if approx_bytes + encoded_len > 820_000:
@@ -199,6 +207,7 @@ steps:
       sys.stdout.write(json.dumps(result, ensure_ascii=False))
 
   - choose: Which process should stop?
+    sort: [Memory, CPU, Name, Started]
     details: true
 
   - python: |

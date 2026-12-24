@@ -163,7 +163,8 @@ public struct MicroAppStep: Equatable, Sendable {
         case chatta(ChattaStep)
         case text(MicroAppTemplate)
         /// `details`: show the selected option's detail or value beside the list. `multiple`: mark several.
-        case choose(MicroAppTemplate, details: Bool, multiple: Bool)
+        /// `sort`: the columns the list can be ordered by.
+        case choose(MicroAppTemplate, details: Bool, multiple: Bool, sort: [String])
         case ask(AskStep)
         case json(MicroAppJSONPath)
         case open(target: MicroAppTemplate, app: MicroAppTemplate?)
@@ -270,7 +271,7 @@ public struct MicroAppStep: Equatable, Sendable {
             result += [a.prompt, a.model] + [a.key, a.system, a.baseURL, a.temperature, a.maxTokens, a.effort].compactMap { $0 }
         case .chatta(let c):
             result += [c.prompt] + [c.model, c.effort, c.system, c.cwd].compactMap { $0 }
-        case .text(let t), .choose(let t, _, _):
+        case .text(let t), .choose(let t, _, _, _):
             result.append(t)
         case .ask(let ask):
             result += [ask.prompt] + [ask.defaultValue, ask.placeholder].compactMap { $0 }

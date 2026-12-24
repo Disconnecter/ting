@@ -246,7 +246,7 @@ public enum MicroAppChecker {
         .ai: ["provider", "model", "key", "system", "base_url", "temperature", "max_tokens", "effort", "proxy"],
         .chatta: ["agent", "model", "effort", "system", "access", "cwd"],
         .preview: [], .widga: [], .lowkey: ["action", "label", "file", "field", "value", "as"], .text: [], .json: [], .open: ["app"], .notify: ["title"], .call: [], .keys: [], .paste: [],
-        .choose: ["details", "multiple"], .ask: ["default", "placeholder", "multiline", "required"],
+        .choose: ["details", "multiple", "sort"], .ask: ["default", "placeholder", "multiline", "required"],
     ]
     /// The most key presses of one `keys` step.
     public static let maxKeyPresses = 100
@@ -441,6 +441,18 @@ public enum MicroAppChecker {
                 return nil
             }
             return items
+        }
+
+        /// The columns of a `choose` list: ⌘1 to ⌘9 reach them, so there are at most 9.
+        mutating func sortColumns(_ node: YAMLNode, _ what: String) -> [String]? {
+            guard let items = list(node, what) else { return nil }
+            let names = items.compactMap { string($0, what) }
+            guard names.count == items.count else { return nil }
+            guard (1...9).contains(names.count), Set(names).count == names.count else {
+                fail(node.line, "`\(what)` must be a list of 1 to 9 different names")
+                return nil
+            }
+            return names
         }
 
         mutating func entries(_ node: YAMLNode, _ what: String, allowed: [String]) -> [String: YAMLEntry]? {
@@ -1093,9 +1105,10 @@ public enum MicroAppChecker {
             case .choose:
                 let details = keys["details"].flatMap { bool($0.value, "\(what).details") } ?? false
                 let multiple = keys["multiple"].flatMap { bool($0.value, "\(what).multiple") } ?? false
+                let sort = keys["sort"].flatMap { sortColumns($0.value, "\(what).sort") } ?? []
                 // An empty prompt (`choose: ""`) shows the list without a heading.
                 action = template(value, k, nonEmpty: false, ctx: &ctx, usage: &usage).map {
-                    .choose($0, details: details, multiple: multiple)
+                    .choose($0, details: details, multiple: multiple, sort: sort)
                 }
             case .ask:
                 let prompt = template(value, k, ctx: &ctx, usage: &usage)

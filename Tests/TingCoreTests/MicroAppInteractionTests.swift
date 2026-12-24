@@ -50,7 +50,7 @@ final class MicroAppInteractionTests: XCTestCase {
         guard case .ask(let ask) = app.steps[0].action else { return XCTFail("not ask") }
         XCTAssertTrue(ask.multiline)
         XCTAssertFalse(ask.required)
-        guard case .choose(_, let plain, false) = app.steps[2].action, case .choose(_, let details, false) = app.steps[3].action else {
+        guard case .choose(_, let plain, false, []) = app.steps[2].action, case .choose(_, let details, false, _) = app.steps[3].action else {
             return XCTFail("not choose")
         }
         XCTAssertFalse(plain)
@@ -74,7 +74,7 @@ final class MicroAppInteractionTests: XCTestCase {
           - choose: ""
         """
         let app = try MicroAppChecker.check(source, fileName: "test.yaml").get()
-        guard case .choose(let prompt, _, _) = app.steps[0].action else { return XCTFail("not choose") }
+        guard case .choose(let prompt, _, _, _) = app.steps[0].action else { return XCTFail("not choose") }
         XCTAssertEqual(prompt, try MicroAppTemplate.parse("").get())
         guard case .failure = MicroAppChecker.check(source.replacingOccurrences(of: "choose", with: "ask"), fileName: "test.yaml") else {
             return XCTFail("accepted an empty ask prompt")
@@ -113,8 +113,42 @@ final class MicroAppInteractionTests: XCTestCase {
             MicroAppChecker.check("format: ting.microapp/2\ndescription: d\ninput: none\nsteps:\n  - choose: Pick\n    multiple: \(value)\n",
                                   fileName: "test.yaml")
         }
-        guard case .choose(_, false, true) = try check("true").get().steps[0].action else { return XCTFail("not multiple") }
+        guard case .choose(_, false, true, _) = try check("true").get().steps[0].action else { return XCTFail("not multiple") }
         guard case .failure = check("many") else { return XCTFail("accepted a wrong value") }
+    }
+
+    func testCheckerReadsSortColumns() throws {
+        func check(_ value: String) -> Result<MicroApp, MicroAppFailure> {
+            MicroAppChecker.check("format: ting.microapp/2\ndescription: d\ninput: none\nsteps:\n  - choose: Pick\n    sort: \(value)\n",
+                                  fileName: "test.yaml")
+        }
+        guard case .choose(_, _, _, ["Name", "Last used"]) = try check("[Name, Last used]").get().steps[0].action else {
+            return XCTFail("no columns")
+        }
+        for bad in ["Name", "[]", "[Name, Name]", "[a, b, c, d, e, f, g, h, i, j]"] {
+            guard case .failure = check(bad) else { XCTFail("accepted \(bad)"); continue }
+        }
+    }
+
+    func testSortOrdersBothWaysAndKeepsUnknownValuesLast() throws {
+        let choices = try MicroAppInteraction.choices(from: """
+        [{"title": "b", "value": "b", "sort": {"Name": "app 10", "Size": 5}},
+         {"title": "x", "value": "x", "sort": {"Name": "App 2", "Size": null}},
+         {"title": "a", "value": "a", "sort": {"Name": "Ärger", "Size": 9.5}},
+         {"title": "c", "value": "c", "sort": {"Size": 5}}]
+        """)
+        func order(_ column: String, _ ascending: Bool) -> String {
+            MicroAppInteraction.sorted(choices, by: column, ascending: ascending).map(\.value).joined()
+        }
+        XCTAssertEqual(order("Name", true), "xbac")
+        XCTAssertEqual(order("Name", false), "abxc")
+        XCTAssertEqual(order("Size", true), "bcax")
+        XCTAssertEqual(order("Size", false), "abcx")
+        XCTAssertTrue(MicroAppInteraction.startsAscending(choices, by: "Name"))
+        XCTAssertFalse(MicroAppInteraction.startsAscending(choices, by: "Size"))
+        for bad in ["[1]", #"{"Size": [1]}"#] {
+            XCTAssertThrowsError(try MicroAppInteraction.choices(from: #"[{"title": "a", "value": "a", "sort": \#(bad)}]"#), bad)
+        }
     }
 
     func testChoicesReadAnOptionalCopyText() throws {

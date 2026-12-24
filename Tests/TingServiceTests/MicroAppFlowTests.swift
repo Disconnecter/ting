@@ -279,6 +279,13 @@ final class MicroAppFlowPanelKeyTests: XCTestCase {
         XCTAssertEqual(result.keys, [.commandEnter])
     }
 
+    func testCommandDigitsSortTheList() {
+        XCTAssertEqual(press(keyDown(18, "1")).keys, [.sort(0)])
+        XCTAssertEqual(press(keyDown(19, "2")).keys, [.sort(1)])
+        XCTAssertEqual(press(keyDown(29, "0")).keys, [])
+        XCTAssertEqual(press(keyDown(19, "2", flags: [.command, .shift])).keys, [])
+    }
+
     func testCommandQIsSwallowed() {
         let result = press(keyDown(12, "q"))
         XCTAssertTrue(result.handled)

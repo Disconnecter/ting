@@ -70,7 +70,7 @@ final class GalleryPanelTests: XCTestCase {
         gallery.open()
         try await wait("the catalog") { gallery.state.gallery != nil }
         gallery.state.query = "kill-process"
-        XCTAssertEqual(gallery.status(try XCTUnwrap(gallery.state.selected)), .needs("0.9.0"))
+        XCTAssertEqual(gallery.status(try XCTUnwrap(gallery.state.selected)), .needs("0.9.1"))
         XCTAssertNil(gallery.submit())
         XCTAssertFalse(asked)
     }

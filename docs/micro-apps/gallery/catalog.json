@@ -97,22 +97,32 @@
     {
       "id": "quit-apps",
       "title": "Quit Apps",
-      "description": "Mark running apps and quit them together.",
-      "dataAccess": "Reads the names, icons and paths of running apps and asks the marked ones to quit. No network requests.",
+      "description": "Mark running apps by name, memory or opening time, and quit them together.",
+      "dataAccess": "Reads the names, icons, paths, memory and opening times of running apps and asks the marked ones to quit. No network requests.",
       "requirements": "None; an app with unsaved changes asks as usual.",
-      "minimumTingVersion": "0.9.0",
-      "sha256": "ecc3230570a612bdd2248c10b818e3fb263ba978a107d9a11eee243954dd80bb",
+      "minimumTingVersion": "0.9.1",
+      "sha256": "8e7e20c439ddb980c526f1ffd3d216f3c950a1e9ad7ebbcb6be1f494718aa408",
       "icon": "power"
     },
     {
       "id": "kill-process",
       "title": "Kill Process",
-      "description": "Pick a running process, sorted by memory, and stop it.",
+      "description": "Pick a running process by memory, CPU, name or start time, and stop it.",
       "dataAccess": "Reads your running processes with their command lines and stops the one you choose: SIGTERM, then SIGKILL after 2 seconds. No network requests.",
       "requirements": "python3 (Xcode Command Line Tools).",
-      "minimumTingVersion": "0.9.0",
-      "sha256": "dc691a2b7b3d4a121ca4b4446ae3b0bf44b7d4b3e3d62544bec60f4f8ee9250d",
+      "minimumTingVersion": "0.9.1",
+      "sha256": "f0317a84bc258da5ab313f4ddfaab7e2db9b291c0d1043564401fe853cd8680e",
       "icon": "xmark.octagon"
+    },
+    {
+      "id": "uninstall-app",
+      "title": "Uninstall Application",
+      "description": "Move an app to the Trash with its settings, caches and other files.",
+      "dataAccess": "Reads the lists of installed and running apps, and file names and sizes in the user and system Library folders. Quits the chosen app and moves the items you confirm to the Trash. No network requests.",
+      "requirements": "python3 (Xcode Command Line Tools) and Automation permission for Finder, which may ask for an administrator password.",
+      "minimumTingVersion": "0.9.1",
+      "sha256": "d0d825fe1db3b39c23fd4fe810ffc7275a04f794f3a4a76b9929076d1095c387",
+      "icon": "trash"
     }
   ]
 }
