@@ -19,6 +19,23 @@ import Foundation
 
 extension ToastController: ToastPresenting {}
 
+/// The presenter of an app model without windows (tests): keeps the toasts, shows nothing. A real
+/// toast of a test would stay on the person's screen until the whole test run ends, because its
+/// timer goes away with the model.
+@MainActor final class OffscreenToasts: ToastPresenting {
+    private var stack = ToastStack()
+    var isVisible: Bool { !stack.isEmpty }
+    var entries: [ToastEntry] { stack.entries }
+
+    @discardableResult
+    func show(_ message: String, kind: ToastKind, indicator: ToastIndicator?, duration: TimeInterval?,
+              onClick: (@MainActor () -> Void)?) -> ToastStack.Admission {
+        stack.push(message, kind: kind, duration: duration, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func hide() { stack.removeAll() }
+}
+
 @MainActor final class AppToasts {
     let presenter: ToastPresenting
     /// A click on the running capsule (the Running panel of the run).

@@ -221,7 +221,9 @@ final class AppModel {
                                     defaultAppearance: .dark, defaultPreset: .amber,
                                     appliesToApplication: false)
         }
-        self.toast = AppToasts(presenter: toastPresenter ?? ToastController(theme: self.theme, mark: AnyView(TingMark(size: 12))))
+        // Tests (no windows) never put a toast on the person's screen.
+        self.toast = AppToasts(presenter: toastPresenter ?? (presentsWindows
+            ? ToastController(theme: self.theme, mark: AnyView(TingMark(size: 12))) : OffscreenToasts()))
         self.microFlow = microAppFlow ?? MicroAppFlowController()
         self.widgetApprovals = widgetApprovals ?? WidgetApprovalPanel(presentsWindow: presentsWindows)
         self.store = store ?? ConfigStore()

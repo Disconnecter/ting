@@ -561,6 +561,17 @@ final class ClipbawdHotkeyTests: XCTestCase {
         return (model, service)
     }
 
+    /// A toast of a test model must not appear on the person's screen.
+    func testAModelWithoutWindowsPutsNoToastOnScreen() throws {
+        let (model, _) = try model()
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        model.copyValue("42", expression: "6*7", pasteboard: pasteboard)
+        let shown = NSApp.windows.filter { $0.isVisible && !before.contains(ObjectIdentifier($0)) }
+        XCTAssertTrue(shown.isEmpty, "\(shown)")
+    }
+
     func testOpeningLaunchaClosesClipbawd() throws {
         let (model, _) = try model()
         model.openClipbawd()
