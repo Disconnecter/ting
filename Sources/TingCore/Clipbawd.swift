@@ -165,14 +165,22 @@ public struct ClipFile: Equatable, Sendable, Codable {
     public var name: String { (path as NSString).lastPathComponent }
 }
 
-/// The app that was in front when the clipboard changed.
+/// The app that was in front when the clipboard changed, or the expression of a launcha calculation.
 public struct ClipSource: Equatable, Sendable, Codable {
     public var bundleID: String?
     public var name: String
+    /// `name` is the expression of a calculation or a conversion. nil for an app, and in older archives.
+    public var isCalculation: Bool?
 
     public init(bundleID: String?, name: String) {
         self.bundleID = bundleID
         self.name = name
+    }
+
+    public static func calculation(_ expression: String) -> ClipSource {
+        var source = ClipSource(bundleID: nil, name: expression)
+        source.isCalculation = true
+        return source
     }
 }
 
@@ -374,7 +382,8 @@ public struct ClipEntry: Equatable, Sendable, Identifiable, Codable {
     public let digest: ClipDigest
     public var content: ClipContent
     public var representations: [ClipRepresentation]
-    /// The app of the latest copy.
+    /// Where the latest copy came from: the app in front, or the expression of a launcha calculation.
+    /// Kept, searched and archived with the item; an equal value copied again replaces it.
     public var source: ClipSource?
     public var firstCopied: Date
     public var lastCopied: Date

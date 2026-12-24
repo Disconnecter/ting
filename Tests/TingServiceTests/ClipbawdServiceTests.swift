@@ -33,12 +33,23 @@ final class ClipbawdServiceTests: XCTestCase {
         pasteboard.releaseGlobally()
     }
 
+    private func makeMonitor() -> ClipboardMonitor {
+        ClipboardMonitor(pasteboard: pasteboard, frontmost: { [unowned self] in front },
+                         secureInput: { [unowned self] in secure }, privacy: privacy)
+    }
+
     private func makeHistory() -> ClipbawdHistory {
-        let monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { [unowned self] in front },
-                                       secureInput: { [unowned self] in secure }, privacy: privacy)
-        let history = ClipbawdHistory(monitor: monitor, pasteboard: pasteboard)
+        let history = ClipbawdHistory(monitor: makeMonitor(), pasteboard: pasteboard)
         history.configure(ClipbawdSettings())
         return history
+    }
+
+    /// An app model over `history`, with its config in a temporary folder.
+    private func makeModel(_ history: ClipbawdHistory) -> AppModel {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ting-calculation-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return AppModel(presentsWindows: false, store: ConfigStore(url: directory.appendingPathComponent("config.json")),
+                        clipbawd: history)
     }
 
     private func copy(_ text: String, extra: [String: Data] = [:]) {
@@ -69,6 +80,160 @@ final class ClipbawdServiceTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "second")
         XCTAssertEqual(history.entries.map(\.title), ["second", "first"])
         XCTAssertEqual(history.entries[0].copyCount, 1)
+    }
+
+    func testCalculationIsRecordedWithItsExpressionAsSource() throws {
+        let history = makeHistory()
+        defer { history.monitor.stop() }
+        var settings = ClipbawdSettings()
+        settings.excludedApps = ["com.example.editor"]
+        history.configure(settings)
+        let model = makeModel(history)
+        func calculate(_ value: String, _ expression: String) {
+            model.copyValue(value, expression: expression, pasteboard: pasteboard)
+        }
+
+        // The app in front is excluded, but the value did not come from it.
+        calculate("2", "1+1")
+        history.monitor.poll()
+        calculate("2", "4-2")
+        history.monitor.poll()
+        XCTAssertEqual(history.entries.map(\.title), ["2"])
+        XCTAssertEqual(history.entries[0].copyCount, 2)
+        XCTAssertEqual(history.entries[0].source, .calculation("4-2"))
+        XCTAssertEqual(ClipFormat.symbol(history.entries[0]), "plus.forwardslash.minus")
+        XCTAssertNotNil(NSImage(systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: nil))
+        // The preview shows the expression and offers no app for Never Keep from.
+        XCTAssertNil(ClipFormat.excludableSource(history.entries[0]))
+        XCTAssertEqual(ClipFormat.rows(history.entries[0]).first { $0.label == "Source" }?.value, "4-2")
+
+        // Nor is a browser in front asked about a private window.
+        front = .init(pid: 2, bundleID: "org.mozilla.firefox", name: "Firefox")
+        privacy.answers = [true]
+        calculate("1.609344", "1 mi to km")
+        history.monitor.poll()
+        XCTAssertTrue(privacy.asked.isEmpty)
+        XCTAssertEqual(history.history.search("mi to km").map(\.title), ["1.609344"])
+
+        // A copy that replaced the value before the poll belongs to the app in front.
+        front = .init(pid: 3, bundleID: "com.example.notes", name: "Notes")
+        calculate("9", "3*3")
+        copy("from notes")
+        history.monitor.poll()
+        XCTAssertEqual(history.entries.first?.source?.name, "Notes")
+        XCTAssertEqual(ClipFormat.excludableSource(try XCTUnwrap(history.entries.first))?.bundleID, "com.example.notes")
+        XCTAssertNil(history.monitor.attributed)
+        XCTAssertFalse(history.entries.contains { $0.title == "9" })
+        XCTAssertEqual(ClipFormat.symbol(try XCTUnwrap(history.entries.first)), "text.alignleft")
+
+        // The mark survives an archive; an archive without it still loads.
+        let restored = try ClipHistory.decode(history.history.encoded())
+        XCTAssertEqual(restored.search("4-2").first?.source, .calculation("4-2"))
+        let old = try JSONDecoder().decode(ClipSource.self, from: Data(#"{"name":"Editor"}"#.utf8))
+        XCTAssertEqual(old, ClipSource(bundleID: nil, name: "Editor"))
+    }
+
+    func testProtectiveFiltersApplyToCalculations() {
+        let history = makeHistory()
+        defer { history.monitor.stop() }
+        let model = makeModel(history)
+        var settings = ClipbawdSettings()
+        settings.excludedApps = ["com.example.editor"]
+        settings.ignoredPrefixes = ["4"]
+        history.configure(settings)
+        secure = true
+        model.copyValue("2", expression: "1+1", pasteboard: pasteboard)
+        history.monitor.poll()
+        secure = false
+        model.copyValue("42", expression: "6*7", pasteboard: pasteboard)
+        history.monitor.poll()
+        ClipboardQuiet.begin()
+        model.copyValue("3", expression: "1+2", pasteboard: pasteboard)
+        history.monitor.poll()
+        ClipboardQuiet.end()
+        // A copy that replaced the value before the poll has no exemption from the excluded app.
+        model.copyValue("5", expression: "2+3", pasteboard: pasteboard)
+        copy("from the excluded editor")
+        history.monitor.poll()
+        XCTAssertTrue(history.entries.isEmpty)
+        XCTAssertNil(history.monitor.attributed)
+    }
+
+    /// The disk archive of a history with an app item and a calculation, and what the panel shows of it.
+    func testArchiveKeepsCalculationAndAppSources() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ting-archive-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let disk = ClipHistoryDisk(directory: directory)
+        let written = makeHistory()
+        copy("1.609344")
+        written.monitor.poll()
+        makeModel(written).copyValue("2", expression: "1+1", pasteboard: pasteboard)
+        written.monitor.poll()
+        written.monitor.stop()
+        try disk.save(written.history)
+
+        var settings = ClipbawdSettings()
+        settings.persistent = true
+        let restored = ClipbawdHistory(monitor: makeMonitor(), pasteboard: pasteboard, directory: directory)
+        defer { restored.monitor.stop() }
+        restored.configure(settings)
+        await restored.waitForStorage()
+        XCTAssertEqual(restored.entries, written.entries)
+        XCTAssertEqual(restored.entries.map(\.source), [.calculation("1+1"), ClipSource(bundleID: "com.example.editor", name: "Editor")])
+        XCTAssertEqual(restored.entries.map(ClipFormat.symbol), ["plus.forwardslash.minus", "text.alignleft"])
+        XCTAssertEqual(restored.entries.map { ClipFormat.excludableSource($0)?.name }, [nil, "Editor"])
+    }
+
+    /// The retained attribution itself is inspected: a kept expression would not show in the history.
+    func testAttributionIsNotRetainedBeforeStart() {
+        let monitor = makeMonitor()
+        defer { monitor.stop() }
+        copy("2")
+        monitor.attribute(changeCount: pasteboard.changeCount, to: .calculation("1+1"))
+        XCTAssertNil(monitor.attributed)
+        monitor.start()
+        XCTAssertNil(monitor.attributed)
+    }
+
+    func testAttributionIsNotRetainedAfterStopOrRestoredByRestart() {
+        let monitor = makeMonitor()
+        defer { monitor.stop() }
+        var captured: [ClipCapture] = []
+        monitor.onCapture = { captured.append($0) }
+        monitor.start()
+        copy("2")
+        monitor.attribute(changeCount: pasteboard.changeCount, to: .calculation("1+1"))
+        XCTAssertEqual(monitor.attributed?.source, .calculation("1+1"))
+        monitor.stop()
+        XCTAssertNil(monitor.attributed)
+
+        // The count of the next copy: a kept attribution would claim it after the restart.
+        copy("3")
+        monitor.attribute(changeCount: pasteboard.changeCount + 1, to: .calculation("1+2"))
+        XCTAssertNil(monitor.attributed)
+        monitor.start()
+        XCTAssertNil(monitor.attributed)
+        copy("from the editor")
+        monitor.poll()
+        XCTAssertEqual(captured.map(\.text), ["from the editor"])
+        XCTAssertEqual(captured.first?.source, ClipSource(bundleID: "com.example.editor", name: "Editor"))
+    }
+
+    func testCalculationLeavesNoExpressionWhileClipbawdIsOff() {
+        let history = makeHistory()
+        defer { history.monitor.stop() }
+        let model = makeModel(history)
+        var settings = ClipbawdSettings()
+        settings.enabled = false
+        history.configure(settings)
+        model.copyValue("2", expression: "1+1", pasteboard: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "2")
+        XCTAssertNil(history.monitor.attributed)
+        settings.enabled = true
+        history.configure(settings)
+        history.monitor.poll()
+        XCTAssertNil(history.monitor.attributed)
+        XCTAssertTrue(history.entries.isEmpty)
     }
 
     func testPrivateContextsAreNotKept() async throws {

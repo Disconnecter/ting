@@ -179,6 +179,16 @@ latest published version.
   from excluded apps and text with an ignored prefix. Safari private windows
   cannot be told apart and are kept. The source app is the app in front when the
   clipboard changed, a close guess rather than a fact.
+- The source of a calculator or converter result copied from launcha is the expression
+  you typed, such as `1 mi to km`, not the app in front. Clipbawd shows the expression
+  with the value, finds the value by it, and keeps it as long as the history item: in
+  memory by default, and in the unencrypted archive on disk when **Keep history between
+  launches** is on. Copying or calculating an equal value again replaces the expression;
+  removing the item, Clear History or disabling Clipbawd removes it. An excluded app or
+  a private browser window in front does not suppress such a result: the value and the
+  expression come from launcha, not from that app or window. Secure Keyboard Entry and
+  ignored prefixes of the value still apply. While Clipbawd is off, the expression is
+  not kept.
 - Approved micro-apps can explicitly read Clipbawd history through `${clipboard[-1]}` and other negative indices. Ting supplies an in-memory snapshot after approval, without bypassing history exclusions. The approval panel identifies history access. Commands can still save or transmit that text with your user permissions; history access is not a sandbox. Images, videos and unavailable entries fail rather than returning placeholders.
 - Link previews are off by default. When on, Ting sends one GET to a copied
   `http` or `https` link and its icon: no cookies, cache, credentials or

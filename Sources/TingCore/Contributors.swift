@@ -22,9 +22,10 @@ public enum Contributors {
         Contributor(name: "Grigory Bakunov", login: "bobuk", contributions: "Author and maintainer"),
         // Poppa is pull request #122, overlapping Poppa bursts #125; the clickable micro-app running toast is #119;
         // the ⌘K menu at the gear and the fitted launcha window are #128; Lingva is #129; hotkeys of missing micro-apps switched off are #130;
-        // the launcha search kept after closing is #132; final micro-app toasts and notify-only banners are #136.
+        // the launcha search kept after closing is #132; final micro-app toasts and notify-only banners are #136;
+        // the expression as the source of a calculation is #138.
         Contributor(name: "Pavel Alay", login: "pavel-alay",
-                    contributions: "launcha files, folder access, iCloud Drive, ignored files, System Settings panes, micro-app hotkeys, AI effort, Emojja, terminal output, clickable footer hints, the My Schedule hotkey, resizable My Schedule, Poppa and overlapping bursts, clickable micro-app running toast, ⌘K menus at the gear, the fitted launcha window, the Lingva translator, hotkeys of missing micro-apps switched off, the launcha search kept after closing, how long final micro-app toasts stay, with banners only from notify steps"),
+                    contributions: "launcha files, folder access, iCloud Drive, ignored files, System Settings panes, micro-app hotkeys, AI effort, Emojja, terminal output, clickable footer hints, the My Schedule hotkey, resizable My Schedule, Poppa and overlapping bursts, clickable micro-app running toast, ⌘K menus at the gear, the fitted launcha window, the Lingva translator, hotkeys of missing micro-apps switched off, the launcha search kept after closing, how long final micro-app toasts stay, with banners only from notify steps, the expression as the source of a calculation in Clipbawd"),
         // Pull requests #1, #2, #4, #115 and #116.
         Contributor(name: "Андрей", login: "lost-illusion",
                     contributions: "Clipboard history (Clipbawd), the launcha converter, links in micro-app results, Chatta over an OpenAI-compatible API, local models in Configure Ting"),

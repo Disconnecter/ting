@@ -541,7 +541,7 @@ final class AppModel {
         lingva.store.onUpdate = { [weak self] change in self?.update { change(&$0.lingva) } }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
         schedule.onShowActions = { [weak self] in self?.showPanelActions(.schedule) }
-        launchaModel.onCopyValue = { [weak self] value in self?.copyValue(value) }
+        launchaModel.onCopyValue = { [weak self] value, expression in self?.copyValue(value, expression: expression) }
         launchaModel.onStartMicro = { [weak self] start in
             switch start {
             case .id(let id): self?.microFlow.start(id: id)
@@ -984,11 +984,14 @@ final class AppModel {
         return NSWorkspace.shared.open(url) ? nil : "Cannot open \(microStore.displayPath) in Finder."
     }
 
-    /// Puts the agent prompt on the clipboard and shows the toast.
-    /// The value of a launcha calculation goes to the clipboard.
-    func copyValue(_ value: String, pasteboard: NSPasteboard = .general) {
+    /// The value of a launcha calculation goes to the clipboard. While Clipbawd runs, it keeps the
+    /// expression with the value as its source, instead of the app in front: the value comes from
+    /// launcha, so an excluded app or a private browser window in front does not suppress it. The
+    /// expression stays as long as the item, also on disk when history is kept between launches.
+    func copyValue(_ value: String, expression: String, pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
         pasteboard.setString(value, forType: .string)
+        clipbawd.monitor.attribute(changeCount: pasteboard.changeCount, to: .calculation(expression))
         toast.show("Copied \(value)", kind: .confirmation)
     }
 
@@ -997,6 +1000,7 @@ final class AppModel {
                                maxTimeout: config.microApps.maxTimeout)
     }
 
+    /// Puts the agent prompt on the clipboard and shows the toast.
     func copyAgentPrompt(pasteboard: NSPasteboard = .general) {
         AgentPromptSource.copy(agentPrompt, to: pasteboard)
         toast.show(AgentPrompt.toast, kind: .confirmation)

@@ -842,7 +842,8 @@ extension LaunchaModelTests {
         let model = fixture.model
         var copied: [String] = []
         var closed = 0
-        model.onCopyValue = { copied.append($0) }
+        var expressions: [String] = []
+        model.onCopyValue = { copied.append($0); expressions.append($1) }
         model.onRequestClose = { closed += 1 }
         model.open()
         try await wait("index") { model.hasIndex }
@@ -866,10 +867,11 @@ extension LaunchaModelTests {
         XCTAssertFalse(model.rows.contains(where: \.isCalculation))
 
         // Return copies the value and closes; nothing is opened or counted.
-        model.query = "1,5 × 4"
+        model.query = " 1,5 × 4 "
         let outcome = await model.activateSelection()
         XCTAssertNil(outcome)
         XCTAssertEqual(copied, ["6"])
+        XCTAssertEqual(expressions, ["1,5 × 4"])
         XCTAssertEqual(closed, 1)
         XCTAssertTrue(fixture.opener.opened.isEmpty && fixture.opener.files.isEmpty && fixture.opener.revealed.isEmpty)
 
@@ -896,7 +898,8 @@ extension LaunchaModelTests {
         let fixture = try makeModel(files: [])
         let model = fixture.model
         var copied: [String] = []
-        model.onCopyValue = { copied.append($0) }
+        var expressions: [String] = []
+        model.onCopyValue = { copied.append($0); expressions.append($1) }
         model.open()
         try await wait("index") { model.hasIndex }
 
@@ -907,6 +910,7 @@ extension LaunchaModelTests {
         XCTAssertEqual(model.rows.first?.detail, "5 yd · Return copies 4.572")
         _ = await model.activateSelection()
         XCTAssertEqual(copied, ["4.572"])
+        XCTAssertEqual(expressions, ["5 yd to m"])
         XCTAssertTrue(fixture.opener.opened.isEmpty && fixture.opener.files.isEmpty)
 
         // A bare 0xff converts too; plain words with "to" are not a conversion.
