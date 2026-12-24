@@ -27,6 +27,12 @@ final class WindowManagerTests: XCTestCase {
 
     private func key(_ value: String) -> Hotkey { Hotkey(string: value)! }
 
+    /// A command runs in a task of its own, which a busy Mac may start late.
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), what)
+    }
+
     func testAccessibilityAndAppKitCoordinatesRoundTripAcrossPrimaryTop() {
         let accessibility = CGRect(x: -1200, y: 100, width: 800, height: 600)
         let appKit = WindowCoordinates.appKitRect(from: accessibility, primaryTop: 1080)
@@ -93,7 +99,11 @@ final class WindowManagerTests: XCTestCase {
             $0.windowManagement.gap = 7
             $0.windowManagement.shortcuts = [.init(command: .leftHalf, hotkey: self.key("cmd+f12"))]
         }
-        service.onPress = { [weak model] in model?.hotkeyPressed($0, at: $1) }
+        var presses = 0
+        service.onPress = { [weak model] in
+            presses += 1
+            model?.hotkeyPressed($0, at: $1)
+        }
         service.onRelease = { [weak model] in model?.hotkeyReleased($0) }
 
         XCTAssertEqual(HotkeyService.Slot(rawValue: HotkeyService.Slot.windowBase), .window(0))
@@ -104,12 +114,14 @@ final class WindowManagerTests: XCTestCase {
         XCTAssertEqual(service.hotkey(.window(0)), key("cmd+f12"))
         service.receive(.window(0), pressed: true)
         service.receive(.window(0), pressed: true)
-        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(presses, 1, "A repeat of the held key is dropped at once")
+        try await wait("the first command") { !manager.calls.isEmpty }
         XCTAssertEqual(manager.calls.map { $0.0 }, [.leftHalf])
         XCTAssertEqual(manager.calls.first?.1, 7)
         service.receive(.window(0), pressed: false)
         service.receive(.window(0), pressed: true)
-        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(presses, 2)
+        try await wait("the second command") { manager.calls.count >= 2 }
         XCTAssertEqual(manager.calls.map { $0.0 }, [.leftHalf, .leftHalf])
     }
 

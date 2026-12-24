@@ -1,4 +1,5 @@
 import AppKit
+import BobukSystem
 import BobukUI
 import XCTest
 import TingCore
@@ -17,6 +18,8 @@ final class ScratchpadServiceTests: XCTestCase {
     }
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    private final class Recorder: HotkeyRecordingOwner { func cancel() {} }
 
     private func disk() -> String? { try? String(contentsOf: url, encoding: .utf8) }
     private func put(_ text: String) throws { try Data(text.utf8).write(to: url, options: .atomic) }
@@ -108,6 +111,9 @@ final class ScratchpadServiceTests: XCTestCase {
         XCTAssertEqual(pad.page?.textView.isEditable, false)
         XCTAssertEqual(pad.page?.notice.isHidden, false)
         pad.file.edit("typed")
+        XCTAssertTrue(pad.file.flush())
+        XCTAssertNotNil(pad.file.problem)
+        XCTAssertEqual(pad.page?.notice.isHidden, false)
         pad.close()
         XCTAssertEqual(try Data(contentsOf: url), bytes)
         try put("text again")
@@ -135,6 +141,50 @@ final class ScratchpadServiceTests: XCTestCase {
         pad.open()
         XCTAssertEqual(disk(), "old!")
         XCTAssertNil(pad.file.problem)
+        pad.close()
+    }
+
+    /// The window after a save that failed in a read-only folder; the folder stays read-only.
+    private func padWithAFailedSave() throws -> ScratchpadController {
+        try put("old")
+        let pad = controller()
+        pad.open()
+        try type("!", in: pad)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        XCTAssertFalse(pad.file.flush())
+        XCTAssertEqual(pad.file.problem?.hasPrefix("Not saved: "), true)
+        XCTAssertEqual(pad.page?.notice.isHidden, false)
+        // The file did not change, but there is unsaved text: the error stays.
+        pad.file.reload()
+        XCTAssertNotNil(pad.file.problem)
+        return pad
+    }
+
+    func testUndoneEditsClearTheSaveError() throws {
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        for again in [{ XCTAssertTrue($0.flush()) }, { $0.reload() }] as [(ScratchpadFile) -> Void] {
+            let pad = try padWithAFailedSave()
+            pad.page?.textView.undoManager?.undo()
+            XCTAssertEqual(pad.page?.textView.string, "old")
+            XCTAssertFalse(pad.file.hasUnsavedText)
+            again(pad.file)
+            XCTAssertNil(pad.file.problem)
+            XCTAssertEqual(pad.page?.notice.isHidden, true)
+            XCTAssertEqual(disk(), "old")
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            pad.close()
+        }
+    }
+
+    func testUndoneEditsShowWhatAnotherProgramWroteMeanwhile() throws {
+        let pad = try padWithAFailedSave()
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        pad.page?.textView.undoManager?.undo()
+        try put("theirs")
+        XCTAssertTrue(pad.file.flush())
+        XCTAssertNil(pad.file.problem)
+        XCTAssertEqual(pad.page?.textView.string, "theirs")
+        XCTAssertEqual(disk(), "theirs")
         pad.close()
     }
 
@@ -235,6 +285,36 @@ final class ScratchpadServiceTests: XCTestCase {
         config.scratchpad.fontSize = 20
         try ConfigCodec.encode(config).write(to: configURL, options: .atomic)
         try await wait("a changed config still reloads") { reloads > 0 }
+    }
+
+    func testTheQuitDialogOpensScratchpadWhileTingIsPausedOrRecordsAHotkey() throws {
+        var config = Config()
+        config.scratchpad.hotkey = Hotkey(string: "f13")
+        let configURL = folder.appendingPathComponent("config.json")
+        try ConfigCodec.encode(config).write(to: configURL)
+        let model = AppModel(presentsWindows: false, store: ConfigStore(url: configURL), hotkeys: HotkeyService { _, _ in .active })
+        model.reload()
+
+        model.isPaused = true
+        model.openScratchpad() // the menu item and launcha
+        model.hotkeyPressed(.scratchpad, at: 10)
+        model.hotkeyReleased(.scratchpad)
+        XCTAssertFalse(model.scratchpad.isOpen)
+        model.showUnsavedScratchpad()
+        XCTAssertTrue(model.scratchpad.isOpen)
+        XCTAssertTrue(model.isPaused)
+        model.scratchpad.close()
+
+        model.isPaused = false
+        let recorder = Recorder()
+        model.beginHotkeyRecording(recorder)
+        XCTAssertTrue(model.isRecordingHotkey)
+        model.openScratchpad()
+        XCTAssertFalse(model.scratchpad.isOpen)
+        model.showUnsavedScratchpad()
+        XCTAssertTrue(model.scratchpad.isOpen)
+        model.scratchpad.close()
+        model.endHotkeyRecording(recorder)
     }
 
     /// `TING_SCRATCHPAD_SHOTS=<folder>` writes pictures of the window for a look by eye.

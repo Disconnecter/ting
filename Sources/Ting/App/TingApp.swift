@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
         AppActivation.activate()
         if alert.runModal() == .alertSecondButtonReturn { return true }
-        model.openScratchpad()
+        model.showUnsavedScratchpad()
         return false
     }
 

@@ -69,7 +69,11 @@ final class ScratchpadFile {
     func reload() {
         do {
             let disk = try read()
-            if isLoaded, disk == saved { return }
+            if isLoaded, disk == saved {
+                // Undone edits need no save, so an old save error is over.
+                if !hasUnsavedText { problem = nil }
+                return
+            }
             // Both sides changed: `save` keeps the other version in its own file.
             if hasUnsavedText {
                 flush()
@@ -123,7 +127,12 @@ final class ScratchpadFile {
     func flush() -> Bool {
         pending?.cancel()
         pending = nil
-        guard hasUnsavedText else { return true }
+        guard hasUnsavedText else {
+            // The edits that could not be saved were undone: read the file again, which clears the
+            // error when it still agrees. A file Ting could not read keeps its error.
+            if isLoaded, problem != nil { reload() }
+            return true
+        }
         do {
             try save()
             problem = nil

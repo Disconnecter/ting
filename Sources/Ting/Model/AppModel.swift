@@ -1603,6 +1603,12 @@ final class AppModel {
 
     func openScratchpad() {
         guard !isPaused, !isRecordingHotkey else { return }
+        showUnsavedScratchpad()
+    }
+
+    /// Opens Scratchpad also while Ting is paused or records a hotkey: the quit dialog must be
+    /// able to show the text that would be lost. The pause stays.
+    func showUnsavedScratchpad() {
         closeLaunchersForWindow()
         scratchpad.open()
     }
