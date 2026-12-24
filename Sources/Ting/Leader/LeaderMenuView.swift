@@ -52,6 +52,23 @@ private struct SoundList: View {
     let onShowActions: (() -> Void)?
     @Environment(\.panelTextScale) private var scale
 
+    private enum RowID: Hashable {
+        case binding(String), schedule(String), widget(String)
+    }
+
+    private struct ScrollTarget: Equatable {
+        let path: [String]
+        let row: RowID?
+    }
+
+    private var scrollTarget: ScrollTarget? {
+        guard session.isVisible else { return nil }
+        let row = session.selectedItem.map { RowID.binding($0.key) }
+            ?? session.selectedScheduleRow.map { RowID.schedule($0.id) }
+            ?? session.selectedWidgetRow.map { RowID.widget($0.id) }
+        return ScrollTarget(path: session.path, row: row)
+    }
+
     /// My Schedule and the widgets form one section beside the bindings.
     private var hasSection: Bool { !session.scheduleRows.isEmpty || !session.widgetRows.isEmpty }
 
@@ -72,27 +89,14 @@ private struct SoundList: View {
                 Spacer()
             }
             .padding(.vertical, 14)
-            VStack(spacing: 1) {
-                if session.schedulePosition == .top { sectionRows }
-                if session.schedulePosition == .top, hasSection, !session.items.isEmpty {
-                    ScheduleSectionDivider()
-                }
-                if session.items.isEmpty {
-                    Text("Nothing bound here yet. Add bindings in Settings.")
-                        .scaledFont(size: 12).foregroundStyle(Color.tingMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                }
-                ForEach(session.items, id: \.key) { item in
-                    Row(item: item, microApps: session.microApps, selected: session.selectedItem?.key == item.key) { onSelect(item.key) }
-                }
-                if session.schedulePosition == .bottom, hasSection, !session.items.isEmpty {
-                    ScheduleSectionDivider()
-                }
-                if session.schedulePosition == .bottom { sectionRows }
+            // NSHostingView's unconstrained fitting size stays compact. When the screen caps
+            // the panel height, only the rows switch to a scroll viewport.
+            ViewThatFits(in: .vertical) {
+                rows.padding(.horizontal, -8)
+                scrollingRows
             }
-            .padding(.horizontal, -8)
             PanelFooter(commands: footer, settings: onShowActions.map { PanelFooterSettings.actions($0) })
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Color.tingInk)
         .padding(.horizontal, 20)
@@ -104,6 +108,43 @@ private struct SoundList: View {
         .accessibilityLabel("Ting menu")
     }
 
+    private var scrollingRows: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                // Leave room for the scrollbar without shifting rows from their compact layout.
+                rows.padding(.horizontal, 12)
+            }
+            .scrollIndicators(.automatic)
+            .padding(.horizontal, -20)
+            .onChange(of: scrollTarget, initial: true) {
+                if let row = scrollTarget?.row { proxy.scrollTo(row) }
+            }
+        }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 1) {
+            if session.schedulePosition == .top { sectionRows }
+            if session.schedulePosition == .top, hasSection, !session.items.isEmpty {
+                ScheduleSectionDivider()
+            }
+            if session.items.isEmpty {
+                Text("Nothing bound here yet. Add bindings in Settings.")
+                    .scaledFont(size: 12).foregroundStyle(Color.tingMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+            }
+            ForEach(session.items, id: \.key) { item in
+                Row(item: item, microApps: session.microApps, selected: session.selectedItem?.key == item.key) { onSelect(item.key) }
+                    .id(RowID.binding(item.key))
+            }
+            if session.schedulePosition == .bottom, hasSection, !session.items.isEmpty {
+                ScheduleSectionDivider()
+            }
+            if session.schedulePosition == .bottom { sectionRows }
+        }
+    }
+
     @ViewBuilder private var sectionRows: some View {
         scheduleRows
         if !session.scheduleRows.isEmpty, !session.widgetRows.isEmpty { ScheduleSectionDivider() }
@@ -111,6 +152,7 @@ private struct SoundList: View {
             LeaderWidgetRowView(row: row, selected: session.selectedWidgetRow?.id == row.id) {
                 onSelectWidgetRow(row)
             }
+            .id(RowID.widget(row.id))
         }
     }
 
@@ -123,6 +165,7 @@ private struct SoundList: View {
                                   selected: session.selectedScheduleRow?.id == row.id) {
                 onSelectSchedule(row.event.id)
             }
+            .id(RowID.schedule(row.id))
         }
     }
 }
