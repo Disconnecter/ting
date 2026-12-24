@@ -186,7 +186,8 @@ final class AppModel {
          clipbawd: ClipbawdHistory? = nil, theme: ThemeStore? = nil, windowManager: WindowManaging? = nil,
          scheduleService: (any ScheduleServing)? = nil, extendedKeys: (() -> ExtendedKeySource?)? = nil,
          openWindows: OpenWindowsSource? = nil, galleryClient: GalleryClient? = nil, accessibilityCheck: (() -> Bool)? = nil,
-         layoutService: WindowLayoutService? = nil, openAIChat: OpenAIChatSession? = nil, poppa: PoppaShow? = nil,
+         layoutService: WindowLayoutService? = nil, openAIChat: OpenAIChatSession? = nil,
+         chattaHistory: ChattaHistoryStore? = nil, poppa: PoppaShow? = nil,
          toastPresenter: ToastPresenting? = nil, microAppFlow: MicroAppFlowController? = nil,
          widgetApprovals: WidgetApprovalPresenting? = nil, launchaServices: LaunchaModel.ServiceFactory? = nil,
          replacement: AppReplacementMonitor? = nil) {
@@ -232,9 +233,9 @@ final class AppModel {
         self.widgetApprovals = widgetApprovals ?? WidgetApprovalPanel(presentsWindow: presentsWindows)
         self.store = store ?? ConfigStore()
         let environment = store.map { ["TING_CONFIG": $0.url.path] } ?? ProcessInfo.processInfo.environment
-        // Tests (no windows) keep Chatta conversations in memory only.
-        chattaHistoryStore = presentsWindows
-            ? ChattaHistoryStore(directory: ChattaHistoryStore.defaultDirectory(environment: environment)) : nil
+        // Tests (no windows) keep Chatta conversations in memory only, or in the store they give.
+        chattaHistoryStore = chattaHistory ?? (presentsWindows
+            ? ChattaHistoryStore(directory: ChattaHistoryStore.defaultDirectory(environment: environment)) : nil)
         // Tests (no windows) never watch the person's clipboard.
         self.clipbawd = clipbawd ?? ClipbawdHistory(pasteboard: presentsWindows ? .general
             : NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString)),
@@ -1115,9 +1116,8 @@ final class AppModel {
             }
         }
         if !key.isEmpty {
-            chatta.openAIChat.reset()
-            // The next question reads the new key; the unsaved chat stays.
-            chattaWithoutHistory?.openAIChat.stop()
+            chatta.openAIChat.keyChanged()
+            chattaWithoutHistory?.openAIChat.keyChanged()
         }
         return next
     }
@@ -1126,8 +1126,8 @@ final class AppModel {
     func removeOpenAIKey() throws {
         guard let connection = config.chatta.openAICompatible else { return }
         try chatta.openAIChat.credentials.removeKey(for: OpenAIChatEndpoint(connection.baseURL))
-        chatta.openAIChat.reset()
-        chattaWithoutHistory?.openAIChat.stop()
+        chatta.openAIChat.keyChanged()
+        chattaWithoutHistory?.openAIChat.keyChanged()
     }
 
     /// Whether the saved connection has an API key.

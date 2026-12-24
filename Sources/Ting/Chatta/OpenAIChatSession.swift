@@ -24,8 +24,9 @@ final class OpenAIChatSession {
 
     /// The API keys of the endpoints; the Keychain in the app.
     @ObservationIgnored let credentials: OpenAIChatCredentialStore
-    /// The key of the last request, so that the history can remove it if a server echoes it.
-    @ObservationIgnored private(set) var lastKey: String?
+    /// Every key a request used, so that the history can remove it if a server echoes it. The chat
+    /// outlives a change of its key, so the keys before the current one count too.
+    @ObservationIgnored private(set) var usedKeys: Set<String> = []
     /// The most conversation text one request carries (tests set less).
     @ObservationIgnored var maxContextBytes = ChattaContext.maxRequestBytes
     @ObservationIgnored private let urlSession: URLSession
@@ -102,7 +103,7 @@ final class OpenAIChatSession {
             // The same question again after a reopened chat: it is one turn, not two.
             if let last = messages.last, last.role == .user, last.text == prompt { messages.removeLast() }
             contextLimit = context.limit
-            lastKey = key
+            if let key { usedKeys.insert(key) }
             pendingPrompt = prompt
             let urlSession = urlSession
             request = Task { [weak self] in
@@ -166,6 +167,13 @@ final class OpenAIChatSession {
         request?.cancel()
         keepIncompleteTurn()
         finish()
+    }
+
+    /// The API key of the connection was replaced or removed. A reply in flight stops, because it uses
+    /// the old key; the conversation and the draft stay, and the next question reads the new key.
+    func keyChanged() {
+        stop()
+        error = nil
     }
 
     /// Replaces the conversation with a saved one, or with a blank chat. Sends nothing; a reply in

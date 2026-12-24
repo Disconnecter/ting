@@ -435,6 +435,111 @@ final class ChattaHistoryServiceTests: XCTestCase {
         await controller.shutdown()
     }
 
+    /// Settings › Chatta over the real save and remove paths, with the history on disk.
+    private func makeModel(route: String, key: String, credentials: FlakyOpenAICredentials = .init()) throws -> AppModel {
+        let model = AppModel(presentsWindows: false, store: ConfigStore(url: dir.appendingPathComponent("config.json")),
+                             openAIChat: OpenAIChatSession(credentials: credentials, urlSession: urlSession),
+                             chattaHistory: ChattaHistoryStore(directory: historyFolder))
+        model.reload()
+        model.update { $0.chatta.chatProvider = .openAICompatible }
+        try model.saveOpenAIConnection(baseURL: address(route), model: "test-model", apiKey: key)
+        model.chatta.open()
+        return model
+    }
+
+    private func address(_ route: String) -> String { "https://provider.example/\(route)/v1" }
+
+    func testReplacingOrRemovingTheKeyKeepsTheOpenChat() async throws {
+        let oldKey = "sk-MARKER-OLD-0123456789", newKey = "sk-MARKER-NEW-0123456789"
+        OpenAIChatStub.setScript([OpenAIChatStub.textReply("Your key is \(oldKey)."), OpenAIChatStub.textReply("Second"),
+                                  OpenAIChatStub.textReply("Third")])
+        let model = try makeModel(route: "script", key: oldKey)
+        let controller = model.chatta
+        await ask("One", controller)
+        let id = try XCTUnwrap(controller.archive.history.selectedID)
+
+        // The same address with a new key: the chat and the unsent draft stay, and go with the next question.
+        controller.openAIChat.draft = "Unsent"
+        try model.saveOpenAIConnection(baseURL: address("script"), model: "test-model", apiKey: newKey)
+        XCTAssertEqual(controller.openAIChat.transcript.map(\.text).first, "One")
+        XCTAssertEqual(controller.openAIChat.draft, "Unsent")
+        XCTAssertNil(controller.consentRequest)
+        await ask("Two", controller)
+        XCTAssertEqual(try requestTexts(1).count, 3)
+        XCTAssertEqual(try requestTexts(1).last, "Two")
+        XCTAssertEqual(texts(try saved()[id]), ["One", "Your key is [API key removed].", "Two", "Second"])
+
+        // Without a key: the same.
+        try model.removeOpenAIKey()
+        await ask("Three", controller)
+        XCTAssertEqual(try requestTexts(2).count, 5)
+        XCTAssertEqual(OpenAIChatStub.requests.map(\.authorization), ["Bearer \(oldKey)", "Bearer \(newKey)", nil])
+        XCTAssertEqual(texts(try saved()[id]), ["One", "Your key is [API key removed].", "Two", "Second", "Three", "Third"])
+        XCTAssertEqual(try saved().conversations.count, 1)
+        XCTAssertFalse(try archiveText().contains("MARKER"), "a key replaced earlier is still removed from the saved text")
+        await controller.shutdown()
+    }
+
+    func testANewAddressWithANewKeyAsksAndThenGetsTheWholeChat() async throws {
+        let model = try makeModel(route: "completed", key: "key-a")
+        let controller = model.chatta
+        await ask("One", controller)
+        let id = try XCTUnwrap(controller.archive.history.selectedID)
+        let before = try saved()[id]
+
+        try model.saveOpenAIConnection(baseURL: address("json"), model: "test-model", apiKey: "key-b")
+        XCTAssertEqual(controller.consentRequest?.to.id, address("json") + "/chat/completions")
+        XCTAssertEqual(controller.openAIChat.transcript.map(\.text), ["One", OpenAIChatStub.completedMarkdown])
+        controller.openAIChat.draft = "Leak"
+        controller.sendDraft()
+        await settle()
+        XCTAssertEqual(OpenAIChatStub.requests.count, 1, "nothing is sent before the answer")
+
+        // Refused: the new address gets only the new chat, and the saved one stays as it was.
+        controller.declineHistory()
+        await ask("Fresh", controller)
+        XCTAssertEqual(try requestTexts(1), ["Fresh"])
+        XCTAssertEqual(try saved()[id], before)
+
+        // Agreed: the whole chat goes once, in order, also when the key changes after the consent.
+        controller.openConversation(id)
+        controller.approveHistory()
+        try model.saveOpenAIConnection(baseURL: address("json"), model: "test-model", apiKey: "key-c")
+        XCTAssertNil(controller.consentRequest)
+        await ask("Two", controller)
+        XCTAssertEqual(try requestTexts(2), ["One", OpenAIChatStub.completedMarkdown, "Two"])
+        XCTAssertEqual(OpenAIChatStub.requests.map(\.authorization), ["Bearer key-a", "Bearer key-b", "Bearer key-c"])
+        XCTAssertEqual(texts(try saved()[id]), ["One", OpenAIChatStub.completedMarkdown, "Two", "JSON reply"])
+        await controller.shutdown()
+    }
+
+    func testChangingTheKeyDuringAReplyKeepsItsPartAndClearsAnOldError() async throws {
+        let model = try makeModel(route: "gated", key: "key-a")
+        let controller = model.chatta, chat = model.chatta.openAIChat
+        chat.draft = "One"
+        controller.sendDraft()
+        await waitUntil { chat.partialReply == OpenAIChatStub.streamedMarkdown[0] }
+        try model.saveOpenAIConnection(baseURL: address("gated"), model: "test-model", apiKey: "key-b")
+        XCTAssertFalse(controller.isReplying, "the reply used the old key")
+        OpenAIChatStub.openGate()
+        try await Task.sleep(for: .milliseconds(150))
+        let first = try XCTUnwrap(controller.archive.history.selectedID)
+        XCTAssertEqual(texts(try saved()[first]), ["One", OpenAIChatStub.streamedMarkdown[0]])
+        XCTAssertEqual(try saved()[first]?.isInterrupted, true)
+
+        // A refused key: the question waits in the composer for the new one.
+        controller.newChat()
+        try model.saveOpenAIConnection(baseURL: address("auth"), model: "test-model", apiKey: "key-c")
+        await ask("Try this", controller)
+        XCTAssertNotNil(chat.error)
+        try model.saveOpenAIConnection(baseURL: address("auth"), model: "test-model", apiKey: "key-d")
+        XCTAssertNil(chat.error)
+        XCTAssertEqual(chat.draft, "Try this")
+        await settle()
+        XCTAssertEqual(texts(try saved().conversations.first), ["Try this"])
+        await controller.shutdown()
+    }
+
     // MARK: - Files
 
     func testSaveErrorsShowAndKeepWhatWasSaved() async throws {

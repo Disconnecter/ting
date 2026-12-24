@@ -728,7 +728,8 @@ final class ChattaController: NSObject, NSWindowDelegate {
         captureTask = nil
         guard mode == .chat else { return }
         let current = record
-        let secrets = [openAIChat.lastKey].compactMap { $0 }
+        // Longest first: a key can be the beginning of another one.
+        let secrets = openAIChat.usedKeys.sorted { $0.count > $1.count }
         let messages = current.compactMap { $0.archived(secrets: secrets) }
         guard !messages.isEmpty else { return }
         loadHistory()
