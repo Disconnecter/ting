@@ -128,6 +128,7 @@ struct SettingsRoot: View {
                         case .chatta: ChattaSettingsView()
                         case .emojja: EmojjaSettingsView()
                         case .lingva: LingvaSettingsView()
+                        case .scratchpad: ScratchpadSettingsView()
                         case .microApps:
                             Form { MicroAppsSection(target: $target).id("micro-apps") }.tingSettingsForm()
                                 .onAppear { model.refreshMicroApprovals() }
@@ -236,6 +237,7 @@ private extension SettingsPage {
         case .chatta: "Talk to a local ACP agent or let it configure Ting."
         case .emojja: "Pick emoji and symbols to paste, and fire confetti."
         case .lingva: "Translate between your languages while you type."
+        case .scratchpad: "One page for quick notes, in a window of its own."
         case .microApps: "Your tools, diagnostics and permissions."
         case .widga: "Configure and inspect desktop widgets."
         case .advanced: "Configuration files and backups."

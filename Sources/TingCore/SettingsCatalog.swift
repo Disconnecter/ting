@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, activation, bindings, quicklinks, windows, schedule, clipbawd, chatta, emojja, lingva, microApps, widga, advanced
+    case general, activation, bindings, quicklinks, windows, schedule, clipbawd, chatta, emojja, lingva, scratchpad, microApps, widga, advanced
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -15,6 +15,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .chatta: "Chatta"
         case .emojja: "Emojja & Poppa"
         case .lingva: "Lingva"
+        case .scratchpad: "Scratchpad"
         case .microApps: "Micro-apps"
         case .widga: "Widga"
         case .advanced: "Advanced"
@@ -32,6 +33,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .chatta: "sparkles"
         case .emojja: "face.smiling"
         case .lingva: "character.bubble"
+        case .scratchpad: "note.text"
         case .microApps: "square.stack.3d.up"
         case .widga: "rectangle.3.group"
         case .advanced: "wrench.and.screwdriver"
@@ -59,6 +61,8 @@ public enum SettingsCatalog {
         .init(id: "poppa", page: .emojja, title: "Poppa confetti", keywords: "confetti party popper celebrate celebration burst cannon emoji sets palette colors gravity spread hotkey screen display monitor skin tone reduce motion"),
         .init(id: "lingva", page: .lingva, title: "Lingva translator",
               keywords: "translate translation translator deepl google apple language languages dictionary thesaurus synonyms spelling spell checker keyboard layout wrong layout anki learn csv api key hotkey proxy"),
+        .init(id: "scratchpad", page: .scratchpad, title: "Scratchpad notes",
+              keywords: "notes note text editor focus writing font size bigger smaller scheme night day dark light reverse file markdown hotkey"),
         .init(id: "launcha", page: .activation, title: "launcha", keywords: "hotkey double tap interval calculator converter units dates protected folders desktop documents downloads icloud drive cloud search access rank ranking frequent usage switch switching running open apps windows window titles fuzzy system settings preferences panes wifi bluetooth sound shortcuts automation app shortcut hide toggle second press keyboard layout russian ukrainian cyrillic wrong language files"),
         .init(id: "launcha-ignore", page: .activation, title: "Ignored files", keywords: "launcha file search ignore exclude skip hide patterns glob node_modules pycache gitignore global excludesfile git repository folders"),
         .init(id: "keep-search", page: .general, title: "Keep search after closing", keywords: "launcha lingva emojja clipbawd panel query text remember restore retain forget reopen seconds off"),

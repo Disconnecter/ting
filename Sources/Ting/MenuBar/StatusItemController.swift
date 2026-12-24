@@ -141,7 +141,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(item("Quit Ting", #selector(quit), key: "q"))
     }
 
-    /// Open launcha, Clipbawd (when on), My Schedule, Chatta and Emojja, Fire Poppa, Switch Window:
+    /// Open launcha, Clipbawd (when on), My Schedule, Chatta, Emojja and Scratchpad, Fire Poppa, Switch Window:
     /// each with its hotkey when it works, without an action (disabled) while paused.
     private func openPanelItems(includingPoppaAndWindows: Bool = true) -> [NSMenuItem] {
         var items = [openItem("Open launcha", #selector(openLauncha), model.config.launcha.hotkey, model.launchaHotkeyProblem)]
@@ -152,6 +152,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         items.append(openItem("Open My Schedule", #selector(openSchedule), model.config.schedule.hotkey, model.scheduleHotkeyProblem))
         items.append(openItem("Open Chatta", #selector(openChatta), model.config.chatta.hotkey, model.chattaHotkeyProblem))
         items.append(openItem("Open Emojja", #selector(openEmojja), model.config.emojja.hotkey, model.emojjaHotkeyProblem))
+        items.append(openItem("Open Scratchpad", #selector(openScratchpad), model.config.scratchpad.hotkey, model.scratchpadHotkeyProblem))
         guard includingPoppaAndWindows else { return items }
         items.append(openItem("Fire Poppa", #selector(firePoppa), model.config.poppa.hotkey, model.poppaHotkeyProblem))
         items.append(openItem("Switch Window", #selector(openWindowSwitch), model.config.windowSwitch.hotkey,
@@ -185,6 +186,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                                                     .invalidChattaHotkey, .chattaHotkeyConflict,
                                                     .invalidEmojjaHotkey, .emojjaHotkeyConflict,
                                                     .invalidLingvaHotkey, .lingvaHotkeyConflict,
+                                                    .invalidScratchpadHotkey, .scratchpadHotkeyConflict,
                                                     .invalidPoppaHotkey, .poppaHotkeyConflict,
                                                     .invalidScheduleHotkey, .scheduleHotkeyConflict,
                                                     .invalidWindowSwitchHotkey, .windowSwitchHotkeyConflict]
@@ -203,7 +205,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let hotkeyProblems = [model.launchaHotkeyProblem,
                               model.config.clipbawd.enabled ? model.clipbawdHotkeyProblem : nil,
                               model.scheduleHotkeyProblem, model.chattaHotkeyProblem, model.emojjaHotkeyProblem,
-                              model.lingvaHotkeyProblem, model.poppaHotkeyProblem, model.windowSwitchHotkeyProblem]
+                              model.lingvaHotkeyProblem, model.scratchpadHotkeyProblem, model.poppaHotkeyProblem, model.windowSwitchHotkeyProblem]
         for problem in hotkeyProblems.compactMap({ $0 }) {
             problems.addItem(note(problem, symbol: "exclamationmark.triangle"))
         }
@@ -261,6 +263,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func openEmojja() {
         DispatchQueue.main.async { MainActor.assumeIsolated { self.model.openEmojja() } }
     }
+    @objc private func openScratchpad() { model.openScratchpad() }
     @objc private func firePoppa() { model.firePoppa() }
     @objc private func openWindowSwitch() {
         DispatchQueue.main.async { MainActor.assumeIsolated { self.model.openWindowSwitch() } }

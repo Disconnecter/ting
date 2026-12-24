@@ -63,6 +63,7 @@ struct BindingsSettings: View {
                     Button("Chatta") { add(.open("", "Chatta", .chatta)) }
                     Button("Emojja") { add(.open("", "Emoji", .emojja)) }
                     Button("Lingva") { add(.open("", "Translate", .lingva)) }
+                    Button("Scratchpad") { add(.open("", "Scratchpad", .scratchpad)) }
                     Button("Poppa") { add(.open("", "Confetti", .poppa)) }
                     Button("Switch Window") { add(.open("", "Switch Window", .windows)) }
                     Button("launcha") { add(.open("", "Search", .launcha)) }

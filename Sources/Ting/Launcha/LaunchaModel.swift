@@ -21,6 +21,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case emojja
         /// Lingva, the translator.
         case lingva
+        /// Scratchpad, the one note of Ting.
+        case scratchpad
         /// Confetti over the screen; opens no panel.
         case poppa
         /// The Switch Window panel.
@@ -55,7 +57,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .gallery, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
+        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .scratchpad, .poppa, .windowSwitch, .gallery, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
         }
     }
     /// Only local apps, files and micro-apps can be revealed in Finder.
@@ -63,7 +65,7 @@ struct LaunchaRow: Identifiable, Equatable {
         switch kind {
         case .app(let url), .file(let url), .micro(let url, _, _): url
         case .quicklink(let link, _): link.url.flatMap { $0.isFileURL ? $0 : nil }
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .poppa, .windowSwitch, .gallery, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
+        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .scratchpad, .poppa, .windowSwitch, .gallery, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
         }
     }
 
@@ -119,6 +121,7 @@ struct LaunchaRow: Identifiable, Equatable {
         case .chatta: .launcher(.chatta)
         case .emojja: .launcher(.emojja)
         case .lingva: .launcher(.lingva)
+        case .scratchpad: .launcher(.scratchpad)
         case .poppa: .launcher(.poppa)
         case .windowSwitch: .launcher(.windowSwitch)
         case .schedule: .launcher(.schedule)
@@ -148,6 +151,7 @@ private enum LaunchaEntry {
     case chatta
     case emojja
     case lingva
+    case scratchpad
     case poppa
     case windowSwitch
     case gallery
@@ -172,6 +176,8 @@ private enum LaunchaEntry {
                                        searchNames: ["emoji", "symbols", "smiley", "characters"])
         case .lingva: LaunchaCandidate(id: "ting:lingva", name: "Lingva", target: .url("ting:lingva"),
                                        searchNames: ["translate", "translator", "translation", "dictionary"])
+        case .scratchpad: LaunchaCandidate(id: "ting:scratchpad", name: "Scratchpad", target: .url("ting:scratchpad"),
+                                           searchNames: ["notes", "quick note", "text editor", "memo"])
         case .poppa: LaunchaCandidate(id: "ting:poppa", name: "Poppa", target: .url("ting:poppa"),
                                       searchNames: ["confetti", "party popper", "celebrate"])
         case .windowSwitch: LaunchaCandidate(id: "ting:windows", name: "Switch Window", target: .url("ting:windows"),
@@ -224,6 +230,9 @@ private enum LaunchaEntry {
         case .lingva:
             kind = .lingva
             detail = "Translate while you type"
+        case .scratchpad:
+            kind = .scratchpad
+            detail = "Quick notes"
         case .poppa:
             kind = .poppa
             detail = "Confetti"
@@ -297,6 +306,7 @@ final class LaunchaModel {
     @ObservationIgnored var onOpenChatta: (() -> Void)?
     @ObservationIgnored var onOpenEmojja: (() -> Void)?
     @ObservationIgnored var onOpenLingva: (() -> Void)?
+    @ObservationIgnored var onOpenScratchpad: (() -> Void)?
     @ObservationIgnored var onFirePoppa: (() -> Void)?
     @ObservationIgnored var onOpenWindowSwitch: (() -> Void)?
     @ObservationIgnored var onOpenGallery: (() -> Void)?
@@ -317,6 +327,9 @@ final class LaunchaModel {
     }
     var lingvaEnabled = false {
         didSet { if lingvaEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
+    }
+    var scratchpadEnabled = false {
+        didSet { if scratchpadEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
     }
     var galleryEnabled = false {
         didSet { if galleryEnabled != oldValue, isOpen { recompute(keepSelection: true) } }
@@ -657,6 +670,9 @@ final class LaunchaModel {
         case .lingva:
             onOpenLingva?()
             return nil
+        case .scratchpad:
+            onOpenScratchpad?()
+            return nil
         case .poppa:
             onFirePoppa?()
             return nil
@@ -843,6 +859,7 @@ final class LaunchaModel {
         if chattaEnabled { entries.append(.chatta) }
         if emojjaEnabled { entries.append(.emojja) }
         if lingvaEnabled { entries.append(.lingva) }
+        if scratchpadEnabled { entries.append(.scratchpad) }
         if poppaEnabled { entries.append(.poppa) }
         if windowSwitchEnabled { entries.append(.windowSwitch) }
         if galleryEnabled { entries.append(.gallery) }

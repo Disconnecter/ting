@@ -9,6 +9,8 @@ public enum TingPanel: String, Equatable, Sendable, Codable, CaseIterable {
     case poppa
     /// Lingva: the translator. An older Ting keeps it as unsupported.
     case lingva
+    /// Scratchpad: the one note of Ting. An older Ting keeps it as unsupported.
+    case scratchpad
 }
 
 /// One binding: a key and what it does.
@@ -22,7 +24,7 @@ public struct Item: Equatable, Sendable, Codable {
         case url(String)
         /// A micro-app id, e.g. "format-json". The micro-app does not have to be loaded.
         case micro(String)
-        /// A Ting window: launcha, clipbawd, schedule, chatta, emojja, lingva or windows (Switch Window), or poppa (confetti).
+        /// A Ting window: launcha, clipbawd, schedule, chatta, emojja, lingva, scratchpad or windows (Switch Window), or poppa (confetti).
         case open(TingPanel)
         /// Move or resize the focused macOS window.
         case window(WindowCommand)
@@ -828,7 +830,7 @@ public struct ScheduleSettings: Equatable, Sendable, Codable {
 /// "appearance", "launchAtLogin", "showMenuBarIcon", "showPanelHeader", "textScale", "keepSearchFor", "playSound", "extendedKeys",
 /// "sound", "soundVolume", "wakeSoundOutput", "launcha" (`LaunchaSettings`), "clipbawd" (`ClipbawdSettings`),
 /// "microApps" (`MicroAppsSettings`), "widga" (`WidgaSettings`), "schedule" (`ScheduleSettings`), "chatta" (`ChattaSettings`),
-/// "emojja" (`EmojjaSettings`), "lingva" (`LingvaSettings`), "poppa" (`PoppaSettings`), "windowSwitch" (`WindowSwitchSettings`), "windowManagement" (`WindowManagementSettings`, with its "layouts"), "appHotkeys", "appHotkeysToggle", "microHotkeys", "microIcons", "items".
+/// "emojja" (`EmojjaSettings`), "lingva" (`LingvaSettings`), "scratchpad" (`ScratchpadSettings`), "poppa" (`PoppaSettings`), "windowSwitch" (`WindowSwitchSettings`), "windowManagement" (`WindowManagementSettings`, with its "layouts"), "appHotkeys", "appHotkeysToggle", "microHotkeys", "microIcons", "items".
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct Config: Equatable, Sendable, Codable {
     public static let currentVersion = 1
@@ -891,6 +893,8 @@ public struct Config: Equatable, Sendable, Codable {
     public var emojja: EmojjaSettings = EmojjaSettings()
     /// Lingva settings. Older files without "lingva" get the defaults.
     public var lingva: LingvaSettings = LingvaSettings()
+    /// Scratchpad settings. Older files without "scratchpad" get the defaults.
+    public var scratchpad: ScratchpadSettings = ScratchpadSettings()
     /// Poppa settings. Older files without "poppa" get the defaults.
     public var poppa: PoppaSettings = PoppaSettings()
     /// Switch Window settings. Older files without "windowSwitch" get the defaults.
@@ -932,7 +936,7 @@ public struct Config: Equatable, Sendable, Codable {
     private enum ConfigCodingKeys: String, CodingKey {
         case version, leader, alternateLeader, showDelay, unknownKey, appearance, theme
         case launchAtLogin, showMenuBarIcon, showPanelHeader, textScale, keepSearchFor, playSound, sound, soundVolume, wakeSoundOutput, extendedKeys
-        case launcha, clipbawd, microApps, widga, schedule, chatta, emojja, lingva, poppa, windowSwitch, windowManagement
+        case launcha, clipbawd, microApps, widga, schedule, chatta, emojja, lingva, scratchpad, poppa, windowSwitch, windowManagement
         case appHotkeys, appHotkeysToggle, microHotkeys, microIcons, quicklinks, items
     }
 
@@ -967,6 +971,7 @@ public struct Config: Equatable, Sendable, Codable {
         chatta = try container.decodeIfPresent(ChattaSettings.self, forKey: .chatta) ?? defaults.chatta
         emojja = try container.decodeIfPresent(EmojjaSettings.self, forKey: .emojja) ?? defaults.emojja
         lingva = (try? container.decodeIfPresent(LingvaSettings.self, forKey: .lingva)) ?? defaults.lingva
+        scratchpad = try container.decodeIfPresent(ScratchpadSettings.self, forKey: .scratchpad) ?? defaults.scratchpad
         poppa = try container.decodeIfPresent(PoppaSettings.self, forKey: .poppa) ?? defaults.poppa
         windowSwitch = try container.decodeIfPresent(WindowSwitchSettings.self, forKey: .windowSwitch) ?? defaults.windowSwitch
         windowManagement = try container.decodeIfPresent(WindowManagementSettings.self, forKey: .windowManagement)
@@ -1010,6 +1015,7 @@ public struct Config: Equatable, Sendable, Codable {
         try container.encode(chatta, forKey: .chatta)
         try container.encode(emojja, forKey: .emojja)
         try container.encode(lingva, forKey: .lingva)
+        try container.encode(scratchpad, forKey: .scratchpad)
         try container.encode(poppa, forKey: .poppa)
         try container.encode(windowSwitch, forKey: .windowSwitch)
         try container.encode(windowManagement, forKey: .windowManagement)
@@ -1127,6 +1133,10 @@ public struct ConfigIssue: Equatable, Sendable {
         case invalidLingvaHotkey
         /// The Lingva hotkey conflicts with another reserved launcher hotkey.
         case lingvaHotkeyConflict
+        /// The Scratchpad hotkey is not `isValid`.
+        case invalidScratchpadHotkey
+        /// The Scratchpad hotkey conflicts with another reserved launcher hotkey.
+        case scratchpadHotkeyConflict
         /// The Poppa hotkey is not `isValid`.
         case invalidPoppaHotkey
         /// The Poppa hotkey conflicts with another reserved launcher hotkey.

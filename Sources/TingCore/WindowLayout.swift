@@ -429,6 +429,7 @@ extension WindowShortcutRules.Problem {
         case .chatta: self = .chatta
         case .emojja: self = .emojja
         case .lingva: self = .lingva
+        case .scratchpad: self = .scratchpad
         case .schedule: self = .schedule
         case .windowSwitch: self = .windowSwitch
         case .poppa: self = .poppa

@@ -35,6 +35,10 @@ final class ConfigStore {
     /// load succeeds or the file is gone.
     private(set) var brokenFile: LoadError?
 
+    /// The bytes last read or written: other files of the folder (Scratchpad's notes) change
+    /// often and must not reload the configuration.
+    private var seen: Data?
+
     init(url: URL = ConfigStore.defaultURL()) {
         self.url = url
     }
@@ -65,6 +69,7 @@ final class ConfigStore {
     }
 
     private func read() -> Result<Config, LoadError> {
+        seen = nil
         guard fileExists else { return .failure(.missing) }
         let data: Data
         do {
@@ -72,6 +77,7 @@ final class ConfigStore {
         } catch {
             return .failure(.unreadable(error.localizedDescription))
         }
+        seen = data
         do {
             return .success(try ConfigCodec.decode(data))
         } catch let error as ConfigError {
@@ -87,7 +93,9 @@ final class ConfigStore {
         if let brokenFile { throw WriteRefused(reason: brokenFile.message) }
         let target = try Self.writeTarget(for: url)
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try ConfigCodec.encode(config).write(to: target, options: .atomic)
+        let data = ConfigCodec.encode(config)
+        try data.write(to: target, options: .atomic)
+        seen = data
         watchFile()
     }
 
@@ -114,7 +122,11 @@ final class ConfigStore {
     /// Watches the directory (editors often replace the file) and the file itself (in-place saves),
     /// coalescing the burst of events of one save.
     func watch(onChange: @escaping () -> Void) {
-        watcher = FileWatcher(url: url, onChange: onChange)
+        watcher = FileWatcher(url: url) { [weak self] in
+            guard let self else { return }
+            if let seen = self.seen, (try? Data(contentsOf: self.url)) == seen { return }
+            onChange()
+        }
     }
 
     /// The atomic write replaced the watched file: watch the new one.

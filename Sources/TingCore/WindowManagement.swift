@@ -164,6 +164,7 @@ public enum WindowShortcutRules {
         case chatta
         case emojja
         case lingva
+        case scratchpad
         case schedule
         case windowSwitch
         case poppa
@@ -184,6 +185,7 @@ public enum WindowShortcutRules {
             case .chatta: "This key is reserved for chatta. Choose another shortcut."
             case .emojja: "This key is reserved for emojja. Choose another shortcut."
             case .lingva: "This key is reserved for Lingva. Choose another shortcut."
+            case .scratchpad: "This key is reserved for Scratchpad. Choose another shortcut."
             case .schedule: "This key is reserved for My Schedule. Choose another shortcut."
             case .windowSwitch: "This key is reserved for Switch Window. Choose another shortcut."
             case .poppa: "This key is reserved for Poppa. Choose another shortcut."
@@ -205,6 +207,7 @@ public enum WindowShortcutRules {
         case .chatta: return .chatta
         case .emojja: return .emojja
         case .lingva: return .lingva
+        case .scratchpad: return .scratchpad
         case .schedule: return .schedule
         case .windowSwitch: return .windowSwitch
         case .poppa: return .poppa

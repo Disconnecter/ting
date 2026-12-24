@@ -27,6 +27,7 @@ final class AppModel {
     private(set) var chattaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var emojjaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var lingvaHotkeyStatus: HotkeyService.Status = .inactive
+    private(set) var scratchpadHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var poppaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var scheduleHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var windowSwitchHotkeyStatus: HotkeyService.Status = .inactive
@@ -126,6 +127,11 @@ final class AppModel {
         openAIChat: openAIChatSession,
         historyStore: chattaHistoryStore
     )
+    /// Scratchpad: the one note, in `scratchpad.md` beside the config file.
+    @ObservationIgnored private(set) lazy var scratchpad = ScratchpadController(
+        url: ScratchpadFile.url(configURL: store.url), theme: theme, presentsWindow: presentsWindows,
+        openSettings: { [weak self] in self?.openSettingsFromLauncher(page: .scratchpad) },
+        onFontSize: { [weak self] size in self?.update { $0.scratchpad.fontSize = size } })
     /// The direct API chat of Chatta, with its credential store (tests inject theirs).
     @ObservationIgnored private let openAIChatSession: OpenAIChatSession?
     @ObservationIgnored private let chattaHistoryStore: ChattaHistoryStore?
@@ -159,6 +165,7 @@ final class AppModel {
     @ObservationIgnored private let systemEvents = SystemEventMonitor()
     @ObservationIgnored private var emojjaKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var lingvaKey = LeaderDoubleTap(isEnabled: false)
+    @ObservationIgnored private var scratchpadKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var scheduleKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var windowSwitchKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private lazy var recordingGate = HotkeyRecordingGate { [weak self] in self?.setRecordingHotkey($0) }
@@ -317,7 +324,7 @@ final class AppModel {
     /// The menu-bar item shows its problem mark.
     var needsAttention: Bool {
         configError != nil || hotkeyProblem != nil || launchaHotkeyProblem != nil || clipbawdHotkeyProblem != nil
-            || chattaHotkeyProblem != nil || emojjaHotkeyProblem != nil || lingvaHotkeyProblem != nil || poppaHotkeyProblem != nil || windowSwitchHotkeyProblem != nil
+            || chattaHotkeyProblem != nil || emojjaHotkeyProblem != nil || lingvaHotkeyProblem != nil || scratchpadHotkeyProblem != nil || poppaHotkeyProblem != nil || windowSwitchHotkeyProblem != nil
             || scheduleHotkeyProblem != nil || !microAppIssues.isEmpty
             || !launcha.chrome.appShortcutProblems.isEmpty || !microHotkeyProblems.isEmpty || !quicklinkHotkeyProblems.isEmpty
             || windowHotkeyStatuses.values.contains { if case .failed = $0 { true } else { false } }
@@ -399,6 +406,17 @@ final class AppModel {
         }
     }
 
+    /// Why the Scratchpad hotkey does not work: invalid, the same as another Ting key, or taken.
+    var scratchpadHotkeyProblem: String? {
+        if let issue = issues.first(where: { $0.kind == .invalidScratchpadHotkey || $0.kind == .scratchpadHotkeyConflict }) {
+            return issue.message
+        }
+        switch scratchpadHotkeyStatus {
+        case .failed(let reason): return reason
+        case .inactive, .active: return nil
+        }
+    }
+
     /// Why the Poppa hotkey does not work: invalid, the same as another Ting key, or taken.
     var poppaHotkeyProblem: String? {
         if let issue = issues.first(where: { $0.kind == .invalidPoppaHotkey || $0.kind == .poppaHotkeyConflict }) {
@@ -444,6 +462,7 @@ final class AppModel {
             case .chatta: self?.chattaHotkeyStatus = status
             case .emojja: self?.emojjaHotkeyStatus = status
             case .lingva: self?.lingvaHotkeyStatus = status
+            case .scratchpad: self?.scratchpadHotkeyStatus = status
             case .poppa: self?.poppaHotkeyStatus = status
             case .schedule: self?.scheduleHotkeyStatus = status
             case .windowSwitch: self?.windowSwitchHotkeyStatus = status
@@ -517,6 +536,8 @@ final class AppModel {
             self?.toast.show("Copied, not pasted: \(error.localizedDescription)", kind: .warning)
         }
         launchaModel.onOpenLingva = { [weak self] in self?.openLingva() }
+        scratchpad.onSaveFailed = { [weak self] message in self?.toast.show(message, kind: .error) }
+        launchaModel.onOpenScratchpad = { [weak self] in self?.openScratchpad() }
         lingva.store.onUpdate = { [weak self] change in self?.update { change(&$0.lingva) } }
         schedule.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .schedule) }
         schedule.onShowActions = { [weak self] in self?.showPanelActions(.schedule) }
@@ -1107,6 +1128,11 @@ final class AppModel {
         update { $0.lingva.hotkey = hotkey }
     }
 
+    /// nil removes the Scratchpad hotkey.
+    func setScratchpadHotkey(_ hotkey: Hotkey?) {
+        update { $0.scratchpad.hotkey = hotkey }
+    }
+
     /// nil removes the emojja hotkey.
     func setEmojjaHotkey(_ hotkey: Hotkey?) {
         update { $0.emojja.hotkey = hotkey }
@@ -1506,6 +1532,33 @@ final class AppModel {
         chatta.open(mode: mode, setupPrompt: setupPrompt)
     }
 
+    func openScratchpad() {
+        guard !isPaused, !isRecordingHotkey else { return }
+        closeLaunchersForScratchpad()
+        scratchpad.open()
+    }
+
+    /// Shows the notes file in Finder, or its folder while there are no notes.
+    func revealScratchpad() {
+        let url = scratchpad.file.url
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(url.deletingLastPathComponent())
+        }
+    }
+
+    private func closeLaunchersForScratchpad() {
+        leader.close()
+        launcha.close(keepSearch: true)
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
+        windowSwitch.close()
+        gallery.close()
+        schedule.close()
+    }
+
     /// ⌘, or Settings gear in selecta, launcha, clipbawd or chatta: close the launchers, then show Settings.
     func openSettingsFromLauncher(page: SettingsPage? = nil) {
         leader.close()
@@ -1664,6 +1717,7 @@ final class AppModel {
         launchaModel.chattaEnabled = true
         launchaModel.emojjaEnabled = true
         launchaModel.lingvaEnabled = next.lingva.enabled
+        launchaModel.scratchpadEnabled = true
         launchaModel.poppaEnabled = true
         launchaModel.windowSwitchEnabled = true
         launchaModel.galleryEnabled = true
@@ -1675,6 +1729,7 @@ final class AppModel {
         chatta.configure(next.chatta, microAppsTimeLimit: next.microApps.maxTimeout)
         emojja.configure(next)
         lingva.configure(next)
+        scratchpad.configure(next.scratchpad)
         microStore.maxTimeLimit = next.microApps.maxTimeout
         microFlow.configure(next)
         if reloadMicroApps && next.microApps.maxTimeout != previous.microApps.maxTimeout {
@@ -1749,6 +1804,7 @@ final class AppModel {
         chattaHotkeyStatus = hotkeys.status(.chatta)
         emojjaHotkeyStatus = hotkeys.status(.emojja)
         lingvaHotkeyStatus = hotkeys.status(.lingva)
+        scratchpadHotkeyStatus = hotkeys.status(.scratchpad)
         poppaHotkeyStatus = hotkeys.status(.poppa)
         scheduleHotkeyStatus = hotkeys.status(.schedule)
         windowSwitchHotkeyStatus = hotkeys.status(.windowSwitch)
@@ -1764,6 +1820,7 @@ final class AppModel {
         case .chatta: chattaKey.release()
         case .emojja: emojjaKey.release()
         case .lingva: lingvaKey.release()
+        case .scratchpad: scratchpadKey.release()
         case .schedule: scheduleKey.release()
         case .windowSwitch: windowSwitchKey.release()
         case .application, .micro, .window, .layout, .quicklink, .poppa: break
@@ -1923,6 +1980,11 @@ final class AppModel {
             gallery.close()
             emojja.close(keepSearch: true)
             lingva.toggle()
+        case .scratchpad:
+            guard !isPaused, !isRecordingHotkey,
+                  scratchpadKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            closeLaunchersForScratchpad()
+            scratchpad.toggle()
         case .poppa: firePoppa()
         case .schedule:
             guard !isPaused, !isRecordingHotkey,
@@ -2017,6 +2079,7 @@ final class AppModel {
                 case .chatta: self?.openChatta()
                 case .emojja: self?.openEmojja()
                 case .lingva: self?.openLingva()
+                case .scratchpad: self?.openScratchpad()
                 case .poppa: self?.firePoppa()
                 case .windows: self?.openWindowSwitch()
                 }

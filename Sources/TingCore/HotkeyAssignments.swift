@@ -1,6 +1,6 @@
 /// Declaration order is the precedence used when reading a hand-written config.
 public enum LauncherHotkey: CaseIterable, Sendable {
-    case leader, alternateLeader, launcha, clipbawd, chatta, emojja, lingva, schedule, windowSwitch, poppa
+    case leader, alternateLeader, launcha, clipbawd, chatta, emojja, lingva, scratchpad, schedule, windowSwitch, poppa
 
     public func configured(in config: Config) -> Hotkey? {
         switch self {
@@ -11,6 +11,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .chatta: config.chatta.hotkey
         case .emojja: config.emojja.hotkey
         case .lingva: config.lingva.activeHotkey
+        case .scratchpad: config.scratchpad.hotkey
         case .schedule: config.schedule.hotkey
         case .windowSwitch: config.windowSwitch.hotkey
         case .poppa: config.poppa.hotkey
@@ -25,6 +26,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .chatta: "open chatta"
         case .emojja: "open emojja"
         case .lingva: "open Lingva"
+        case .scratchpad: "open Scratchpad"
         case .schedule: "open My Schedule"
         case .windowSwitch: "open Switch Window"
         case .poppa: "fire Poppa"
@@ -43,6 +45,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .chatta: "\(key.display) already opens chatta."
         case .emojja: "\(key.display) already opens emojja."
         case .lingva: "\(key.display) already opens Lingva."
+        case .scratchpad: "\(key.display) already opens Scratchpad."
         case .schedule: "\(key.display) already opens My Schedule."
         case .windowSwitch: "\(key.display) already opens Switch Window."
         case .poppa: "\(key.display) already fires Poppa."
@@ -58,6 +61,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .chatta: conflict ? .chattaHotkeyConflict : .invalidChattaHotkey
         case .emojja: conflict ? .emojjaHotkeyConflict : .invalidEmojjaHotkey
         case .lingva: conflict ? .lingvaHotkeyConflict : .invalidLingvaHotkey
+        case .scratchpad: conflict ? .scratchpadHotkeyConflict : .invalidScratchpadHotkey
         case .schedule: conflict ? .scheduleHotkeyConflict : .invalidScheduleHotkey
         case .windowSwitch: conflict ? .windowSwitchHotkeyConflict : .invalidWindowSwitchHotkey
         case .poppa: conflict ? .poppaHotkeyConflict : .invalidPoppaHotkey

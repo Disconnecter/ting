@@ -98,7 +98,7 @@ and approval to the user.
   that has none, such as an AppleScript applet: `"~/Applications/Some App.app"`;
   a value that starts with `/` or `~` is a path), `url` (any URL,
   including schemes such as `raycast://`), `micro` (a micro-app id), `open`
-  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"`, `"emojja"`, `"lingva"` ([translator](#lingva)) or `"windows"`,
+  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"`, `"emojja"`, `"lingva"` ([translator](#lingva)), `"scratchpad"` ([notes](#scratchpad)) or `"windows"`,
   [Switch Window](#switch-window), or `"poppa"`, which fires [confetti](#poppa); an older Ting keeps a window it does not know and does not run it), `window`
   (a focused-window command such as `"left-half"`, see [Window management](#window-management)), `layout`
   (the name of a saved window layout, see [Window layouts](#window-layouts)) or `widget`
@@ -238,13 +238,14 @@ and approval to the user.
   picker (both are in **Settings › Emojja & Poppa**); `skinTone` is `none`, `light`, `medium-light`, `medium`, `medium-dark` or `dark` and applies
   to emoji that have skin tones, in Emojja and in Poppa's emoji sets),
   `poppa` (`hotkey`, unset by default, fires confetti; the other keys are its look, see [Poppa](#poppa)),
+  `scratchpad` (`{"hotkey": null, "fontFamily": null, "fontSize": 17, "scheme": "auto"}`, see [Scratchpad](#scratchpad)),
   `windowSwitch` (`{"hotkey": null}`; `hotkey` opens Switch Window, the list of open windows, see
   [Switch Window](#switch-window); it is in **Settings › Windows › Switch Window**),
   `windowManagement` (`{"gap": 0, "respectStageManager": false, "shortcuts": []}`; `gap` is 0–64 points
   at display edges and between adjacent tiles; each shortcut has a `command` and a `hotkey`, see
   [Window management](#window-management); `layouts` holds the saved window layouts and is written
-  only when there is one, see [Window layouts](#window-layouts)). The Clipbawd, Chatta, Emojja, Poppa and Switch Window hotkeys cannot match either
-  leader or another launcher hotkey. Clipbawd (while enabled), My Schedule, Chatta, Emojja and Poppa are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored. Drag any edge or corner of the My Schedule panel to resize it, as any window; Ting remembers the size. ⌘+, ⌘− and ⌘0 there change the text, as in Chatta; the panel widens only when it is narrower than 600 points times the text scale.
+  only when there is one, see [Window layouts](#window-layouts)). The Clipbawd, Chatta, Emojja, Scratchpad, Poppa and Switch Window hotkeys cannot match either
+  leader or another launcher hotkey. Clipbawd (while enabled), My Schedule, Chatta, Emojja, Scratchpad and Poppa are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored. Drag any edge or corner of the My Schedule panel to resize it, as any window; Ting remembers the size. ⌘+, ⌘− and ⌘0 there change the text, as in Chatta; the panel widens only when it is narrower than 600 points times the text scale.
 - Approved micro-app templates can read `${clipboard[-1]}` (newest history entry), `${clipboard[-2]}`, etc. The snapshot is fixed at run start. Pass history to shell through `env:`; never interpolate it into code. Disabled/unavailable history, images, videos and missing entries fail explicitly. Files yield newline-separated paths. The headless runner has no session history.
 
 ### Ignored files
@@ -397,6 +398,28 @@ System Settings › General › Language & Region › Translation Languages.
 | `learnEnabled` | `false` | ⌘L and the Learn section of Settings |
 | `learnFront` | `"typed"` | The card's front: `english` (else the first language) or `typed` |
 | `learnFile` | `null` | Where ⌘L saves (`~` works); `null` is `lingva-anki.csv` next to `config.json` |
+
+### Scratchpad
+
+Scratchpad is one page for quick notes: plain text in a window with large type and wide margins.
+Open it from Ting's menu (**Open Scratchpad**), launcha (`scratchpad` or `notes`), a **selecta**
+binding (`"open": "scratchpad"`) or the optional `scratchpad.hotkey`, which hides the window when it
+already has the keyboard. Esc and ⌘W hide it too. ⌘+, ⌘− and ⌘0 change `fontSize`, ⌘F finds text.
+
+There is one note, in one file: `scratchpad.md` next to `config.json` (`~/.config/ting/scratchpad.md`),
+or `$TING_CONFIG.scratchpad.md` when `TING_CONFIG` is set. Ting saves it half a second after you stop
+typing, and at once when the window closes, another window takes the keyboard or Ting quits. Any editor
+can change the file; the open window shows the change. When the file changed while the window had
+unsaved text, the window's text is saved and the other version stays beside it as
+`scratchpad (other version <date>).md`. A file that is not UTF-8 text is neither shown nor changed. A
+symlinked `scratchpad.md` is written through its link.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `hotkey` | `null` | Shows and hides Scratchpad |
+| `fontFamily` | `null` | An installed font family, such as `"Georgia"`; `null` is the system font |
+| `fontSize` | `17` | Points, any number above 0 |
+| `scheme` | `"auto"` | `auto` follows Ting's appearance, `reverse` is its opposite, `night` and `day` never change. The colors come from Ting's theme |
 
 ### Poppa
 
@@ -577,7 +600,7 @@ and press Command-Shift-K, or open its context menu and choose **Set Global
 Shortcut…**. Press the shortcut, then Return or Save. Record Again captures
 another key, Remove Global Shortcut clears the assignment, and Esc cancels.
 The same editor sets the hotkey of a working micro-app (`microHotkeys`), Clipbawd
-(`clipbawd.hotkey`), Chatta (`chatta.hotkey`), Emojja (`emojja.hotkey`), Poppa (`poppa.hotkey`), My Schedule (`schedule.hotkey`) and Switch Window (`windowSwitch.hotkey`); launcha shows each assigned key on
+(`clipbawd.hotkey`), Chatta (`chatta.hotkey`), Emojja (`emojja.hotkey`), Scratchpad (`scratchpad.hotkey`), Poppa (`poppa.hotkey`), My Schedule (`schedule.hotkey`) and Switch Window (`windowSwitch.hotkey`); launcha shows each assigned key on
 its row. A key that an app holds moves to the new owner; other Ting keys are refused.
 Files, calculations, lowkey sites, and System Settings panes have no shortcut editor.
 
@@ -642,7 +665,7 @@ approval panel on first use, and the app in front is the app of `context` and
 `output.to: [app]`. While that micro-app's panel is open, its hotkey closes it
 and stops a running command; another micro-app's hotkey replaces it. A micro-app may have several hotkeys; each hotkey starts one
 micro-app. Both leaders, `launcha.hotkey`, the enabled clipbawd hotkey, the
-chatta, emojja, poppa and My Schedule hotkeys are reserved, and a micro-app hotkey wins over an `appHotkeys`
+chatta, emojja, scratchpad, poppa and My Schedule hotkeys are reserved, and a micro-app hotkey wins over an `appHotkeys`
 entry with the same key in a hand-written file, which is then disabled, but only
 while the micro-app's file exists: while it is missing, the app gets the key;
 launcha's editor refuses such a key in both cases. Invalid, reserved or duplicate entries produce validation issues, and

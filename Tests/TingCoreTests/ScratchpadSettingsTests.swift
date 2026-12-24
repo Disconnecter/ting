@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import TingCore
+
+@Suite struct ScratchpadSettingsTests {
+    private func decode(_ json: String) throws -> Config { try ConfigCodec.decode(Data(json.utf8)) }
+
+    @Test func olderFilesGetTheDefaults() throws {
+        let settings = try decode("{}").scratchpad
+        #expect(settings == ScratchpadSettings())
+        #expect(settings.hotkey == nil && settings.fontFamily == nil && settings.fontSize == 17 && settings.scheme == .auto)
+    }
+
+    @Test func settingsSurviveARoundTrip() throws {
+        var config = Config()
+        config.scratchpad.fontFamily = "Georgia"
+        config.scratchpad.fontSize = 22.5
+        config.scratchpad.scheme = .reverse
+        config.scratchpad.hotkey = Hotkey(string: "f13")
+        #expect(config.scratchpad.hotkey != nil)
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
+    }
+
+    @Test func badValuesKeepTheDefaults() throws {
+        let settings = try decode(#"{"scratchpad": {"fontFamily": "  ", "fontSize": -3, "scheme": "dusk"}}"#).scratchpad
+        #expect(settings == ScratchpadSettings())
+    }
+
+    @Test func aBindingOpensScratchpad() throws {
+        let config = try decode(#"{"items": [{"key": "n", "label": "Notes", "open": "scratchpad"}]}"#)
+        #expect(config.items.first?.action == .open(.scratchpad))
+    }
+
+    @Test func itsHotkeyIsReserved() throws {
+        var config = Config()
+        let key = try #require(Hotkey(string: "f13"))
+        config.scratchpad.hotkey = key
+        #expect(HotkeyAssignments(config).launchers[.scratchpad] == key)
+        #expect(AppShortcutRules.problem(for: key, in: config) == .scratchpad)
+        config.launcha.hotkey = key
+        #expect(HotkeyAssignments(config).issues.contains { $0.kind == .scratchpadHotkeyConflict })
+    }
+
+    @Test func schemes() {
+        #expect(ScratchpadScheme.allCases.map { $0.isDark(appIsDark: true) } == [true, false, false, true])
+        #expect(ScratchpadScheme.allCases.map { $0.isDark(appIsDark: false) } == [true, false, true, false])
+    }
+
+    @Test func sizeStepsNeverReachZero() {
+        #expect(ScratchpadSettings.steppedSize(17, up: true) == 18)
+        #expect(ScratchpadSettings.steppedSize(17.5, up: false) == 17)
+        #expect(ScratchpadSettings.steppedSize(1, up: false) == 0.5)
+        #expect(ScratchpadSettings.steppedSize(0.5, up: true) == 1)
+        #expect(ScratchpadSettings.validSize(0) == nil && ScratchpadSettings.validSize(.infinity) == nil)
+    }
+
+    @Test func marginsGrowInsteadOfTheLine() {
+        let small = ScratchpadLayout.insets(for: CGSize(width: 260, height: 180), fontSize: 17)
+        #expect(small == CGSize(width: 29, height: 28))
+        let wide = ScratchpadLayout.insets(for: CGSize(width: 2000, height: 1200), fontSize: 17)
+        #expect(2000 - 2 * wide.width == 612)
+        #expect(wide.height == 100)
+    }
+
+    @Test func selectionStaysInsideTheText() {
+        #expect(ScratchpadLayout.clamp(NSRange(location: 8, length: 5), toLength: 10) == NSRange(location: 8, length: 2))
+        #expect(ScratchpadLayout.clamp(NSRange(location: NSNotFound, length: 0), toLength: 4) == NSRange(location: 4, length: 0))
+    }
+}

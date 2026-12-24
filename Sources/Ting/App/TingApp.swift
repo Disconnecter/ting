@@ -1,5 +1,6 @@
 // Ting: a leader-key launcher that lives in the menu bar (LSUIElement, no Dock icon).
 import AppKit
+import BobukSystem
 import BobukUI
 import BobukUpdates
 import SwiftUI
@@ -40,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !model.scratchpad.file.flush(), !quitsWithoutNotes() { return .terminateCancel }
         widga?.shutdown()
         widga = nil
         model.clipbawd.finishStorage { [model] in
@@ -49,6 +51,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         return .terminateLater
+    }
+
+    /// Scratchpad has text that cannot be saved.
+    private func quitsWithoutNotes() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Your Scratchpad text is not saved"
+        alert.informativeText = (model.scratchpad.file.problem ?? "") + "\nQuitting now loses the unsaved text."
+        alert.addButton(withTitle: "Open Scratchpad")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        AppActivation.activate()
+        if alert.runModal() == .alertSecondButtonReturn { return true }
+        model.openScratchpad()
+        return false
     }
 
     /// Opening Ting again (Finder, Spotlight) shows Settings, or Welcome when there is no leader yet

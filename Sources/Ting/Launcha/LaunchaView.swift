@@ -373,6 +373,8 @@ private struct ResultRow: View {
                     Image(systemName: "face.smiling").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .lingva = row.kind {
                     Image(systemName: TingPanel.lingva.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                } else if case .scratchpad = row.kind {
+                    Image(systemName: TingPanel.scratchpad.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .poppa = row.kind {
                     Image(systemName: TingPanel.poppa.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .windowSwitch = row.kind {
@@ -486,6 +488,7 @@ private struct ResultRow: View {
         if row.isSettingsPane { return "Open \(row.name) in System Settings" }
         if case .emojja = row.kind { return "Open Emojja emoji and symbols" }
         if case .lingva = row.kind { return "Open Lingva translator" }
+        if case .scratchpad = row.kind { return "Open Scratchpad notes" }
         if case .poppa = row.kind { return "Fire Poppa confetti" }
         if case .windowSwitch = row.kind { return "Open Switch Window" }
         if case .gallery = row.kind { return "Open the App Gallery" }
@@ -506,6 +509,7 @@ private struct ResultRow: View {
         case .chatta: "Chatta, AI agent chat"
         case .emojja: "Emojja, emoji and symbols"
         case .lingva: "Lingva, translator"
+        case .scratchpad: "Scratchpad, quick notes"
         case .poppa: "Poppa, confetti"
         case .windowSwitch: "Switch Window, open windows"
         case .gallery: "App Gallery, micro-apps to install"
@@ -529,6 +533,7 @@ private struct ResultRow: View {
         case .chatta: "Opens Chatta agent chat"
         case .emojja: "Opens the emoji and symbols picker"
         case .lingva: "Opens the translator"
+        case .scratchpad: "Opens your notes"
         case .poppa: "Fires confetti over the screen"
         case .windowSwitch: "Lists the open windows to switch to"
         case .gallery: "Lists the micro-apps you can install"

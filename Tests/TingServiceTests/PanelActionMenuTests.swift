@@ -376,13 +376,13 @@ final class PanelActionMenuTests: XCTestCase {
         status.menuNeedsUpdate(statusMenu)
         let opens = titles(statusMenu).filter { $0.hasPrefix("Open ") }
         XCTAssertEqual(opens.map { $0.components(separatedBy: " (").first! },
-                       ["Open launcha", "Open Clipbawd", "Open My Schedule", "Open Chatta", "Open Emojja"])
+                       ["Open launcha", "Open Clipbawd", "Open My Schedule", "Open Chatta", "Open Emojja", "Open Scratchpad"])
         XCTAssertEqual(Array(all[(settings + 1)...]), ["—"] + opens + ["—", "Pause Ting", "—", "Tools"],
                        "the status menu's items, in its order, without Fire Poppa, Switch Window or Quit")
         XCTAssertEqual(all.filter { $0.hasPrefix("Open launcha") }, ["Open launcha (\(launchaKey.display))"], "its hotkey label")
 
         let selectors = ["Open launcha": "openLauncha", "Open Clipbawd": "openClipbawd", "Open My Schedule": "openSchedule",
-                         "Open Chatta": "openChatta", "Open Emojja": "openEmojja", "Pause Ting": "togglePause",
+                         "Open Chatta": "openChatta", "Open Emojja": "openEmojja", "Open Scratchpad": "openScratchpad", "Pause Ting": "togglePause",
                          "Open Config File": "openConfig", "Configure Ting with Chatta": "configureWithChatta",
                          "Copy Agent Prompt": "copyAgentPrompt", "Reload Config and Micro-apps": "reloadConfig"]
         for (title, selector) in selectors {

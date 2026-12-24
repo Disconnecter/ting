@@ -105,7 +105,7 @@ final class LauncherMenuGearTests: XCTestCase {
         controller.menuNeedsUpdate(menu)
         let titles = menu.items.map { $0.isSeparatorItem ? "—" : $0.title.components(separatedBy: " (").first! }
         XCTAssertEqual(Array(titles.dropFirst()), ["—", "Open launcha", "Open Clipbawd", "Open My Schedule", "Open Chatta",
-                                                   "Open Emojja", "Fire Poppa", "Switch Window", "—", "Pause Ting", "—",
+                                                   "Open Emojja", "Open Scratchpad", "Fire Poppa", "Switch Window", "—", "Pause Ting", "—",
                                                    "Settings…", "Tools", "—", "Ting", "Quit Ting"])
         XCTAssertTrue(titles.first?.hasPrefix("Leader: ") ?? false)
         XCTAssertEqual(menu.items.first { $0.title == "Settings…" }?.keyEquivalent, ",")
