@@ -72,7 +72,7 @@ final class MicroAppExamplesTests: XCTestCase {
                                       runner: runner, pasteboard: pasteboard, presentsWindow: false,
                                       contextReader: reader, keyboard: keyboard, frontmost: { target })
         flow.setCatalog(catalog)
-        flow.onToast = { [weak self] message, _ in self?.toasts.append(message) }
+        flow.onToast = { [weak self] message, _, _ in self?.toasts.append(message) }
         toasts = []
         let controller = flow!
         addTeardownBlock { @MainActor in controller.close() }

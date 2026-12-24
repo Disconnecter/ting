@@ -783,6 +783,13 @@ private struct MicroAppsSection: View {
             }
             Text("A click elsewhere hides a running, result, form or question panel for this long; the same micro-app hotkey or launcha shows it again. Off closes it.")
                 .font(.caption).foregroundStyle(.secondary)
+            LabeledContent("Keep final toast on screen") {
+                Stepper(value: model.binding(\.microApps.keepToastsFor), in: MicroAppsSettings.keepToastsForRange) {
+                    Text(settings.keepToastsFor == 0 ? "Off" : "\(settings.keepToastsFor) s").monospacedDigit()
+                }
+            }
+            Text("How long the ✓, “Copied” and “No output” stay after a micro-app succeeds. The time starts at your next pointer movement, click or key press. Off shows none of them. Warnings, errors and “Copied” after a copy you make in a panel are not affected.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Maximum run timeout") {
                 TextField("", value: Binding(get: { settings.maxTimeout }, set: { value in
                     let range = MicroAppsSettings.maxTimeoutRange

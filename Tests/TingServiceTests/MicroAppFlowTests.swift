@@ -181,9 +181,8 @@ final class MicroAppFlowTests: XCTestCase {
 
     // MARK: Completion feedback
 
-    /// An approved `demo` micro-app on a private pasteboard, a fake clock and a fake completion sender.
-    private func completionFlow(_ yaml: String, runner: MicroAppRunner, clock: @escaping () -> TimeInterval,
-                                completions: @escaping (String) -> Bool,
+    /// An approved `demo` micro-app on a private pasteboard.
+    private func completionFlow(_ yaml: String, runner: MicroAppRunner,
                                 toasts: @escaping (String, ToastKind) -> Void) throws -> MicroAppFlowController {
         _ = NSApplication.shared
         let catalog = MicroAppCatalog.load([("demo.yaml", "format: ting.microapp/2\ndescription: Demo.\ninput: none\n" + yaml)])
@@ -198,9 +197,7 @@ final class MicroAppFlowTests: XCTestCase {
                                           values: MicroAppValueStore(url: directory.appendingPathComponent("values.json")),
                                           runner: runner, pasteboard: pasteboard, presentsWindow: false, frontmost: { nil })
         addTeardownBlock { @MainActor in flow.close() }
-        flow.clock = clock
-        flow.notifyCompletion = { completions("\($0): \($1)") }
-        flow.onToast = toasts
+        flow.onToast = { message, kind, _ in toasts(message, kind) }
         flow.setCatalog(catalog)
         return flow
     }
@@ -211,42 +208,27 @@ final class MicroAppFlowTests: XCTestCase {
         XCTAssertTrue(condition(), "timed out")
     }
 
-    func testAMicroAppThatCannotStartShowsALongErrorToastAndNoCompletion() throws {
+    func testAMicroAppThatCannotStartShowsALongErrorToast() throws {
         var toasts: [String] = []
-        var sent: [String] = []
-        let flow = try completionFlow("command: true\n", runner: runner(), clock: { 0 },
-                                      completions: { sent.append($0); return true },
-                                      toasts: { toasts.append("\($1): \($0)") })
+        let flow = try completionFlow("command: true\n", runner: runner(), toasts: { toasts.append("\($1): \($0)") })
         flow.start(id: "missing")
         XCTAssertEqual(toasts.count, 1)
         XCTAssertTrue(toasts.first?.hasPrefix("error: ") == true, "\(toasts)")
         XCTAssertEqual(ToastKind.error.defaultDuration, 6)
-        XCTAssertEqual(sent, [])
     }
 
-    func testExplicitNotifyKeepsItsSenderAndTheLateCompletionIsOneMoreNotification() async throws {
+    func testOnlyTheNotifyStepSendsANotification() async throws {
         let recorder = MicroAppStepsRunnerTests.Recorder()
         var runner = runner()
         runner.notify = { title, message in recorder.add("notify \(title): \(message)") }
-        var now: TimeInterval = 50
         var toasts: [String] = []
-        var sent: [String] = []
         let flow = try completionFlow("steps:\n  - notify: Halfway\n    title: Demo\n  - command: sleep 0.2; printf result\noutput:\n  to: [clipboard]\n",
-                                      runner: runner, clock: { now }, completions: { sent.append($0); return true },
-                                      toasts: { toasts.append("\($1): \($0)") })
-        flow.start(id: "demo")
-        now += 30
-        try await waitUntil { sent == ["demo: Copied"] }
-        XCTAssertEqual(recorder.all, ["notify Demo: Halfway"])
-        XCTAssertEqual(toasts, [])
-        XCTAssertEqual(flow.pasteboard.string(forType: .string), "result")
-
-        // Quick: the explicit notification still goes out, the completion is the toast.
+                                      runner: runner, toasts: { toasts.append("\($1): \($0)") })
         flow.start(id: "demo")
         try await waitUntil { !toasts.isEmpty }
-        XCTAssertEqual(recorder.all, ["notify Demo: Halfway", "notify Demo: Halfway"])
+        XCTAssertEqual(recorder.all, ["notify Demo: Halfway"])
         XCTAssertEqual(toasts, ["confirmation: Copied"])
-        XCTAssertEqual(sent, ["demo: Copied"])
+        XCTAssertEqual(flow.pasteboard.string(forType: .string), "result")
     }
 }
 

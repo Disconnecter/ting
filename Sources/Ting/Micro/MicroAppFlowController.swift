@@ -124,9 +124,7 @@ final class MicroAppFlowSession {
 enum MicroAppStatus: Equatable {
     /// The run works: the name and a spinner; a click shows the Running panel.
     case running(String)
-    /// The run ended with nothing to show: a confirmation with a check mark. Within
-    /// `MicroAppFlowController.completionToastLimit` it replaces the spinner in place; a longer run
-    /// shows it only when its notification cannot be sent.
+    /// The run ended with nothing to show: a check mark that replaces the spinner in place.
     case done(String)
 }
 
@@ -135,26 +133,11 @@ final class MicroAppFlowController: NSObject {
     let session = MicroAppFlowSession()
     /// Shows a short message of the given kind: `.confirmation` for 'Copied' and 'No output',
     /// `.warning` for a partial success ('Not pasted…'), `.error` for failures that fit two lines.
-    var onToast: ((String, ToastKind) -> Void)?
-    /// A run that worked longer than this, in seconds of execution, tells its end ('Copied',
-    /// 'No output', the ✓) by a system notification instead of a toast.
-    static let completionToastLimit: TimeInterval = 3
-    /// The short status of the ✓ in its notification.
-    static let doneStatus = "Done"
-    /// Seconds on a monotonic clock; a fake clock in tests.
-    var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
-    /// Sends the end of a long run (the micro-app's name, the short status) through the system
-    /// sender of the `notify` step, without asking for the permission. false when notifications are
-    /// off, the permission is pending or the sending failed: the same toast shows instead.
-    var notifyCompletion: @MainActor (_ title: String, _ message: String) async -> Bool = {
-        await MicroAppNotifier.postIfAllowed(title: $0, message: $1)
-    }
-    /// When the open run started, on `clock`.
-    private var runStarted: TimeInterval = 0
-    /// How long the open run waited for the person's answers; not part of its execution.
-    private var answerWait: TimeInterval = 0
-    /// When the open question appeared, on `clock`.
-    private var questionShown: TimeInterval?
+    /// The seconds are `keepToastsFor` for the end of a run and nil, the kind's own time, for the rest.
+    var onToast: ((String, ToastKind, TimeInterval?) -> Void)?
+    /// How long the ✓, 'Copied' and 'No output' that end a run stay, in seconds (`microApps.keepToastsFor`).
+    /// Zero shows none; a copy the person makes by hand still says 'Copied'.
+    var keepToastsFor = TimeInterval(MicroAppsSettings.defaultKeepToastsFor)
     /// The toast of a `running_panel: toast` run; `nil` hides it.
     var onStatus: ((MicroAppStatus?) -> Void)?
     /// Whether the `running_panel: toast` toast is on screen.
@@ -282,6 +265,7 @@ final class MicroAppFlowController: NSObject {
         session.resultTextSize = CGFloat(config.microApps.resultTextSize)
         runningPanelDelay = .milliseconds(config.microApps.runningPanelDelay)
         keepPanelsFor = .seconds(config.microApps.keepPanelsFor)
+        keepToastsFor = TimeInterval(config.microApps.keepToastsFor)
         if let panel, isOpen {
             applyPanelWidth(for: session.state, panel: panel)
         } else {
@@ -363,7 +347,7 @@ final class MicroAppFlowController: NSObject {
             try approvals.approve(id: app.id, hash: pendingHash)
             onApprovalSaved?(approvals.approvals)
         } catch {
-            onToast?("Cannot save the approval: \(error.localizedDescription)", .error)
+            onToast?("Cannot save the approval: \(error.localizedDescription)", .error, nil)
         }
         prepare(app)
     }
@@ -419,7 +403,7 @@ final class MicroAppFlowController: NSObject {
         do {
             try values.remember(shown, for: model.app)
         } catch {
-            onToast?("Cannot save the values: \(error.localizedDescription)", .error)
+            onToast?("Cannot save the values: \(error.localizedDescription)", .error, nil)
         }
         run(model.app, values: shown)
     }
@@ -429,10 +413,6 @@ final class MicroAppFlowController: NSObject {
         let current = generation
         pendingHash = ""
         statusOpened = false
-        // The execution time starts here: the approval and the parameter panel are behind.
-        runStarted = clock()
-        answerWait = 0
-        questionShown = nil
         showWorking(app)
         let stdin = app.input == .clipboard ? (pasteboard.string(forType: .string) ?? "") : nil
         var runner = self.runner
@@ -469,10 +449,10 @@ final class MicroAppFlowController: NSObject {
                 return
             }
             // Only a run that worked ends with a confirmation; a cancelled one ends silently.
-            let finished: TimeInterval? = if case .success = result { self.executionTime() } else { nil }
+            let succeeded = if case .success = result { true } else { false }
             self.present(MicroAppResultPlan.make(app: app, result: result, outputLimit: runner.outputLimit,
                                                  timeLimit: runner.timeLimit(for: app)), title: app.shownName,
-                         finishedAfter: finished)
+                         succeeded: succeeded)
         }
     }
 
@@ -484,7 +464,6 @@ final class MicroAppFlowController: NSObject {
             return try await withCheckedThrowingContinuation { continuation in
                 answerContinuation = continuation
                 questionID = id
-                questionShown = clock()
                 session.interaction = MicroAppInteractionModel(request)
                 show(.interaction(app))
             }
@@ -505,10 +484,6 @@ final class MicroAppFlowController: NSObject {
         answerContinuation = nil
         questionID = nil
         session.interaction = nil
-        if let shown = questionShown {
-            answerWait += clock() - shown
-            questionShown = nil
-        }
         showWorking(app)
         continuation.resume(returning: answer)
     }
@@ -519,9 +494,7 @@ final class MicroAppFlowController: NSObject {
     func copyChoice() -> Bool {
         guard case .interaction = session.state, let text = session.interaction?.copyText else { return false }
         close()
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        onToast?(MicroAppResultPlan.copiedNote, .confirmation)
+        copyByHand(text)
         return true
     }
 
@@ -542,62 +515,44 @@ final class MicroAppFlowController: NSObject {
         }
     }
 
-    /// Seconds the open run has worked: from its start, without the waits for answers.
-    private func executionTime() -> TimeInterval {
-        clock() - runStarted - answerWait
-    }
-
-    /// `finishedAfter` is the execution time of a run that worked; nil for a failure or a micro-app
-    /// that cannot start, whose toast is an error.
-    private func present(_ plan: MicroAppResultPlan, title: String = "Ting", finishedAfter elapsed: TimeInterval? = nil) {
+    /// `succeeded` is false for a failure or a micro-app that cannot start, whose toast is an error.
+    private func present(_ plan: MicroAppResultPlan, title: String = "Ting", succeeded: Bool = false) {
         if let text = plan.clipboard {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
         }
         if let text = plan.app {
-            return paste(text, keepOnClipboard: plan.clipboard != nil, plan: plan, title: title, elapsed: elapsed)
+            return paste(text, keepOnClipboard: plan.clipboard != nil, plan: plan, title: title)
         }
         switch plan.show {
         case .nothing:
-            // A `running_panel: toast` run with no output still says it is over.
-            let checkMark = statusShown && elapsed != nil
-            // In time the ✓ replaces the spinner in place; a later one hides the spinner first.
-            if checkMark, let elapsed, elapsed <= Self.completionToastLimit { statusShown = false }
+            // A `running_panel: toast` run with no output still says it is over: the ✓ replaces the
+            // spinner in place.
+            let checkMark = statusShown && succeeded && keepToastsFor > 0
+            if checkMark { statusShown = false }
             close()
-            if checkMark, let elapsed { complete(nil, title: title, elapsed: elapsed) }
+            if checkMark { onStatus?(.done(title)) }
         case .toast(let message):
             close()
-            if let elapsed {
-                complete(message, title: title, elapsed: elapsed)
-            } else {
-                onToast?(message, .error)
-            }
+            if succeeded { confirm(message) } else { onToast?(message, .error, nil) }
         case .panel(let content):
             show(.result(content))
         }
     }
 
-    /// The one confirmation of a run that worked: `message` ('Copied', 'No output') or the ✓ when nil.
-    /// Through `completionToastLimit` seconds of execution a toast; after it a notification with the
-    /// name and the short status, or the same toast when the notification cannot be sent.
-    private func complete(_ message: String?, title: String, elapsed: TimeInterval) {
-        guard elapsed > Self.completionToastLimit else { return confirm(message, title: title) }
-        let notify = notifyCompletion
-        Task { [weak self] in
-            guard await !notify(title, message ?? Self.doneStatus) else { return }
-            self?.confirm(message, title: title)
-        }
+    /// The toast of a run that worked. 'Copied' and 'No output' are confirmations, off with
+    /// `keepToastsFor` at zero; a cut output is a partial success and always shows.
+    private func confirm(_ message: String) {
+        let plain = message == MicroAppResultPlan.copiedNote || message == MicroAppResultPlan.noOutputNote
+        guard plain else { onToast?(message, .warning, nil); return }
+        if keepToastsFor > 0 { onToast?(message, .confirmation, keepToastsFor) }
     }
 
-    private func confirm(_ message: String?, title: String) {
-        guard let message else {
-            // The capsule of a newer run stays.
-            if !statusShown { onStatus?(.done(title)) }
-            return
-        }
-        // 'Copied' and 'No output' are confirmations; a cut output is a partial success.
-        let plain = message == MicroAppResultPlan.copiedNote || message == MicroAppResultPlan.noOutputNote
-        onToast?(message, plain ? .confirmation : .warning)
+    /// A copy the person asked for in a panel: one ordinary 'Copied' toast, whatever `keepToastsFor` is.
+    private func copyByHand(_ text: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        onToast?(MicroAppResultPlan.copiedNote, .confirmation, nil)
     }
 
     /// The toast of an `app` output that could not be pasted without Accessibility.
@@ -605,7 +560,7 @@ final class MicroAppFlowController: NSObject {
 
     /// The `app` output: the panel closes and the result goes into the app. When that fails, the
     /// result stays on the clipboard and the error says so.
-    private func paste(_ text: String, keepOnClipboard: Bool, plan: MicroAppResultPlan, title: String, elapsed: TimeInterval?) {
+    private func paste(_ text: String, keepOnClipboard: Bool, plan: MicroAppResultPlan, title: String) {
         let target = self.target
         close()
         let keyboard = self.keyboard
@@ -614,7 +569,7 @@ final class MicroAppFlowController: NSObject {
             do {
                 try await keyboard.send(.paste(text, keepOnClipboard: keepOnClipboard), to: target)
                 guard let self, self.generation == current, case .toast(let message) = plan.show else { return }
-                if let elapsed { self.complete(message, title: title, elapsed: elapsed) } else { self.confirm(message, title: title) }
+                self.confirm(message)
             } catch {
                 guard let self, self.generation == current else { return }
                 if !keepOnClipboard {
@@ -623,7 +578,7 @@ final class MicroAppFlowController: NSObject {
                 }
                 if error.needsAccessibility {
                     self.onAccessibilityNeeded?()
-                    self.onToast?(Self.notPastedNote, .warning)
+                    self.onToast?(Self.notPastedNote, .warning, nil)
                     return
                 }
                 self.present(MicroAppResultPlan.error(title: title, message: "\(error.localizedDescription) The result is on the clipboard."))
@@ -657,8 +612,9 @@ final class MicroAppFlowController: NSObject {
         case (_, .escape) where session.pendingLink != nil:
             cancelLink()
         case (.result(let content), .enter):
-            copyAll(content)
             close()
+            // The plain result: console text (and every error) without its escape codes.
+            copyByHand(content.plainText)
         case (_, .escape):
             close()
         default:
@@ -686,19 +642,13 @@ final class MicroAppFlowController: NSObject {
     func confirmLink() {
         guard let url = session.pendingLink else { return }
         session.pendingLink = nil
-        if !linkNotice.markSeen(), let error = linkNotice.error { onToast?(error, .error) }
+        if !linkNotice.markSeen(), let error = linkNotice.error { onToast?(error, .error, nil) }
         linkOpener(url)
     }
 
     /// Cancel in the warning: the link is not followed, and the warning shows on the next click.
     func cancelLink() {
         session.pendingLink = nil
-    }
-
-    private func copyAll(_ content: MicroAppPanelContent) {
-        pasteboard.clearContents()
-        // The plain result: console text (and every error) without its escape codes.
-        pasteboard.setString(content.plainText, forType: .string)
     }
 
     // MARK: Panel

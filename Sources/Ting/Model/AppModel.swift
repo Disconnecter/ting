@@ -548,9 +548,12 @@ final class AppModel {
             guard let self else { return }
             microApprovals = grants
         }
-        microFlow.onToast = { [weak self] message, kind in self?.toast.show(message, kind: kind) }
+        microFlow.onToast = { [weak self] message, kind, duration in self?.toast.show(message, kind: kind, duration: duration) }
         toast.onOpenRunning = { [weak self] in self?.microFlow.openStatus() }
-        microFlow.onStatus = { [weak self] status in self?.toast.showStatus(status) }
+        microFlow.onStatus = { [weak self] status in
+            guard let self else { return }
+            toast.showStatus(status, doneDuration: microFlow.keepToastsFor)
+        }
         microFlow.onAccessibilityNeeded = { [weak self] in self?.accessibility.show() }
         accessibility.onGranted = { [weak self] in self?.toast.show("Accessibility is on. Try the action again.", kind: .confirmation) }
         microFlow.folderDisplay = { [weak self] in self?.microStore.displayPath ?? "the micro-apps folder" }

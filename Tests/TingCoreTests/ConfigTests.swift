@@ -337,6 +337,21 @@ import Testing
         config.microApps = settings
         #expect(try ConfigCodec.decode(ConfigCodec.encode(config)).microApps.keepPanelsFor == expected)
     }
+    @Test(arguments: [(-100, 0), (-1, 0), (0, 0), (1, 1), (12, 12), (29, 29), (30, 30), (31, 30), (86_400, 30)])
+    func keepToastsForClampsAndPersists(_ value: Int, _ expected: Int) throws {
+        let config = try decode(#"{"microApps":{"keepToastsFor":\#(value)}}"#)
+        #expect(config.microApps.keepToastsFor == expected)
+        let data = ConfigCodec.encode(config)
+        #expect(String(decoding: data, as: UTF8.self).contains("keepToastsFor"))
+        #expect(try ConfigCodec.decode(data) == config)
+    }
+    @Test func keepToastsForDefaultsToThreeSeconds() throws {
+        #expect(MicroAppsSettings.keepToastsForRange == 0...30)
+        #expect(MicroAppsSettings().keepToastsFor == 3)
+        #expect(try decode("{}").microApps.keepToastsFor == 3)
+        #expect(try decode(#"{"microApps":{"maxTimeout":600}}"#).microApps.keepToastsFor == 3)
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(Config())).microApps.keepToastsFor == 3)
+    }
     @Test(arguments: [(-100, 0), (-1, 0), (0, 0), (1, 1), (45, 45), (179, 179), (180, 180), (181, 180), (86_400, 180)])
     func keepSearchForClamping(_ value: Int, _ expected: Int) throws {
         let config = try decode(#"{"keepSearchFor":\#(value)}"#)
