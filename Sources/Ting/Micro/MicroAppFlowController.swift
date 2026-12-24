@@ -133,8 +133,10 @@ final class MicroAppFlowController: NSObject {
     let session = MicroAppFlowSession()
     /// Shows a short message of the given kind: `.confirmation` for 'Copied' and 'No output',
     /// `.warning` for a partial success ('Not pasted…'), `.error` for failures that fit two lines.
-    var onToast: ((String, ToastKind) -> Void)?
-    /// How long the ✓, 'Copied' and 'No output' stay, in seconds (`microApps.keepToastsFor`). Zero shows none.
+    /// The seconds are `keepToastsFor` for the end of a run and nil, the kind's own time, for the rest.
+    var onToast: ((String, ToastKind, TimeInterval?) -> Void)?
+    /// How long the ✓, 'Copied' and 'No output' that end a run stay, in seconds (`microApps.keepToastsFor`).
+    /// Zero shows none; a copy the person makes by hand still says 'Copied'.
     var keepToastsFor = TimeInterval(MicroAppsSettings.defaultKeepToastsFor)
     /// The toast of a `running_panel: toast` run; `nil` hides it.
     var onStatus: ((MicroAppStatus?) -> Void)?
@@ -345,7 +347,7 @@ final class MicroAppFlowController: NSObject {
             try approvals.approve(id: app.id, hash: pendingHash)
             onApprovalSaved?(approvals.approvals)
         } catch {
-            onToast?("Cannot save the approval: \(error.localizedDescription)", .error)
+            onToast?("Cannot save the approval: \(error.localizedDescription)", .error, nil)
         }
         prepare(app)
     }
@@ -401,7 +403,7 @@ final class MicroAppFlowController: NSObject {
         do {
             try values.remember(shown, for: model.app)
         } catch {
-            onToast?("Cannot save the values: \(error.localizedDescription)", .error)
+            onToast?("Cannot save the values: \(error.localizedDescription)", .error, nil)
         }
         run(model.app, values: shown)
     }
@@ -411,7 +413,6 @@ final class MicroAppFlowController: NSObject {
         let current = generation
         pendingHash = ""
         statusOpened = false
-        // The execution time starts here: the approval and the parameter panel are behind.
         showWorking(app)
         let stdin = app.input == .clipboard ? (pasteboard.string(forType: .string) ?? "") : nil
         var runner = self.runner
@@ -493,9 +494,7 @@ final class MicroAppFlowController: NSObject {
     func copyChoice() -> Bool {
         guard case .interaction = session.state, let text = session.interaction?.copyText else { return false }
         close()
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        confirm(MicroAppResultPlan.copiedNote)
+        copyByHand(text)
         return true
     }
 
@@ -535,7 +534,7 @@ final class MicroAppFlowController: NSObject {
             if checkMark { onStatus?(.done(title)) }
         case .toast(let message):
             close()
-            if succeeded { confirm(message) } else { onToast?(message, .error) }
+            if succeeded { confirm(message) } else { onToast?(message, .error, nil) }
         case .panel(let content):
             show(.result(content))
         }
@@ -545,8 +544,15 @@ final class MicroAppFlowController: NSObject {
     /// `keepToastsFor` at zero; a cut output is a partial success and always shows.
     private func confirm(_ message: String) {
         let plain = message == MicroAppResultPlan.copiedNote || message == MicroAppResultPlan.noOutputNote
-        guard plain else { onToast?(message, .warning); return }
-        if keepToastsFor > 0 { onToast?(message, .confirmation) }
+        guard plain else { onToast?(message, .warning, nil); return }
+        if keepToastsFor > 0 { onToast?(message, .confirmation, keepToastsFor) }
+    }
+
+    /// A copy the person asked for in a panel: one ordinary 'Copied' toast, whatever `keepToastsFor` is.
+    private func copyByHand(_ text: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        onToast?(MicroAppResultPlan.copiedNote, .confirmation, nil)
     }
 
     /// The toast of an `app` output that could not be pasted without Accessibility.
@@ -572,7 +578,7 @@ final class MicroAppFlowController: NSObject {
                 }
                 if error.needsAccessibility {
                     self.onAccessibilityNeeded?()
-                    self.onToast?(Self.notPastedNote, .warning)
+                    self.onToast?(Self.notPastedNote, .warning, nil)
                     return
                 }
                 self.present(MicroAppResultPlan.error(title: title, message: "\(error.localizedDescription) The result is on the clipboard."))
@@ -606,8 +612,9 @@ final class MicroAppFlowController: NSObject {
         case (_, .escape) where session.pendingLink != nil:
             cancelLink()
         case (.result(let content), .enter):
-            copyAll(content)
             close()
+            // The plain result: console text (and every error) without its escape codes.
+            copyByHand(content.plainText)
         case (_, .escape):
             close()
         default:
@@ -635,19 +642,13 @@ final class MicroAppFlowController: NSObject {
     func confirmLink() {
         guard let url = session.pendingLink else { return }
         session.pendingLink = nil
-        if !linkNotice.markSeen(), let error = linkNotice.error { onToast?(error, .error) }
+        if !linkNotice.markSeen(), let error = linkNotice.error { onToast?(error, .error, nil) }
         linkOpener(url)
     }
 
     /// Cancel in the warning: the link is not followed, and the warning shows on the next click.
     func cancelLink() {
         session.pendingLink = nil
-    }
-
-    private func copyAll(_ content: MicroAppPanelContent) {
-        pasteboard.clearContents()
-        // The plain result: console text (and every error) without its escape codes.
-        pasteboard.setString(content.plainText, forType: .string)
     }
 
     // MARK: Panel

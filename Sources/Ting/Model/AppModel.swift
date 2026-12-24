@@ -548,10 +548,7 @@ final class AppModel {
             guard let self else { return }
             microApprovals = grants
         }
-        microFlow.onToast = { [weak self] message, kind in
-            guard let self else { return }
-            toast.show(message, kind: kind, duration: kind == .confirmation ? microFlow.keepToastsFor : nil)
-        }
+        microFlow.onToast = { [weak self] message, kind, duration in self?.toast.show(message, kind: kind, duration: duration) }
         toast.onOpenRunning = { [weak self] in self?.microFlow.openStatus() }
         microFlow.onStatus = { [weak self] status in
             guard let self else { return }

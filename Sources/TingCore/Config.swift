@@ -325,7 +325,8 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// seconds; the same micro-app hotkey or launcha shows it again. 0 closes the panel on focus loss.
     public var keepPanelsFor: Int = defaultKeepPanelsFor
     /// How long the ✓, "Copied" and "No output" toasts of a micro-app stay after the person's next
-    /// input, in seconds. 0 shows none of them; warnings and errors are not affected.
+    /// input, in seconds. 0 shows none of them; warnings, errors
+    /// and a copy made by hand in a panel are not affected.
     public var keepToastsFor: Int = defaultKeepToastsFor
 
     public init() {}

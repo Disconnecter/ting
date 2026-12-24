@@ -788,7 +788,7 @@ private struct MicroAppsSection: View {
                     Text(settings.keepToastsFor == 0 ? "Off" : "\(settings.keepToastsFor) s").monospacedDigit()
                 }
             }
-            Text("How long the ✓, “Copied” and “No output” stay after a micro-app succeeds. Off shows none of them. Warnings and errors are not affected.")
+            Text("How long the ✓, “Copied” and “No output” stay after a micro-app succeeds. The time starts at your next pointer movement, click or key press. Off shows none of them. Warnings, errors and “Copied” after a copy you make in a panel are not affected.")
                 .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Maximum run timeout") {
                 TextField("", value: Binding(get: { settings.maxTimeout }, set: { value in

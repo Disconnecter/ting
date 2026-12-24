@@ -167,8 +167,8 @@ and approval to the user.
   `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
   run goes straight to its question or result; `0` shows the panel at once;
   `keepToastsFor` is a whole number of seconds, 0–30 (default `3`, out-of-range values are clamped), that the `✓`,
-  "Copied" and "No output" toasts of a successful run stay after your next input, set in
-  **Settings › Micro-apps › Result panel and limits › Keep final toast on screen**; `0` shows none of them, warnings and errors are not affected;
+  "Copied" and "No output" toasts of a successful run stay after your next pointer movement, click or key press, set in
+  **Settings › Micro-apps › Result panel and limits › Keep final toast on screen**; `0` shows none of them; warnings, errors and "Copied" after a copy made by hand in a panel are not affected;
   `keepPanelsFor` is a whole number of seconds, 0–180 (default `0`, out-of-range values are clamped), that a
   micro-app panel stays alive after a click elsewhere, set in **Settings › Micro-apps › Result panel and limits › Keep panel after focus loss**.
   At `0` focus loss works as before: a form, question or result panel closes and a running micro-app keeps running

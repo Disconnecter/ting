@@ -96,7 +96,11 @@ output:
   to: [panel]
 ```
 
-**When a run finishes.** A run that ends with **Copied**, **No output** or, with `running_panel: toast`, the ✓ shows one confirmation toast, however long it worked. **Settings › Micro-apps › Keep final toast on screen** sets how long it stays (3 seconds by default); **Off** shows none. Ting sends a system notification only for a `notify` step. A cancelled run shows nothing. Result panels, error panels and the Running panel work as before. When a result cannot be pasted, the warning toast **Not pasted. The result is on the clipboard.** stays for 6 seconds and the result stays on the clipboard. Toasts wait for your next pointer movement, click or key press before their timer starts. Confirmations then stay for that setting; warnings and errors are not affected by it and stay 6 seconds.
+**When a run finishes.** With `running_panel: toast`, a spinner toast shows while the micro-app works. Ting's other short notifications are held back only while that spinner is on screen. A successful run ends the same way however long it worked: with a **Copied** toast when the result went to the clipboard, **No output** when there was nothing to copy or paste, or a ✓ with `running_panel: toast` and no `output`. Warnings and errors can show next to this final toast, and those already on screen stay when a run finishes. With the default Running panel, a run without `output` ends silently, and a cancelled run confirms nothing. Results and errors that need a panel still open in one.
+
+**Settings › Micro-apps › Keep final toast on screen** sets how long the final toast stays: 0–30 seconds, 3 by default. The time starts at your next pointer movement, click or key press, so you do not miss a toast while you are away. **Off** (0) shows no final toast; the spinner, warnings and errors still show. A copy you make by hand in a micro-app panel always shows an ordinary **Copied** toast. Warnings and errors stay 6 seconds after your next input, for example **Not pasted. The result is on the clipboard.**
+
+Ting sends a banner notification only for a `notify` step. To get one at the end of a long run, make `notify` the last step.
 
 See the [micro-app format and examples](docs/micro-apps/FORMAT.md). Review a file before approving it: its commands run with your user permissions and may access the network.
 

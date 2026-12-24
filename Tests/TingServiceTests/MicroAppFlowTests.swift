@@ -197,7 +197,7 @@ final class MicroAppFlowTests: XCTestCase {
                                           values: MicroAppValueStore(url: directory.appendingPathComponent("values.json")),
                                           runner: runner, pasteboard: pasteboard, presentsWindow: false, frontmost: { nil })
         addTeardownBlock { @MainActor in flow.close() }
-        flow.onToast = toasts
+        flow.onToast = { message, kind, _ in toasts(message, kind) }
         flow.setCatalog(catalog)
         return flow
     }

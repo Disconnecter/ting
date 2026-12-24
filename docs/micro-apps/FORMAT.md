@@ -97,9 +97,9 @@ output:                          # optional; without it nothing is shown or copi
 - `running_panel: toast` shows the name in a toast while the run works, in place of the
   Running panel. The toast never takes keyboard focus, so a dialog the run opens
   keeps it: the Touch ID prompt of `sudo` waits for a touch, not a click. A click
-  on the toast shows the Running panel, where Esc stops the run. Questions, errors and results still show in the panel; a
-  run with no `output` ends with a `✓` in the same toast, which lets clicks through and hides after `microApps.keepToastsFor` seconds (3 by default; 0 shows no `✓`).
-  While the toast is on screen, Ting's other short notifications are not shown.
+  on the toast shows the Running panel, where Esc stops the run. Questions, errors
+  and results still show in the panel; a run with no `output` ends with a `✓` in the
+  same toast, which lets clicks through. See [How a run ends](#how-a-run-ends).
 - A file may also have `inherit: LIBRARY` (see [Inheriting a library](#inheriting-a-library))
   and `context: [SOURCE, …]` (see [Context](#context)).
 - Every param must be read by some step. Required params are always shown in
@@ -146,6 +146,43 @@ output:                          # optional; without it nothing is shown or copi
   `[clipboard, app]` leaves the result on the clipboard. `app` cannot go with
   `panel`. When Ting cannot paste, the result goes to the clipboard and the panel
   says why.
+
+## How a run ends
+
+What shows after a successful run depends on the file, not on how long the run took:
+
+| File | At the end |
+|---|---|
+| `output` to `clipboard` | A "Copied" toast, or "No output" when there is nothing to copy. |
+| `output` to `app` only | The pasted text and no toast, or "No output" when there is nothing to paste. |
+| `running_panel: toast`, no `output` | The spinner turns into a `✓`. |
+| default Running panel, no `output` | Nothing. |
+| `output` to `panel` | The result panel, no toast. |
+
+A cancelled run confirms nothing. A failed run opens the error panel.
+
+- **Spinner and `✓`.** While the spinner of `running_panel: toast` is on screen, Ting's
+  other short notifications are held back. The `✓` holds nothing back: warnings and
+  errors show next to it, and those already on screen stay when a run finishes.
+- **How long.** `microApps.keepToastsFor` in `config.json`, or Settings › Micro-apps ›
+  Keep final toast on screen, sets how many seconds the `✓`, "Copied" and "No output"
+  stay: 0–30, 3 by default. The time starts at the person's next pointer movement,
+  click or key press.
+- **Zero** shows none of these final toasts. The spinner, warnings and errors still
+  show, and a copy the person makes by hand in a panel (Return in a result,
+  Command-Return on an option with `copy`) still shows an ordinary "Copied" toast.
+- **Banners.** A banner notification comes only from a `notify` step. A long job that
+  needs one asks for it with its last step:
+
+```yaml
+format: ting.microapp/2
+description: Run a long job and say when it is done.
+input: none
+running_panel: toast
+steps:
+  - command: sleep 10
+  - notify: The long job is done
+```
 
 ## How a micro-app runs
 
