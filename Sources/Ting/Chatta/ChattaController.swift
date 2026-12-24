@@ -64,6 +64,8 @@ final class ChattaController: NSObject, NSWindowDelegate {
     private(set) var approvedProviders: [UUID: ChattaProvider] = [:]
     /// Set when a fresh agent session gets only the newest messages of the conversation.
     private var agentContextLimit: ChattaContext.Limit?
+    /// A sent question waits for the agent to start; false while the agent only connects.
+    private var questionWaitsForAgent = false
     /// Attachments of a reopened conversation: only their names were saved.
     private(set) var missingAttachments: [String] = []
     private(set) var isSidebarVisible: Bool
@@ -124,15 +126,19 @@ final class ChattaController: NSObject, NSWindowDelegate {
             }
             return try self.makeDefaultClient(access: access)
         },
-        preparePrompt: { [weak self] text in self?.setupPrompt(for: text) ?? text },
+        preparePrompt: { [weak self] text in self?.sending(self?.setupPrompt(for: text) ?? text) ?? text },
         missingModelsMessage: "The agent did not return any models. Check your connection, then reconnect.",
         requiresModelCatalog: { [weak self] in
             self?.selectedAgent.requiresModelCatalog ?? false
         },
         idleTimeout: ChattaSettings().idleTimeout,
-        prepareFirstPrompt: { [weak self] text, earlier in self?.firstPrompt(for: text, earlier: earlier) ?? text },
+        prepareFirstPrompt: { [weak self] text, earlier in
+            self?.sending(self?.firstPrompt(for: text, earlier: earlier) ?? text) ?? text
+        },
         onToolAccessChoice: { [weak self] choice in
             guard let self else { return }
+            // With tools allowed the kit starts the agent again and repeats the question.
+            self.questionWaitsForAgent = choice != .deny
             switch choice {
             case .allowAlways:
                 self.allowToolsPermanently = true
@@ -478,7 +484,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
         if usesOpenAIChat { return openAIChat.pendingPrompt != nil }
         switch session.phase {
         case .replying, .stopping: return true
-        case .connecting: return session.messages.last?.isUser == true
+        case .connecting: return questionWaitsForAgent
         default: return false
         }
     }
@@ -653,7 +659,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
             openAIChat.draft = draft
         } else {
             openAIChat.reset()
-            session.restoreTranscript(Self.entries(messages))
+            restoreTranscript(messages)
             session.draft = draft
             agentContextLimit = ChattaContext.prompt(for: "", earlier: messages, maxBytes: ACPClient.maxPromptBytes).limit
         }
@@ -666,9 +672,16 @@ final class ChattaController: NSObject, NSWindowDelegate {
               let saved = archive.history.selected else { return }
         let connecting = session.phase == .connecting
         let draft = session.draft
-        session.restoreTranscript(Self.entries(saved.messages))
+        restoreTranscript(saved.messages)
         session.draft = draft
         if connecting && consentRequest == nil { session.connect() }
+    }
+
+    /// Shows saved messages in the agent's chat. None of them is being sent, also not a last question
+    /// without an answer.
+    private func restoreTranscript(_ messages: [ChattaMessage]) {
+        questionWaitsForAgent = false
+        session.restoreTranscript(Self.entries(messages))
     }
 
     private static func entries(_ messages: [ChattaMessage]) -> [AgentChatSession.TranscriptEntry] {
@@ -704,6 +717,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
 
     /// A new question or answer and the end of a reply are saved at once, a growing answer now and then.
     private func chatChanged() {
+        if session.phase != .connecting { questionWaitsForAgent = false }
         guard mode == .chat else { return }
         refillClearedChat()
         let count = record.count
@@ -742,6 +756,15 @@ final class ChattaController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - Prompts
+
+    /// The kit prepares a prompt only to send it, from any button or key of its view; a plain connect
+    /// prepares none. Without a running agent it then starts one, unless the prompt is too large.
+    private func sending(_ prompt: String) -> String {
+        if session.phase == .disconnected {
+            questionWaitsForAgent = prompt.utf8.count <= ACPClient.maxPromptBytes
+        }
+        return prompt
+    }
 
     /// Configure Ting gives each agent session its setup instructions once; Chat sends the text as it is.
     private func setupPrompt(for text: String) -> String {

@@ -296,6 +296,109 @@ final class ChattaHistoryServiceTests: XCTestCase {
         await controller.shutdown()
     }
 
+    /// Saves a chat whose last question got no answer, as the selected one.
+    private func saveUnanswered(_ question: String) throws -> UUID {
+        let id = UUID()
+        var history = ChattaHistory()
+        history.record([ChattaMessage(.user, "Earlier"), ChattaMessage(.assistant, "Ack"), ChattaMessage(.user, question)],
+                       in: id, provider: .init(kind: .acp, id: "codex", name: "Codex"), model: nil, at: clock)
+        let store = ChattaHistoryStore(directory: historyFolder)
+        try store.save(try XCTUnwrap(history[id]))
+        try store.saveSelection(id)
+        return id
+    }
+
+    func testConnectingARestoredUnansweredQuestionIsNotAReply() async throws {
+        let id = try saveUnanswered("Never answered")
+        let controller = makeController()
+        controller.open()
+        XCTAssertEqual(controller.session.phase, .connecting)
+        XCTAssertEqual(controller.session.messages.last?.text, "Never answered")
+        XCTAssertFalse(controller.isReplying)
+        controller.newChat()
+        XCTAssertNil(controller.confirmation)
+        XCTAssertNil(controller.archive.history.selectedID)
+        XCTAssertTrue(controller.session.messages.isEmpty)
+
+        // Another chat opens at once too, while the agent of this one connects.
+        controller.openConversation(id)
+        controller.session.connect()
+        XCTAssertEqual(controller.session.phase, .connecting)
+        XCTAssertFalse(controller.isReplying)
+        await waitUntil { controller.session.phase == .ready }
+        XCTAssertFalse(controller.isReplying)
+        XCTAssertEqual(try prompts(), [], "connecting sends nothing")
+
+        let other = try saveUnanswered("Another one")
+        let second = makeController()
+        second.open()
+        XCTAssertEqual(second.archive.history.selectedID, other)
+        XCTAssertEqual(second.session.phase, .connecting)
+        second.openConversation(id)
+        XCTAssertNil(second.confirmation)
+        XCTAssertEqual(second.archive.history.selectedID, id)
+        await controller.shutdown()
+        await second.shutdown()
+    }
+
+    func testAQuestionSentWithoutAnAgentIsAReplyWhileItConnects() async throws {
+        _ = try saveUnanswered("Never answered")
+        let controller = makeController()
+        controller.open(autoConnect: false)
+        XCTAssertFalse(controller.isReplying)
+
+        // The kit's view sends through its session, not through `sendDraft()`.
+        controller.session.draft = "Really sent"
+        controller.session.send()
+        XCTAssertEqual(controller.session.phase, .connecting)
+        XCTAssertTrue(controller.isReplying)
+        controller.newChat()
+        XCTAssertEqual(controller.confirmation, .stopReply(.newChat))
+        controller.cancelConfirmation()
+        await waitUntil { !controller.isReplying }
+        XCTAssertEqual(controller.session.messages.last?.text, "Ack")
+        XCTAssertTrue(try XCTUnwrap(try prompts().last).hasSuffix("Really sent"))
+        await controller.shutdown()
+
+        // Regenerate sends a restored question again: the same message, now really on its way.
+        _ = try saveUnanswered("Asked again")
+        let second = makeController()
+        second.open(autoConnect: false)
+        second.session.regenerate()
+        XCTAssertEqual(second.session.phase, .connecting)
+        XCTAssertTrue(second.isReplying)
+        await waitUntil { !second.isReplying }
+        XCTAssertTrue(try XCTUnwrap(try prompts().last).hasSuffix("Asked again"))
+        await second.shutdown()
+    }
+
+    func testAllowingToolsRepeatsTheQuestionAsAReply() async throws {
+        let controller = makeController()
+        controller.open()
+        await ask("Use the TOOL", controller)
+        XCTAssertNotNil(controller.session.pendingToolApproval)
+        XCTAssertFalse(controller.isReplying)
+        controller.session.resolveToolApproval(.allowForSession)
+        XCTAssertEqual(controller.session.phase, .connecting)
+        XCTAssertTrue(controller.isReplying)
+        await waitUntil { !controller.isReplying }
+        XCTAssertEqual(controller.session.messages.map(\.text), ["Use the TOOL", "Ack"])
+        await controller.shutdown()
+    }
+
+    func testATooLargeQuestionLeavesNoReplyForTheNextConnect() async throws {
+        _ = try saveUnanswered("Never answered")
+        let controller = makeController()
+        controller.open(autoConnect: false)
+        controller.session.draft = String(repeating: "x", count: ACPClient.maxPromptBytes + 1)
+        controller.session.send()
+        XCTAssertEqual(controller.session.phase, .disconnected)
+        controller.session.connect()
+        XCTAssertEqual(controller.session.phase, .connecting)
+        XCTAssertFalse(controller.isReplying)
+        await controller.shutdown()
+    }
+
     func testLongConversationWarnsAndStaysWhole() async throws {
         let id = UUID()
         var history = ChattaHistory()
