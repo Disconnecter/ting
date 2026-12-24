@@ -59,6 +59,8 @@ private struct SoundList: View {
     private struct ScrollTarget: Equatable {
         let path: [String]
         let row: RowID?
+        /// Every row in display order: rows that come, go or move can push the selected one out of view.
+        let rows: [RowID]
     }
 
     private var scrollTarget: ScrollTarget? {
@@ -66,7 +68,14 @@ private struct SoundList: View {
         let row = session.selectedItem.map { RowID.binding($0.key) }
             ?? session.selectedScheduleRow.map { RowID.schedule($0.id) }
             ?? session.selectedWidgetRow.map { RowID.widget($0.id) }
-        return ScrollTarget(path: session.path, row: row)
+        return ScrollTarget(path: session.path, row: row, rows: rowIDs)
+    }
+
+    /// The rows in the order `rows` shows them.
+    private var rowIDs: [RowID] {
+        let bindings = session.items.map { RowID.binding($0.key) }
+        let section = session.scheduleRows.map { RowID.schedule($0.id) } + session.widgetRows.map { RowID.widget($0.id) }
+        return session.schedulePosition == .top ? section + bindings : bindings + section
     }
 
     /// My Schedule and the widgets form one section beside the bindings.
