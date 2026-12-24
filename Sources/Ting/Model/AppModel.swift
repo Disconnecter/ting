@@ -648,6 +648,7 @@ final class AppModel {
     /// Forgets held keys and stuck states, registers every hotkey again and drops the launcher
     /// panels made for the old screens.
     func repairAfterWake() {
+        statusMenu?.openActions?.close()
         leader.recover()
         launcha.recover()
         clipbawdPanel.recover()

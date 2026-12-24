@@ -81,7 +81,11 @@ final class PanelActionsWindow {
     private weak var gear: NSView?
     /// The side of the gear the list opened on; a submenu stays there.
     private var isAbove: Bool?
+    /// Where the list may show; nil is the visible part of the gear's screen. Tests keep it off every display.
+    var area: NSRect?
     private var monitor: Any?
+    private var outsideMonitor: Any?
+    private var visibilityObserver: NSKeyValueObservation?
     private var focusObserver: NSObjectProtocol?
     private var spaceObserver: NSObjectProtocol?
 
@@ -95,6 +99,11 @@ final class PanelActionsWindow {
         guard let panel else { return }
         focusObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: panel, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+        // A panel that goes away without the keyboard sends no focus loss.
+        visibilityObserver = panel.observe(\.isVisible, options: .new) { [weak self] _, change in
+            guard change.newValue == false else { return }
             MainActor.assumeIsolated { self?.close() }
         }
         // Chatta's window stays on its Space and may keep the keyboard; the list would be left alone.
@@ -129,6 +138,10 @@ final class PanelActionsWindow {
             guard let self else { return event }
             return self.takes(event) ? nil : event
         }
+        // A click on the Dock or the menu bar moves no focus.
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
     }
 
     private func announce(after prefix: String? = nil) {
@@ -142,10 +155,10 @@ final class PanelActionsWindow {
     /// Fits the window to the rows, at the gear.
     private func place() {
         guard let window, let gear, let gearWindow = gear.window,
-              let screen = gearWindow.screen ?? NSScreen.main else { return }
+              let visible = area ?? (gearWindow.screen ?? NSScreen.main)?.visibleFrame else { return }
         let size = NSHostingView(rootView: PanelActionsRows(state: state, onActivate: { _ in }).tingPanelTextScale()).fittingSize
         let anchor = gearWindow.convertToScreen(gear.convert(gear.bounds, to: nil))
-        let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+        let area = visible.insetBy(dx: 8, dy: 8)
         let above = isAbove ?? (anchor.minY - Self.gap - size.height < area.minY)
         isAbove = above
         window.setFrame(Self.frame(size: size, gear: anchor, in: area, above: above), display: true)
@@ -166,7 +179,8 @@ final class PanelActionsWindow {
     func close() {
         guard isOpen else { return }
         isOpen = false
-        if let monitor { NSEvent.removeMonitor(monitor) }
+        [monitor, outsideMonitor].compactMap { $0 }.forEach(NSEvent.removeMonitor)
+        visibilityObserver = nil
         if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         if let window {
@@ -179,7 +193,7 @@ final class PanelActionsWindow {
 
     /// Opens a submenu in place, or closes the list and runs the item.
     func activate(_ item: NSMenuItem) {
-        guard PanelActionsListState.isSelectable(item) else { return }
+        guard isOpen, PanelActionsListState.isSelectable(item) else { return }
         if let submenu = item.submenu { return state.open(submenu) }
         actions.choose(item)
     }
@@ -198,10 +212,10 @@ final class PanelActionsWindow {
     /// True for an event the panel must not see.
     func takes(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else {
-            // A click in the panel only closes the list; on the gear it would open it again.
-            guard let panel, event.window === panel else { return false }
+            guard event.window !== window else { return false }
             close()
-            return true
+            // A click in the panel only closes the list; on the gear it would open it again.
+            return panel != nil && event.window === panel
         }
         defer { if !isOpen { Self.dropRepeats() } }
         if PanelActionMenu.isShortcut(event) {
@@ -326,7 +340,8 @@ private struct PanelActionsRow: View {
                 if item.submenu != nil { Image(systemName: "chevron.right").foregroundStyle(Color.tingMuted) }
             }
             .scaledFont(size: 12.5)
-            .foregroundStyle(Color.tingInk.opacity(item.isEnabled ? 1 : 0.45))
+            // The disabled button dims its label itself; twice makes a Needs Attention message unreadable.
+            .foregroundStyle(Color.tingInk)
             .padding(.horizontal, 9 * scale)
             .padding(.vertical, 4 * scale)
             .background(Color(nsColor: isSelected ? TingPickerStyle.palette.selection : .clear), in: RoundedRectangle(cornerRadius: 5))

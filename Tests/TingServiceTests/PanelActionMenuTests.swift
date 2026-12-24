@@ -29,10 +29,10 @@ actor QuietSchedule: ScheduleServing {
     func requestAccess() async throws -> ScheduleAccess { data.access }
 }
 
-/// The actions menu of Ting's panels (#99): opened by ⌘K and the gear over the open panel, tracked
-/// with the panel's keys suspended, cancelled by Esc, and each item running its key's handler once.
+/// The actions menu of Ting's panels (#99): opened by ⌘K and the gear over the open panel, which keeps
+/// the keyboard, closed by Esc, and each item running its key's handler once.
 /// A temporary `TING_CONFIG`, fake hotkeys, isolated pasteboards, fake calendars and windows, and an
-/// injected menu presentation: no window is shown on a display, no menu tracks on screen, no key is posted.
+/// injected presentation of the list: no window is shown on a display and no key is posted.
 @MainActor
 final class PanelActionMenuTests: XCTestCase {
     private var dir: URL!
@@ -863,6 +863,170 @@ final class PanelActionMenuTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: The list's own window
+
+    /// The panel of `kind` ordered in, clear and outside every display, with the real list shown there too.
+    private func showPanel(_ kind: PanelKind, in model: AppModel, _ status: StatusItemController,
+                           area: NSRect = NSRect(x: -30_000, y: -30_000, width: 1440, height: 1200)) async throws -> NSWindow {
+        let opened: NSWindow? = try await open(kind, in: model)
+        let window = opened ?? model.chatta.prepareWindow()
+        window.setFrameAutosaveName("")
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.setFrameOrigin(NSPoint(x: area.midX, y: area.midY))
+        window.orderFrontRegardless()
+        addTeardownBlock { @MainActor in window.orderOut(nil) }
+        status.presentActions = { list, gear in
+            list.area = area
+            if let gear { list.show(at: gear) } else { XCTFail("\(kind): no gear") }
+        }
+        return window
+    }
+
+    func testTheListNeverOutlivesItsPanelOrItsFocus() async throws {
+        let (model, status, _) = appModel(clips: ["alpha"])
+        for kind in PanelKind.allCases {
+            func shown() async throws -> (NSWindow, PanelActionsWindow, NSWindow) {
+                let panel = try await showPanel(kind, in: model, status)
+                try XCTUnwrap(gear(kind, in: model), "\(kind)")()
+                let list = try XCTUnwrap(status.openActions, "\(kind)")
+                let window = try XCTUnwrap(list.window, "\(kind)")
+                XCTAssertTrue(window.isVisible, "\(kind)")
+                XCTAssertFalse(window.canBecomeKey, "\(kind): the panel keeps the keyboard")
+                XCTAssertTrue(panel.childWindows?.contains(window) == true, "\(kind)")
+                return (panel, list, window)
+            }
+            func assertGone(_ list: PanelActionsWindow, _ window: NSWindow, _ message: String) {
+                XCTAssertFalse(list.isOpen, "\(kind): \(message)")
+                XCTAssertNil(status.openActions, "\(kind): \(message)")
+                XCTAssertFalse(window.isVisible, "\(kind): \(message)")
+            }
+
+            // Focus goes elsewhere: a click in another app, or a switch to it.
+            var (panel, list, window) = try await shown()
+            panel.resignKey()
+            assertGone(list, window, "focus loss")
+            XCTAssertEqual(panel.isVisible && isOpen(kind, in: model), kind == .chatta, "\(kind): only Chatta stays open")
+
+            // The panel goes away without ever having had the keyboard.
+            (panel, list, window) = try await shown()
+            panel.orderOut(nil)
+            assertGone(list, window, "the panel hid")
+            (panel as? BobukPanel)?.dismiss()
+
+            // Sleep and wake.
+            (panel, list, window) = try await shown()
+            model.repairAfterWake()
+            assertGone(list, window, "wake")
+        }
+    }
+
+    func testAClickInAnotherTingWindowClosesTheListAndGoesOn() async throws {
+        let (model, status, _) = appModel()
+        let panel = try await showPanel(.chatta, in: model, status)
+        model.chatta.showActions()
+        let list = try XCTUnwrap(status.openActions)
+        XCTAssertFalse(list.takes(try click(.leftMouseDown, in: list.window)), "a row takes its own click")
+        XCTAssertTrue(list.isOpen)
+        let other = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: 50, height: 50), styleMask: .borderless,
+                             backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.alphaValue = 0
+        other.orderFrontRegardless()
+        defer { other.orderOut(nil) }
+        XCTAssertFalse(list.takes(try click(.leftMouseDown, in: other)), "one click: it is not lost")
+        XCTAssertFalse(list.isOpen)
+        XCTAssertTrue(panel.isVisible)
+    }
+
+    func testRepeatedCommandKInChattaNeverQueuesLists() async throws {
+        let (model, status, _) = appModel()
+        let panel = try await showPanel(.chatta, in: model, status)
+        for press in 1...7 {
+            model.chatta.showActions()
+            XCTAssertEqual(status.openActions != nil, press % 2 == 1, "press \(press)")
+            XCTAssertEqual(panel.childWindows?.count ?? 0, press % 2, "press \(press)")
+        }
+        XCTAssertTrue(try XCTUnwrap(status.openActions).takes(try key(VirtualKey.escape, "\u{1b}")))
+        XCTAssertNil(status.openActions, "one Esc is enough")
+        XCTAssertEqual(panel.childWindows?.count ?? 0, 0)
+    }
+
+    /// Clicks given to the list's real window: Tools opens in place, its first row goes back, and an
+    /// action runs once, with the list gone.
+    func testClicksOnTheRowsOpenGoBackAndRunOnce() async throws {
+        let (model, status, _) = appModel()
+        let panel = try await showPanel(.launcha, in: model, status)
+        var ran: [Bool] = []
+        let actions = [PanelMenuAction(PanelAction(.open, title: "Demo", keys: "↩", label: "demo")) { ran.append(status.openActions == nil) }]
+        let list = try XCTUnwrap(status.toggleActions(.launcha, actions: actions, in: panel) {})
+        let window = try XCTUnwrap(list.window)
+        func clickRow(top: Bool) throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            let point = NSPoint(x: window.frame.width / 2, y: top ? window.frame.height - 18 : 18)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { window.sendEvent(try click(type, at: point, in: window)) }
+        }
+        try clickRow(top: false)
+        XCTAssertEqual(list.state.parent.map(PanelActionMenu.title(of:)), "Tools")
+        XCTAssertTrue(list.isOpen)
+        try await waitUntil("the submenu's rows") {
+            try? clickRow(top: true)
+            return list.state.parent == nil
+        }
+        XCTAssertEqual(list.state.selected.map(PanelActionMenu.title(of:)), "Tools")
+        XCTAssertEqual(ran, [])
+        try await waitUntil("the first row") {
+            if ran.isEmpty { try? clickRow(top: true) }
+            return !ran.isEmpty
+        }
+        XCTAssertEqual(ran, [true])
+        let first = try XCTUnwrap(list.actions.menu.items.first)
+        list.activate(first)
+        XCTAssertEqual(ran, [true], "a closed list runs nothing more")
+        XCTAssertTrue(model.launcha.isOpen)
+    }
+
+    /// The real list on a small screen: below a high gear, above a low one, whole both times without
+    /// scrolling; only a screen lower than the list cuts it.
+    func testTheListOpensWhereItFitsAndScrollsOnlyWhenTallerThanTheScreen() async throws {
+        let (model, status, _) = appModel()
+        func scroll(_ view: NSView?) -> NSScrollView? {
+            guard let view else { return nil }
+            return view as? NSScrollView ?? view.subviews.lazy.compactMap { scroll($0) }.first
+        }
+        for (height, gearAtBottom, fits) in [(CGFloat(700), false, true), (700, true, true), (200, true, false)] {
+            let name = "height \(height), gear at the bottom \(gearAtBottom)"
+            let area = NSRect(x: -30_000, y: -30_000, width: 1000, height: height)
+            let panel = try await showPanel(.launcha, in: model, status, area: area)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            let marker = try XCTUnwrap(PanelActionMenu.gear(in: panel))
+            func gear() -> NSRect { panel.convertToScreen(marker.convert(marker.bounds, to: nil)) }
+            let target = gearAtBottom ? area.minY + 20 : area.maxY - 60
+            panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2, y: panel.frame.minY + target - gear().minY))
+            model.launcha.onShowActions?()
+            let list = try XCTUnwrap(status.openActions, name)
+            let window = try XCTUnwrap(list.window, name)
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertTrue(area.insetBy(dx: 8, dy: 8).contains(window.frame), "\(name): \(window.frame)")
+            let scrollView = try XCTUnwrap(scroll(window.contentView), name)
+            let rows = try XCTUnwrap(scrollView.documentView, name).frame.height
+            if fits {
+                XCTAssertLessThanOrEqual(rows, scrollView.contentView.bounds.height + 0.5, "\(name): nothing to scroll")
+                if gearAtBottom {
+                    XCTAssertEqual(window.frame.minY, gear().maxY + 6, accuracy: 0.5, name)
+                } else {
+                    XCTAssertEqual(window.frame.maxY, gear().minY - 6, accuracy: 0.5, name)
+                }
+            } else {
+                XCTAssertEqual(window.frame.height, height - 16, accuracy: 0.5, name)
+                XCTAssertGreaterThan(rows, scrollView.contentView.bounds.height, "\(name): the rest scrolls")
+            }
+            list.close()
+            model.launcha.close()
+            panel.orderOut(nil)
         }
     }
 
