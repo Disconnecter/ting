@@ -11,13 +11,15 @@ struct ChattaView: View {
 
     private var emptyTitle: String {
         switch controller.mode {
-        case .chat: "Chatta"
+        case .chat: controller.title
         case .configure: "Configure Ting"
         }
     }
 
     private var intro: String {
         switch controller.mode {
+        case .chat where !controller.keepsHistory:
+            "Ting does not save this chat. Closing the window or starting a new chat forgets it. The agent may keep its own copy."
         case .chat:
             controller.effectiveAllowTools
                 ? "Conversation with your local ACP agent (built-in tools enabled) — drop files or paste images."
@@ -143,7 +145,7 @@ struct ChattaView: View {
 
     private func modeBar(tokens: ThemeTokens) -> some View {
         HStack(spacing: 8) {
-            if controller.mode == .chat {
+            if controller.mode == .chat && controller.keepsHistory {
                 Button { controller.toggleSidebar() } label: {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 13))
@@ -156,41 +158,49 @@ struct ChattaView: View {
                 .help(controller.isSidebarVisible ? "Hide Chats · ⌃⌘S" : "Show Chats · ⌃⌘S")
                 .accessibilityLabel(controller.isSidebarVisible ? "Hide Chats" : "Show Chats")
             }
-            HStack(spacing: 2) {
-                ForEach(ChattaMode.allCases) { item in
-                    let active = controller.mode == item
-                    Button {
-                        controller.chooseMode(item)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: item == .chat ? "bubble.left" : "wrench.and.screwdriver")
-                                .font(.system(size: 10.5))
-                            Text(item.title)
-                                .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .foregroundStyle(active ? tokens.inkColor : tokens.mutedColor)
-                        .background(
-                            active ? tokens.elevatedColor : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        )
-                        .overlay {
-                            if active {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(tokens.lineColor, lineWidth: 1)
+            if controller.keepsHistory {
+                HStack(spacing: 2) {
+                    ForEach(ChattaMode.allCases) { item in
+                        let active = controller.mode == item
+                        Button {
+                            controller.chooseMode(item)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: item == .chat ? "bubble.left" : "wrench.and.screwdriver")
+                                    .font(.system(size: 10.5))
+                                Text(item.title)
+                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .foregroundStyle(active ? tokens.inkColor : tokens.mutedColor)
+                            .background(
+                                active ? tokens.elevatedColor : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            )
+                            .overlay {
+                                if active {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(tokens.lineColor, lineWidth: 1)
+                                }
                             }
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
-            }
-            .padding(2)
-            .background(tokens.fieldColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(tokens.lineColor, lineWidth: 1)
+                .padding(2)
+                .background(tokens.fieldColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(tokens.lineColor, lineWidth: 1)
+                }
+            } else {
+                Label("Not saved", systemImage: TingPanel.chattaWithoutHistory.symbol)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(tokens.mutedColor)
+                    .frame(height: 28)
+                    .help("Ting does not save this chat. Closing the window or starting a new chat forgets it.")
             }
 
             Spacer(minLength: 8)

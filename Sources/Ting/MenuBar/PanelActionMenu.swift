@@ -259,7 +259,8 @@ final class PanelActionMenu: NSObject {
 extension AppModel {
     /// The actions menu of a panel (#99), from its gear or ⌘K: over the open panel, which keeps its
     /// input and selection. Its Settings… opens the panel's page, as ⌘, does.
-    func showPanelActions(_ kind: PanelKind) {
+    /// `chat`: the Chatta window that asks; nil is the one with history.
+    func showPanelActions(_ kind: PanelKind, chat: ChattaController? = nil) {
         guard let statusMenu else { return }
         let actions: [PanelMenuAction]
         let window: NSWindow?
@@ -277,7 +278,8 @@ extension AppModel {
             guard schedule.isOpen else { return }
             (actions, window) = (schedule.panelActions(), schedule.panel)
         case .chatta:
-            (actions, window) = (chatta.panelActions(), chatta.actionsWindow)
+            let chat = chat ?? chatta
+            (actions, window) = (chat.panelActions(), chat.actionsWindow)
         case .emojja:
             guard emojja.isOpen else { return }
             (actions, window) = (emojja.panelActions(), emojja.actionsWindow)

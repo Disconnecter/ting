@@ -25,6 +25,7 @@ final class AppModel {
     private(set) var launchaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var clipbawdHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var chattaHotkeyStatus: HotkeyService.Status = .inactive
+    private(set) var chattaWithoutHistoryHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var emojjaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var lingvaHotkeyStatus: HotkeyService.Status = .inactive
     private(set) var scratchpadHotkeyStatus: HotkeyService.Status = .inactive
@@ -127,6 +128,9 @@ final class AppModel {
         openAIChat: openAIChatSession,
         historyStore: chattaHistoryStore
     )
+    /// Chatta Without History: its own window and agent, with no store. It exists from its first
+    /// opening until the window closes; then everything of the chat goes with it.
+    @ObservationIgnored private(set) var chattaWithoutHistory: ChattaController?
     /// Scratchpad: the one note, in `scratchpad.md` beside the config file.
     @ObservationIgnored private(set) lazy var scratchpad = ScratchpadController(
         url: ScratchpadFile.url(configURL: store.url), theme: theme, presentsWindow: presentsWindows,
@@ -159,6 +163,7 @@ final class AppModel {
     @ObservationIgnored private var microOnScreenAtLeaderTap = false
     @ObservationIgnored private var clipbawdKey = LeaderDoubleTap(isEnabled: false)
     @ObservationIgnored private var chattaKey = LeaderDoubleTap(isEnabled: false)
+    @ObservationIgnored private var chattaWithoutHistoryKey = LeaderDoubleTap(isEnabled: false)
     /// Wake, unlock and screen changes: a repair of hotkeys and launcher panels.
     @ObservationIgnored private let wakeRepair = WakeRepairMonitor()
     /// Sleep, wake, locks and screen changes, for the log.
@@ -324,7 +329,7 @@ final class AppModel {
     /// The menu-bar item shows its problem mark.
     var needsAttention: Bool {
         configError != nil || hotkeyProblem != nil || launchaHotkeyProblem != nil || clipbawdHotkeyProblem != nil
-            || chattaHotkeyProblem != nil || emojjaHotkeyProblem != nil || lingvaHotkeyProblem != nil || scratchpadHotkeyProblem != nil || poppaHotkeyProblem != nil || windowSwitchHotkeyProblem != nil
+            || chattaHotkeyProblem != nil || chattaWithoutHistoryHotkeyProblem != nil || emojjaHotkeyProblem != nil || lingvaHotkeyProblem != nil || scratchpadHotkeyProblem != nil || poppaHotkeyProblem != nil || windowSwitchHotkeyProblem != nil
             || scheduleHotkeyProblem != nil || !microAppIssues.isEmpty
             || !launcha.chrome.appShortcutProblems.isEmpty || !microHotkeyProblems.isEmpty || !quicklinkHotkeyProblems.isEmpty
             || windowHotkeyStatuses.values.contains { if case .failed = $0 { true } else { false } }
@@ -379,6 +384,17 @@ final class AppModel {
             return issue.message
         }
         switch chattaHotkeyStatus {
+        case .failed(let reason): return reason
+        case .inactive, .active: return nil
+        }
+    }
+
+    /// Why the Chatta Without History hotkey does not work: invalid, the same as another Ting key, or taken.
+    var chattaWithoutHistoryHotkeyProblem: String? {
+        if let issue = issues.first(where: { $0.kind == .invalidChattaWithoutHistoryHotkey || $0.kind == .chattaWithoutHistoryHotkeyConflict }) {
+            return issue.message
+        }
+        switch chattaWithoutHistoryHotkeyStatus {
         case .failed(let reason): return reason
         case .inactive, .active: return nil
         }
@@ -460,6 +476,7 @@ final class AppModel {
             case .launcha: self?.launchaHotkeyStatus = status
             case .clipbawd: self?.clipbawdHotkeyStatus = status
             case .chatta: self?.chattaHotkeyStatus = status
+            case .chattaWithoutHistory: self?.chattaWithoutHistoryHotkeyStatus = status
             case .emojja: self?.emojjaHotkeyStatus = status
             case .lingva: self?.lingvaHotkeyStatus = status
             case .scratchpad: self?.scratchpadHotkeyStatus = status
@@ -562,6 +579,7 @@ final class AppModel {
         launchaModel.onOpenClipbawd = { [weak self] in self?.openClipbawd() }
         launchaModel.onOpenSchedule = { [weak self] in self?.openSchedule() }
         launchaModel.onOpenChatta = { [weak self] in self?.openChatta() }
+        launchaModel.onOpenChattaWithoutHistory = { [weak self] in self?.openChattaWithoutHistory() }
         launchaModel.onOpenEmojja = { [weak self] in self?.openEmojja() }
         launchaModel.onFirePoppa = { [weak self] in self?.firePoppa() }
         microFlow.widga = { [weak self] id, action in
@@ -642,6 +660,7 @@ final class AppModel {
         launchaKey.forgetKeys()
         clipbawdKey.forgetKeys()
         chattaKey.forgetKeys()
+        chattaWithoutHistoryKey.forgetKeys()
         hotkeys.reregisterAll()
         refreshAppShortcutProblems()
         refreshMicroShortcutProblems()
@@ -653,6 +672,7 @@ final class AppModel {
         launchaHotkeyStatus = hotkeys.status(.launcha)
         clipbawdHotkeyStatus = hotkeys.status(.clipbawd)
         chattaHotkeyStatus = hotkeys.status(.chatta)
+        chattaWithoutHistoryHotkeyStatus = hotkeys.status(.chattaWithoutHistory)
     }
 
     /// Loads the config file and the micro-apps folder again.
@@ -1085,7 +1105,11 @@ final class AppModel {
                 throw error
             }
         }
-        if !key.isEmpty { chatta.openAIChat.reset() }
+        if !key.isEmpty {
+            chatta.openAIChat.reset()
+            // The next question reads the new key; the unsaved chat stays.
+            chattaWithoutHistory?.openAIChat.stop()
+        }
         return next
     }
 
@@ -1094,6 +1118,7 @@ final class AppModel {
         guard let connection = config.chatta.openAICompatible else { return }
         try chatta.openAIChat.credentials.removeKey(for: OpenAIChatEndpoint(connection.baseURL))
         chatta.openAIChat.reset()
+        chattaWithoutHistory?.openAIChat.stop()
     }
 
     /// Whether the saved connection has an API key.
@@ -1125,6 +1150,11 @@ final class AppModel {
     /// nil removes the chatta hotkey.
     func setChattaHotkey(_ hotkey: Hotkey?) {
         update { $0.chatta.hotkey = hotkey }
+    }
+
+    /// nil removes the Chatta Without History hotkey.
+    func setChattaWithoutHistoryHotkey(_ hotkey: Hotkey?) {
+        update { $0.chatta.withoutHistoryHotkey = hotkey }
     }
 
     /// nil removes the Lingva hotkey.
@@ -1536,9 +1566,35 @@ final class AppModel {
         chatta.open(mode: mode, setupPrompt: setupPrompt)
     }
 
+    /// Opens the chat that Ting never saves, or brings back the one that is open.
+    func openChattaWithoutHistory() {
+        guard !isPaused, !isRecordingHotkey else { return }
+        closeLaunchersForWindow()
+        unsavedChat().open()
+    }
+
+    private func unsavedChat() -> ChattaController {
+        if let chattaWithoutHistory { return chattaWithoutHistory }
+        let chat = ChattaController(
+            theme: theme,
+            configURL: store.url,
+            microAppsFolderURL: { [weak self] in self?.microStore.folderURL ?? MicroAppStore.folderURL(configURL: ConfigStore.defaultURL()) },
+            presentsWindow: presentsWindows,
+            openSettings: { [weak self] in self?.openSettingsFromLauncher(page: .chatta) },
+            showActions: { [weak self] in self?.showPanelActions(.chatta, chat: self?.chattaWithoutHistory) },
+            onAllowToolsPermanently: { [weak self] in self?.update { $0.chatta.allowTools = true } },
+            onTextScale: { [weak self] scale in self?.update { $0.chatta.textScale = scale } },
+            openAIChat: OpenAIChatSession(credentials: chatta.openAIChat.credentials),
+            keepsHistory: false,
+            onForget: { [weak self] in self?.chattaWithoutHistory = nil })
+        chat.configure(config.chatta, microAppsTimeLimit: config.microApps.maxTimeout)
+        chattaWithoutHistory = chat
+        return chat
+    }
+
     func openScratchpad() {
         guard !isPaused, !isRecordingHotkey else { return }
-        closeLaunchersForScratchpad()
+        closeLaunchersForWindow()
         scratchpad.open()
     }
 
@@ -1552,7 +1608,7 @@ final class AppModel {
         }
     }
 
-    private func closeLaunchersForScratchpad() {
+    private func closeLaunchersForWindow() {
         leader.close()
         launcha.close(keepSearch: true)
         clipbawdPanel.close(keepSearch: true)
@@ -1731,6 +1787,7 @@ final class AppModel {
         schedule.configure(next)
         clipbawdPanel.configure(next)
         chatta.configure(next.chatta, microAppsTimeLimit: next.microApps.maxTimeout)
+        chattaWithoutHistory?.configure(next.chatta, microAppsTimeLimit: next.microApps.maxTimeout)
         emojja.configure(next)
         lingva.configure(next)
         scratchpad.configure(next.scratchpad)
@@ -1806,6 +1863,7 @@ final class AppModel {
         launchaHotkeyStatus = hotkeys.status(.launcha)
         clipbawdHotkeyStatus = hotkeys.status(.clipbawd)
         chattaHotkeyStatus = hotkeys.status(.chatta)
+        chattaWithoutHistoryHotkeyStatus = hotkeys.status(.chattaWithoutHistory)
         emojjaHotkeyStatus = hotkeys.status(.emojja)
         lingvaHotkeyStatus = hotkeys.status(.lingva)
         scratchpadHotkeyStatus = hotkeys.status(.scratchpad)
@@ -1822,6 +1880,7 @@ final class AppModel {
         case .launcha: launchaKey.release()
         case .clipbawd: clipbawdKey.release()
         case .chatta: chattaKey.release()
+        case .chattaWithoutHistory: chattaWithoutHistoryKey.release()
         case .emojja: emojjaKey.release()
         case .lingva: lingvaKey.release()
         case .scratchpad: scratchpadKey.release()
@@ -1962,6 +2021,11 @@ final class AppModel {
             gallery.close()
             schedule.close()
             chatta.toggle()
+        case .chattaWithoutHistory:
+            guard !isPaused, !isRecordingHotkey,
+                  chattaWithoutHistoryKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
+            closeLaunchersForWindow()
+            unsavedChat().toggle()
         case .emojja:
             guard !isPaused, !isRecordingHotkey,
                   emojjaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
@@ -1987,7 +2051,7 @@ final class AppModel {
         case .scratchpad:
             guard !isPaused, !isRecordingHotkey,
                   scratchpadKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
-            closeLaunchersForScratchpad()
+            closeLaunchersForWindow()
             scratchpad.toggle()
         case .poppa: firePoppa()
         case .schedule:
@@ -2081,6 +2145,7 @@ final class AppModel {
                 case .clipbawd: self?.openClipbawd()
                 case .schedule: self?.openSchedule()
                 case .chatta: self?.openChatta()
+                case .chattaWithoutHistory: self?.openChattaWithoutHistory()
                 case .emojja: self?.openEmojja()
                 case .lingva: self?.openLingva()
                 case .scratchpad: self?.openScratchpad()

@@ -181,6 +181,7 @@ final class HotkeyRecording: HotkeyRecordingOwner {
         case .launcher(.launcha): model?.setLaunchaHotkey(hotkey)
         case .launcher(.clipbawd): model?.setClipbawdHotkey(hotkey)
         case .launcher(.chatta): model?.setChattaHotkey(hotkey)
+        case .launcher(.chattaWithoutHistory): model?.setChattaWithoutHistoryHotkey(hotkey)
         case .launcher(.emojja): model?.setEmojjaHotkey(hotkey)
         case .launcher(.lingva): model?.setLingvaHotkey(hotkey)
         case .launcher(.scratchpad): model?.setScratchpadHotkey(hotkey)
@@ -274,6 +275,11 @@ struct ChattaHotkeyField: View {
     var body: some View { WindowHotkeyField(target: .chatta) }
 }
 
+/// Records the Chatta Without History hotkey. It starts unset; Clear removes it.
+struct ChattaWithoutHistoryHotkeyField: View {
+    var body: some View { WindowHotkeyField(target: .chattaWithoutHistory) }
+}
+
 /// Records the Lingva hotkey. It starts unset; Clear removes it.
 struct LingvaHotkeyField: View {
     var body: some View { WindowHotkeyField(target: .lingva) }
@@ -314,6 +320,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: "Clipbawd"
         case .chatta: "Chatta"
+        case .chattaWithoutHistory: "Chatta Without History"
         case .emojja: "Emojja"
         case .lingva: "Lingva"
         case .scratchpad: "Scratchpad"
@@ -327,6 +334,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: model.config.clipbawd.hotkey
         case .chatta: model.config.chatta.hotkey
+        case .chattaWithoutHistory: model.config.chatta.withoutHistoryHotkey
         case .emojja: model.config.emojja.hotkey
         case .lingva: model.config.lingva.hotkey
         case .scratchpad: model.config.scratchpad.hotkey
@@ -340,6 +348,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: model.clipbawdHotkeyProblem
         case .chatta: model.chattaHotkeyProblem
+        case .chattaWithoutHistory: model.chattaWithoutHistoryHotkeyProblem
         case .emojja: model.emojjaHotkeyProblem
         case .lingva: model.lingvaHotkeyProblem
         case .scratchpad: model.scratchpadHotkeyProblem
@@ -353,6 +362,7 @@ private struct WindowHotkeyField: View {
         switch target {
         case .clipbawd: model.setClipbawdHotkey(hotkey)
         case .chatta: model.setChattaHotkey(hotkey)
+        case .chattaWithoutHistory: model.setChattaWithoutHistoryHotkey(hotkey)
         case .emojja: model.setEmojjaHotkey(hotkey)
         case .lingva: model.setLingvaHotkey(hotkey)
         case .scratchpad: model.setScratchpadHotkey(hotkey)

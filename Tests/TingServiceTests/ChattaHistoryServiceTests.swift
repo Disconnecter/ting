@@ -61,7 +61,8 @@ final class ChattaHistoryServiceTests: XCTestCase {
         """#
     }
 
-    private func makeController(credentials: FlakyOpenAICredentials = .init(), agentID: ACPAgentPreset = .codex) -> ChattaController {
+    private func makeController(credentials: FlakyOpenAICredentials = .init(), agentID: ACPAgentPreset = .codex,
+                                keepsHistory: Bool = true, onForget: (() -> Void)? = nil) -> ChattaController {
         let theme = ThemeStore(defaults: UserDefaults(suiteName: "io.bobuk.ting.tests.history." + UUID().uuidString)!,
                                keys: ThemeStore.tingKeys, defaultAppearance: .dark, defaultPreset: .amber, appliesToApplication: false)
         let script = agent
@@ -78,6 +79,7 @@ final class ChattaHistoryServiceTests: XCTestCase {
             },
             openAIChat: OpenAIChatSession(credentials: credentials, urlSession: urlSession),
             historyStore: ChattaHistoryStore(directory: historyFolder),
+            keepsHistory: keepsHistory, onForget: onForget,
             now: { [unowned self] in clock.addTimeInterval(60); return clock })
         controller.streamSaveInterval = .milliseconds(20)
         return controller
@@ -481,6 +483,65 @@ final class ChattaHistoryServiceTests: XCTestCase {
 
     /// Synthetic secrets in every place they can come from: none reaches the files or a later request.
     /// `TING_CHATTA_EVIDENCE` names a folder for a copy of the archive and the requests, for review.
+    // MARK: - Chatta Without History
+
+    func testWithoutHistoryWritesNothingAndANewChatForgetsTheLast() async throws {
+        let controller = makeController(keepsHistory: false)
+        controller.open()
+        XCTAssertFalse(controller.isSidebarVisible)
+        controller.toggleSidebar()
+        XCTAssertFalse(controller.isSidebarVisible)
+        controller.chooseMode(.configure)
+        XCTAssertEqual(controller.mode, .chat, "Configure Ting stays in Chatta")
+
+        await ask("MARKER-FIRST", controller)
+        await ask("MARKER-SECOND", controller)
+        XCTAssertEqual(controller.session.messages.filter(\.isUser).count, 2)
+        controller.newChat()
+        await settle()
+        XCTAssertTrue(controller.archive.history.conversations.isEmpty)
+        XCTAssertTrue(controller.session.messages.isEmpty)
+        await ask("MARKER-THIRD", controller)
+        XCTAssertFalse(try XCTUnwrap(prompts().last).contains("MARKER-FIRST"))
+        await controller.shutdown()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: historyFolder.path))
+    }
+
+    func testWithoutHistoryOverTheAPIWritesNothing() async throws {
+        let controller = makeController(keepsHistory: false)
+        controller.configure(api("ok"))
+        controller.open()
+        await ask("MARKER-API", controller)
+        XCTAssertEqual(OpenAIChatStub.requests.count, 1)
+        await controller.shutdown()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: historyFolder.path))
+    }
+
+    func testClosingTheWindowWithoutHistoryLetsGoOfTheChat() async throws {
+        let closed = await openAndCloseWithoutHistory()
+        XCTAssertEqual(closed.forgotten, 1)
+        await waitUntil { closed.isReleased }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: historyFolder.path))
+    }
+
+    private final class ClosedChat {
+        weak var controller: ChattaController?
+        var forgotten = 0
+        var isReleased: Bool { controller == nil }
+    }
+
+    /// Apart from the test, so that no local of the test keeps the controller.
+    private func openAndCloseWithoutHistory() async -> ClosedChat {
+        let closed = ClosedChat()
+        let controller = makeController(keepsHistory: false, onForget: { closed.forgotten += 1 })
+        closed.controller = controller
+        let window = controller.prepareWindow()
+        XCTAssertEqual(window.title, "Chatta Without History")
+        await ask("MARKER-CLOSED", controller)
+        XCTAssertFalse(controller.windowShouldClose(window))
+        return closed
+    }
+
     func testArchiveAndRequestsHoldNoSecrets() async throws {
         let key = "sk-MARKER-KEY-0123456789abcdef"
         let credentials = FlakyOpenAICredentials()

@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.clipbawd.finishStorage { [model] in
             Task { @MainActor in
                 await model.chatta.shutdown()
+                await model.chattaWithoutHistory?.shutdown()
                 sender.reply(toApplicationShouldTerminate: true)
             }
         }

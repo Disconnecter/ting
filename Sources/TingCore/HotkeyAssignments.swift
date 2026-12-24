@@ -1,6 +1,6 @@
 /// Declaration order is the precedence used when reading a hand-written config.
 public enum LauncherHotkey: CaseIterable, Sendable {
-    case leader, alternateLeader, launcha, clipbawd, chatta, emojja, lingva, scratchpad, schedule, windowSwitch, poppa
+    case leader, alternateLeader, launcha, clipbawd, chatta, chattaWithoutHistory, emojja, lingva, scratchpad, schedule, windowSwitch, poppa
 
     public func configured(in config: Config) -> Hotkey? {
         switch self {
@@ -9,6 +9,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .launcha: config.launcha.hotkey
         case .clipbawd: config.clipbawd.activeHotkey
         case .chatta: config.chatta.hotkey
+        case .chattaWithoutHistory: config.chatta.withoutHistoryHotkey
         case .emojja: config.emojja.hotkey
         case .lingva: config.lingva.activeHotkey
         case .scratchpad: config.scratchpad.hotkey
@@ -24,6 +25,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .launcha: "open launcha"
         case .clipbawd: "open clipbawd"
         case .chatta: "open chatta"
+        case .chattaWithoutHistory: "open Chatta Without History"
         case .emojja: "open emojja"
         case .lingva: "open Lingva"
         case .scratchpad: "open Scratchpad"
@@ -43,6 +45,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .launcha: "\(key.display) already opens launcha."
         case .clipbawd: "\(key.display) already opens clipbawd."
         case .chatta: "\(key.display) already opens chatta."
+        case .chattaWithoutHistory: "\(key.display) already opens Chatta Without History."
         case .emojja: "\(key.display) already opens emojja."
         case .lingva: "\(key.display) already opens Lingva."
         case .scratchpad: "\(key.display) already opens Scratchpad."
@@ -59,6 +62,7 @@ public enum LauncherHotkey: CaseIterable, Sendable {
         case .launcha: conflict ? .launchaHotkeyConflict : .invalidLaunchaHotkey
         case .clipbawd: conflict ? .clipbawdHotkeyConflict : .invalidClipbawdHotkey
         case .chatta: conflict ? .chattaHotkeyConflict : .invalidChattaHotkey
+        case .chattaWithoutHistory: conflict ? .chattaWithoutHistoryHotkeyConflict : .invalidChattaWithoutHistoryHotkey
         case .emojja: conflict ? .emojjaHotkeyConflict : .invalidEmojjaHotkey
         case .lingva: conflict ? .lingvaHotkeyConflict : .invalidLingvaHotkey
         case .scratchpad: conflict ? .scratchpadHotkeyConflict : .invalidScratchpadHotkey

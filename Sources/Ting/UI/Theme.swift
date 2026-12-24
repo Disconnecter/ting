@@ -317,6 +317,7 @@ extension TingPanel {
         case .clipbawd: "list.clipboard"
         case .schedule: "calendar"
         case .chatta: "sparkles"
+        case .chattaWithoutHistory: "eye.slash"
         case .emojja: "face.smiling"
         case .lingva: "character.bubble"
         case .scratchpad: "note.text"

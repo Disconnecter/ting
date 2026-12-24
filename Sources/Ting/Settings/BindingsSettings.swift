@@ -61,6 +61,7 @@ struct BindingsSettings: View {
                     Button("Clipbawd") { add(.open("", "Clipboard history", .clipbawd)) }
                     Button("My Schedule") { add(.open("", "My Schedule", .schedule)) }
                     Button("Chatta") { add(.open("", "Chatta", .chatta)) }
+                    Button("Chatta Without History") { add(.open("", "Chatta Without History", .chattaWithoutHistory)) }
                     Button("Emojja") { add(.open("", "Emoji", .emojja)) }
                     Button("Lingva") { add(.open("", "Translate", .lingva)) }
                     Button("Scratchpad") { add(.open("", "Scratchpad", .scratchpad)) }
@@ -205,7 +206,7 @@ struct BindingsSettings: View {
             Picker("Ting window", selection: Binding(
                 get: { panel },
                 set: { next in model.updateBinding(at: row.sequence) { $0.action = .open(next) } })) {
-                ForEach(TingPanel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(TingPanel.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .labelsHidden()
             .controlSize(.small)

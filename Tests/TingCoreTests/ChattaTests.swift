@@ -121,6 +121,19 @@ import Testing
                 == [outsideMicro, resources])
     }
 
+    @Test func withoutHistoryHasItsOwnBindingAndHotkey() throws {
+        let config = try decode(#"{"items":[{"key":"c","label":"Private","open":"chatta-without-history"}],"chatta":{"hotkey":"f13","withoutHistoryHotkey":"f14"}}"#)
+        #expect(config.items == [.open("c", "Private", .chattaWithoutHistory)])
+        let key = try #require(Hotkey(string: "f14"))
+        #expect(HotkeyAssignments(config).launchers[.chattaWithoutHistory] == key)
+        #expect(AppShortcutRules.problem(for: key, in: config) == .chattaWithoutHistory)
+        #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
+
+        var same = config
+        same.chatta.withoutHistoryHotkey = same.chatta.hotkey
+        #expect(HotkeyAssignments(same).issues.contains { $0.kind == .chattaWithoutHistoryHotkeyConflict })
+    }
+
     @Test func checkerValidatesChattaMicroAppStep() throws {
         let minimal = """
         format: ting.microapp/2

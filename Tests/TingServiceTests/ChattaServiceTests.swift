@@ -75,7 +75,7 @@ final class ChattaServiceTests: XCTestCase {
         let win = controller.prepareWindow()
         XCTAssertFalse(win.isVisible)
         XCTAssertEqual(win.title, "Chatta")
-        let hosting = try XCTUnwrap(win.body.subviews.first as? NSHostingView<ChattaView>)
+        let hosting = try XCTUnwrap(win.body.subviews.first as? NSHostingView<AnyView>)
         XCTAssertEqual(hosting.sizingOptions, [])
         let initialSize = win.frame.size
         win.contentView?.layoutSubtreeIfNeeded()
@@ -246,6 +246,15 @@ final class ChattaServiceTests: XCTestCase {
         XCTAssertEqual(model.rows.first?.name, "Chatta")
         _ = await model.activateSelection()
         XCTAssertTrue(opened)
+
+        var openedUnsaved = false
+        model.onOpenChattaWithoutHistory = { openedUnsaved = true }
+        model.open()
+        model.query = "chatta without"
+        XCTAssertEqual(model.rows.first?.name, "Chatta Without History")
+        XCTAssertEqual(model.rows.first?.shortcutTarget, .launcher(.chattaWithoutHistory))
+        _ = await model.activateSelection()
+        XCTAssertTrue(openedUnsaved)
     }
 
     func testMicroAppChattaStepUsesDefaultsOverridesStreamsAndChecksEffects() async throws {

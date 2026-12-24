@@ -427,6 +427,7 @@ extension WindowShortcutRules.Problem {
         case .launcha: self = .launcha
         case .clipbawd: self = .clipbawd
         case .chatta: self = .chatta
+        case .chattaWithoutHistory: self = .chattaWithoutHistory
         case .emojja: self = .emojja
         case .lingva: self = .lingva
         case .scratchpad: self = .scratchpad

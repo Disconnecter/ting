@@ -15,6 +15,7 @@ final class HotkeyService {
         case launcha
         case clipbawd
         case chatta
+        case chattaWithoutHistory
         case emojja
         case lingva
         case scratchpad
@@ -46,6 +47,7 @@ final class HotkeyService {
             case .launcha: self = .launcha
             case .clipbawd: self = .clipbawd
             case .chatta: self = .chatta
+            case .chattaWithoutHistory: self = .chattaWithoutHistory
             case .emojja: self = .emojja
             case .lingva: self = .lingva
             case .scratchpad: self = .scratchpad
@@ -65,6 +67,7 @@ final class HotkeyService {
             case .poppa: Self.clipbawdID + 6
             case .lingva: Self.clipbawdID + 7
             case .scratchpad: Self.clipbawdID + 8
+            case .chattaWithoutHistory: Self.clipbawdID + 9
             case .leader: 1
             case .launcha: 2
             case .clipbawd: Self.clipbawdID
@@ -90,6 +93,7 @@ final class HotkeyService {
             case Self.clipbawdID + 6: self = .poppa
             case Self.clipbawdID + 7: self = .lingva
             case Self.clipbawdID + 8: self = .scratchpad
+            case Self.clipbawdID + 9: self = .chattaWithoutHistory
             case Self.layoutBase..<Self.clipbawdID: self = .layout(Int(rawValue - Self.layoutBase))
             case Self.microBase..<Self.layoutBase: self = .micro(Int(rawValue - Self.microBase))
             case Self.windowBase..<Self.microBase: self = .window(Int(rawValue - Self.windowBase))
@@ -104,6 +108,7 @@ final class HotkeyService {
             case .launcha: "open launcha"
             case .clipbawd: "open clipbawd"
             case .chatta: "open chatta"
+            case .chattaWithoutHistory: "open Chatta Without History"
             case .emojja: "open emojja"
             case .lingva: "open Lingva"
             case .scratchpad: "open Scratchpad"
@@ -189,6 +194,7 @@ final class HotkeyService {
             case .launcha: role = "launcha"
             case .clipbawd: role = "clipbawd"
             case .chatta: role = "chatta"
+            case .chattaWithoutHistory: role = "Chatta Without History"
             case .emojja: role = "emojja"
             case .lingva: role = "Lingva"
             case .scratchpad: role = "Scratchpad"
@@ -207,7 +213,7 @@ final class HotkeyService {
         let repeats: Bool
         switch slot {
         case .application, .micro, .window, .layout, .quicklink, .poppa: repeats = false
-        case .leader, .alternateLeader, .launcha, .clipbawd, .chatta, .emojja, .lingva, .scratchpad, .schedule, .windowSwitch: repeats = true
+        case .leader, .alternateLeader, .launcha, .clipbawd, .chatta, .chattaWithoutHistory, .emojja, .lingva, .scratchpad, .schedule, .windowSwitch: repeats = true
         }
         center.register(hotkey, id: slot.rawValue, repeats: repeats,
                         onPress: { [weak self] time in self?.onPress?(slot, time) },

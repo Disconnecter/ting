@@ -20,6 +20,9 @@ struct ChattaSettingsView: View {
         Form {
             Section {
                 LabeledContent("Hotkey") { ChattaHotkeyField() }
+                LabeledContent("Chatta Without History hotkey") { ChattaWithoutHistoryHotkeyField() }
+                Text("Chatta saves your chats on this Mac. Chatta Without History is a separate window that saves nothing: closing it or starting a new chat forgets the chat. The agent or API you chat with may keep its own copy.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("Chat provider", selection: model.binding(\.chatta.chatProvider)) {
                     Text("ACP agent").tag(ChattaSettings.ChatProvider.acp)
                     Text("OpenAI-compatible API").tag(ChattaSettings.ChatProvider.openAICompatible)
@@ -119,6 +122,7 @@ struct ChattaSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button("Open Chatta") { model.openChatta() }
+                    Button("Open Chatta Without History") { model.openChattaWithoutHistory() }
                     Button("Configure Ting with Chatta") { model.openChatta(mode: .configure) }
                 }
             } header: { SettingsSectionTitle("Session") }

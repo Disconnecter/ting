@@ -11,6 +11,24 @@ public enum TingPanel: String, Equatable, Sendable, Codable, CaseIterable {
     case lingva
     /// Scratchpad: the one note of Ting. An older Ting keeps it as unsupported.
     case scratchpad
+    /// Chatta Without History: a chat that Ting never saves. An older Ting keeps it as unsupported.
+    case chattaWithoutHistory = "chatta-without-history"
+
+    /// The name in Settings and launcha.
+    public var title: String {
+        switch self {
+        case .launcha: "launcha"
+        case .clipbawd: "Clipbawd"
+        case .schedule: "My Schedule"
+        case .chatta: "Chatta"
+        case .chattaWithoutHistory: "Chatta Without History"
+        case .emojja: "Emojja"
+        case .lingva: "Lingva"
+        case .scratchpad: "Scratchpad"
+        case .windows: "Switch Window"
+        case .poppa: "Poppa"
+        }
+    }
 }
 
 /// One binding: a key and what it does.
@@ -24,7 +42,7 @@ public struct Item: Equatable, Sendable, Codable {
         case url(String)
         /// A micro-app id, e.g. "format-json". The micro-app does not have to be loaded.
         case micro(String)
-        /// A Ting window: launcha, clipbawd, schedule, chatta, emojja, lingva, scratchpad or windows (Switch Window), or poppa (confetti).
+        /// A Ting window: launcha, clipbawd, schedule, chatta, chatta-without-history, emojja, lingva, scratchpad or windows (Switch Window), or poppa (confetti).
         case open(TingPanel)
         /// Move or resize the focused macOS window.
         case window(WindowCommand)
@@ -418,7 +436,7 @@ public struct WidgaSettings: Equatable, Sendable, Codable {
 }
 
 /// Chatta settings: AI agent chat window and defaults for `chatta:` micro-app steps.
-/// JSON: {"hotkey": Hotkey string or null, "agent": preset id or null, "model": String or null,
+/// JSON: {"hotkey": Hotkey string or null, "withoutHistoryHotkey": Hotkey string (optional), "agent": preset id or null, "model": String or null,
 ///        "effort": String or null, "idleTimeoutMinutes": Int (0 = never), "allowTools": Bool}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct ChattaSettings: Equatable, Sendable, Codable {
@@ -450,6 +468,8 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
 
     /// Separate global hotkey for Chatta. nil (default) means no separate hotkey.
     public var hotkey: Hotkey? = nil
+    /// Global hotkey for Chatta Without History. nil (default) means none.
+    public var withoutHistoryHotkey: Hotkey? = nil
     /// Preferred ACP agent preset id (e.g. "antigravity", "codex", "claude"). nil auto-detects.
     public var agent: String? = nil
     /// Optional default model ID or name substring pre-selected on connect and in `chatta:` steps.
@@ -472,7 +492,7 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, agent, model, effort, idleTimeoutMinutes, allowTools, textScale, sendKey
+        case hotkey, withoutHistoryHotkey, agent, model, effort, idleTimeoutMinutes, allowTools, textScale, sendKey
         case chatProvider, openAICompatible
     }
 
@@ -483,6 +503,7 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
             .flatMap(ChatProvider.init(rawValue:)) ?? defaults.chatProvider
         openAICompatible = try container.decodeIfPresent(OpenAICompatible.self, forKey: .openAICompatible)
         hotkey = try container.decodeIfPresent(Hotkey.self, forKey: .hotkey)
+        withoutHistoryHotkey = try container.decodeIfPresent(Hotkey.self, forKey: .withoutHistoryHotkey)
         let rawAgent = try container.decodeIfPresent(String.self, forKey: .agent)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         agent = rawAgent.flatMap { $0.isEmpty ? nil : $0 }
@@ -508,6 +529,7 @@ public struct ChattaSettings: Equatable, Sendable, Codable {
         } else {
             try container.encodeNil(forKey: .hotkey)
         }
+        try container.encodeIfPresent(withoutHistoryHotkey, forKey: .withoutHistoryHotkey)
         try container.encodeIfPresent(agent, forKey: .agent)
         try container.encodeIfPresent(model, forKey: .model)
         try container.encodeIfPresent(effort, forKey: .effort)
@@ -1121,6 +1143,10 @@ public struct ConfigIssue: Equatable, Sendable {
         case invalidChattaHotkey
         /// The chatta hotkey conflicts with another reserved launcher hotkey.
         case chattaHotkeyConflict
+        /// The Chatta Without History hotkey is not `isValid`.
+        case invalidChattaWithoutHistoryHotkey
+        /// The Chatta Without History hotkey conflicts with another reserved launcher hotkey.
+        case chattaWithoutHistoryHotkeyConflict
         /// The emojja hotkey is not `isValid`.
         case invalidEmojjaHotkey
         /// The emojja hotkey conflicts with another reserved launcher hotkey.

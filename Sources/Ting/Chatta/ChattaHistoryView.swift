@@ -162,7 +162,7 @@ struct ChattaNotices: View {
                 }
                 if let limit = controller.contextLimit, let provider = controller.provider {
                     notice("This chat is too long to send in full. \(provider.name) gets only its newest part "
-                           + "(\(limit.included) of \(limit.total) earlier messages); the whole chat stays saved here.",
+                           + "(\(limit.included) of \(limit.total) earlier messages); the whole chat stays " + (controller.keepsHistory ? "saved here." : "in this window."),
                            image: "scissors", color: tokens.accentColor) { EmptyView() }
                 }
                 if !controller.missingAttachments.isEmpty {
@@ -272,6 +272,9 @@ struct ChattaConfirmationCard: View {
 
     private var text: (title: String, message: String, stay: String, act: String) {
         switch confirmation {
+        case .stopReply where !controller.keepsHistory:
+            ("A reply is still arriving", "If you start a new chat now, Ting stops the reply and forgets this chat.",
+             "Stay", "Stop and Start New")
         case .stopReply:
             ("A reply is still arriving", "If you switch now, Ting stops it and keeps the text received so far in its chat.",
              "Stay", "Stop and Switch")

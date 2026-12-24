@@ -18,6 +18,8 @@ struct LaunchaRow: Identifiable, Equatable {
         case clipbawd
         case schedule
         case chatta
+        /// The chat that Ting never saves.
+        case chattaWithoutHistory
         case emojja
         /// Lingva, the translator.
         case lingva
@@ -57,7 +59,7 @@ struct LaunchaRow: Identifiable, Equatable {
     var url: URL? {
         switch kind {
         case .app(let url), .file(let url), .lowkeySite(let url), .micro(let url, _, _): url
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .scratchpad, .poppa, .windowSwitch, .gallery, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
+        case .widget, .clipbawd, .schedule, .chatta, .chattaWithoutHistory, .emojja, .lingva, .scratchpad, .poppa, .windowSwitch, .gallery, .window, .calculation, .settingsPane, .shortcut, .quicklink: nil
         }
     }
     /// Only local apps, files and micro-apps can be revealed in Finder.
@@ -65,7 +67,7 @@ struct LaunchaRow: Identifiable, Equatable {
         switch kind {
         case .app(let url), .file(let url), .micro(let url, _, _): url
         case .quicklink(let link, _): link.url.flatMap { $0.isFileURL ? $0 : nil }
-        case .widget, .clipbawd, .schedule, .chatta, .emojja, .lingva, .scratchpad, .poppa, .windowSwitch, .gallery, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
+        case .widget, .clipbawd, .schedule, .chatta, .chattaWithoutHistory, .emojja, .lingva, .scratchpad, .poppa, .windowSwitch, .gallery, .window, .lowkeySite, .calculation, .settingsPane, .shortcut: nil
         }
     }
 
@@ -119,6 +121,7 @@ struct LaunchaRow: Identifiable, Equatable {
         case .micro(_, .id(let micro), true): .micro(micro)
         case .clipbawd: .launcher(.clipbawd)
         case .chatta: .launcher(.chatta)
+        case .chattaWithoutHistory: .launcher(.chattaWithoutHistory)
         case .emojja: .launcher(.emojja)
         case .lingva: .launcher(.lingva)
         case .scratchpad: .launcher(.scratchpad)
@@ -149,6 +152,7 @@ private enum LaunchaEntry {
     case clipbawd
     case schedule
     case chatta
+    case chattaWithoutHistory
     case emojja
     case lingva
     case scratchpad
@@ -172,6 +176,10 @@ private enum LaunchaEntry {
                                          searchNames: ["calendar", "events", "agenda", "availability", "daily plan", "today"])
         case .chatta: LaunchaCandidate(id: "ting:chatta", name: "Chatta", target: .url("ting:chatta"),
                                        searchNames: ["chat", "agent", "ai"])
+        case .chattaWithoutHistory:
+            LaunchaCandidate(id: "ting:chatta-without-history", name: TingPanel.chattaWithoutHistory.title,
+                             target: .url("ting:chatta-without-history"),
+                             searchNames: ["private chat", "temporary chat", "incognito chat", "chat without history"])
         case .emojja: LaunchaCandidate(id: "ting:emojja", name: "Emojja", target: .url("ting:emojja"),
                                        searchNames: ["emoji", "symbols", "smiley", "characters"])
         case .lingva: LaunchaCandidate(id: "ting:lingva", name: "Lingva", target: .url("ting:lingva"),
@@ -224,6 +232,9 @@ private enum LaunchaEntry {
         case .chatta:
             kind = .chatta
             detail = "AI agent chat"
+        case .chattaWithoutHistory:
+            kind = .chattaWithoutHistory
+            detail = "AI agent chat that Ting does not save"
         case .emojja:
             kind = .emojja
             detail = "Emoji and symbols"
@@ -304,6 +315,7 @@ final class LaunchaModel {
     @ObservationIgnored var onOpenClipbawd: (() -> Void)?
     @ObservationIgnored var onOpenSchedule: (() -> Void)?
     @ObservationIgnored var onOpenChatta: (() -> Void)?
+    @ObservationIgnored var onOpenChattaWithoutHistory: (() -> Void)?
     @ObservationIgnored var onOpenEmojja: (() -> Void)?
     @ObservationIgnored var onOpenLingva: (() -> Void)?
     @ObservationIgnored var onOpenScratchpad: (() -> Void)?
@@ -665,6 +677,9 @@ final class LaunchaModel {
         case .chatta:
             onOpenChatta?()
             return nil
+        case .chattaWithoutHistory:
+            onOpenChattaWithoutHistory?()
+            return nil
         case .emojja:
             onOpenEmojja?()
             return nil
@@ -857,7 +872,7 @@ final class LaunchaModel {
         var entries: [LaunchaEntry] = []
         if clipbawdEnabled { entries.append(.clipbawd) }
         if scheduleEnabled { entries.append(.schedule) }
-        if chattaEnabled { entries.append(.chatta) }
+        if chattaEnabled { entries += [.chatta, .chattaWithoutHistory] }
         if emojjaEnabled { entries.append(.emojja) }
         if lingvaEnabled { entries.append(.lingva) }
         if scratchpadEnabled { entries.append(.scratchpad) }

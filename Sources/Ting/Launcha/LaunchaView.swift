@@ -369,6 +369,8 @@ private struct ResultRow: View {
                     Image(systemName: "calendar").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .chatta = row.kind {
                     Image(systemName: "sparkles").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
+                } else if case .chattaWithoutHistory = row.kind {
+                    Image(systemName: TingPanel.chattaWithoutHistory.symbol).scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .emojja = row.kind {
                     Image(systemName: "face.smiling").scaledFont(size: 16).foregroundStyle(Color.tingAmber).frame(width: 24, height: 24)
                 } else if case .lingva = row.kind {
@@ -485,6 +487,7 @@ private struct ResultRow: View {
         if case .clipbawd = row.kind { return "Open Clipbawd clipboard history" }
         if case .schedule = row.kind { return "Open My Schedule calendar" }
         if case .chatta = row.kind { return "Open Chatta agent chat" }
+        if case .chattaWithoutHistory = row.kind { return "Open an agent chat that Ting does not save" }
         if row.isSettingsPane { return "Open \(row.name) in System Settings" }
         if case .emojja = row.kind { return "Open Emojja emoji and symbols" }
         if case .lingva = row.kind { return "Open Lingva translator" }
@@ -507,6 +510,7 @@ private struct ResultRow: View {
         case .clipbawd: "Clipbawd, clipboard history"
         case .schedule: "My Schedule, calendar events and availability"
         case .chatta: "Chatta, AI agent chat"
+        case .chattaWithoutHistory: "Chatta Without History, AI agent chat that is not saved"
         case .emojja: "Emojja, emoji and symbols"
         case .lingva: "Lingva, translator"
         case .scratchpad: "Scratchpad, quick notes"
@@ -531,6 +535,7 @@ private struct ResultRow: View {
         case .clipbawd: "Opens clipboard history"
         case .schedule: "Opens upcoming calendar events and availability"
         case .chatta: "Opens Chatta agent chat"
+        case .chattaWithoutHistory: "Opens an agent chat that Ting does not save"
         case .emojja: "Opens the emoji and symbols picker"
         case .lingva: "Opens the translator"
         case .scratchpad: "Opens your notes"

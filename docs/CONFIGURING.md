@@ -98,7 +98,7 @@ and approval to the user.
   that has none, such as an AppleScript applet: `"~/Applications/Some App.app"`;
   a value that starts with `/` or `~` is a path), `url` (any URL,
   including schemes such as `raycast://`), `micro` (a micro-app id), `open`
-  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"`, `"emojja"`, `"lingva"` ([translator](#lingva)), `"scratchpad"` ([notes](#scratchpad)) or `"windows"`,
+  (a Ting window: `"launcha"`, `"clipbawd"`, `"schedule"`, `"chatta"`, `"chatta-without-history"` ([a chat Ting does not save](#chatta-without-history)), `"emojja"`, `"lingva"` ([translator](#lingva)), `"scratchpad"` ([notes](#scratchpad)) or `"windows"`,
   [Switch Window](#switch-window), or `"poppa"`, which fires [confetti](#poppa); an older Ting keeps a window it does not know and does not run it), `window`
   (a focused-window command such as `"left-half"`, see [Window management](#window-management)), `layout`
   (the name of a saved window layout, see [Window layouts](#window-layouts)) or `widget`
@@ -202,7 +202,8 @@ and approval to the user.
   `openTarget` is `ting` (open the event in My Schedule) or `calendar` (open it in
   Calendar; a repeating event opens its series). `openShortcut` and `joinShortcut` are distinct local Selecta shortcuts: Return or Enter, or a key with ⌘ or ⌃, since Selecta reads other keys as binding keys; anything else falls back to the default. `hotkey` is a global hotkey that opens My Schedule, and a second press closes it),
   `chatta` (`{"hotkey": null, "agent": null, "model": null, "effort": null, "idleTimeoutMinutes": 15, "allowTools": false, "textScale": 1, "sendKey": "commandReturn"}`;
-  `hotkey` opens the Chatta window; `agent` picks a built-in ACP preset id
+  `hotkey` opens the Chatta window, and the optional `withoutHistoryHotkey` opens
+  [Chatta Without History](#chatta-without-history); `agent` picks a built-in ACP preset id
   (`antigravity`, `codex`, `claude`, `pi`, `kimi`, `gemini`, `opencode`, or `null` to auto-detect);
   `model` and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) set optional defaults shared by the
   Chatta window and `chatta:` micro-app steps; `idleTimeoutMinutes` (0–240, 0 disables) stops an idle
@@ -244,8 +245,8 @@ and approval to the user.
   `windowManagement` (`{"gap": 0, "respectStageManager": false, "shortcuts": []}`; `gap` is 0–64 points
   at display edges and between adjacent tiles; each shortcut has a `command` and a `hotkey`, see
   [Window management](#window-management); `layouts` holds the saved window layouts and is written
-  only when there is one, see [Window layouts](#window-layouts)). The Clipbawd, Chatta, Emojja, Scratchpad, Poppa and Switch Window hotkeys cannot match either
-  leader or another launcher hotkey. Clipbawd (while enabled), My Schedule, Chatta, Emojja, Scratchpad and Poppa are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored. Drag any edge or corner of the My Schedule panel to resize it, as any window; Ting remembers the size. ⌘+, ⌘− and ⌘0 there change the text, as in Chatta; the panel widens only when it is narrower than 600 points times the text scale.
+  only when there is one, see [Window layouts](#window-layouts)). The Clipbawd, Chatta, Chatta Without History, Emojja, Scratchpad, Poppa and Switch Window hotkeys cannot match either
+  leader or another launcher hotkey. Clipbawd (while enabled), My Schedule, Chatta, Chatta Without History, Emojja, Scratchpad and Poppa are also searchable by name in launcha. My Schedule uses up/down to select events and Return to open a recognized meeting link found in the EventKit URL, location or notes; raw notes and event contents are not stored. Drag any edge or corner of the My Schedule panel to resize it, as any window; Ting remembers the size. ⌘+, ⌘− and ⌘0 there change the text, as in Chatta; the panel widens only when it is narrower than 600 points times the text scale.
 - Approved micro-app templates can read `${clipboard[-1]}` (newest history entry), `${clipboard[-2]}`, etc. The snapshot is fixed at run start. Pass history to shell through `env:`; never interpolate it into code. Disabled/unavailable history, images, videos and missing entries fail explicitly. Files yield newline-separated paths. The headless runner has no session history.
 
 ### Ignored files
@@ -312,8 +313,8 @@ and the launch history do not depend on this setting.
 
 ### Chatta history
 
-Chat mode saves its conversations on this Mac and reopens the last one. The history has no setting in
-`config.json`, no sync, no import and no expiry. Conversations from before this feature were never
+Chat mode saves its conversations on this Mac and reopens the last one. For a chat that is not saved, use
+[Chatta Without History](#chatta-without-history). The history has no setting in `config.json`, no sync, no import and no expiry. Conversations from before this feature were never
 saved and cannot be restored.
 
 - **Sidebar:** `⌃⌘S` or the button at the left of the mode bar shows and hides it. It lists chats by
@@ -344,6 +345,19 @@ The files are in `~/Library/Application Support/Ting/chatta-history/`, or in `$T
 them; they are not encrypted, and your backups include them, so a backup can still hold a deleted chat.
 If Ting cannot write a chat, it says so in the window, keeps the text until you quit and leaves the
 last saved copy unchanged. It leaves a damaged file in place.
+
+### Chatta Without History
+
+**Chatta Without History** is a second chat window that saves nothing. Open it from launcha, from a selecta
+binding (`"open": "chatta-without-history"`), from **Settings › Chatta**, or with its own hotkey
+(`chatta.withoutHistoryHotkey`, unset by default). It uses the agent or API, model, tools and text size of
+Chatta, but has no list of chats and no **Configure Ting**. It can be open beside Chatta, and neither sees the
+other's chat.
+
+The chat is only in memory. Closing the window (`⌘W`), **New Chat** (`⌘N`) or quitting Ting forgets it, and it
+cannot be restored. The hotkey hides the window and brings it back with the chat. After **New Chat**, `↑`
+still recalls the questions you sent since the window opened. The agent or API provider you chat with receives
+what you send and may keep its own copy; a local agent may write its own session files.
 
 ### Emojja
 
@@ -600,7 +614,7 @@ and press Command-Shift-K, or open its context menu and choose **Set Global
 Shortcut…**. Press the shortcut, then Return or Save. Record Again captures
 another key, Remove Global Shortcut clears the assignment, and Esc cancels.
 The same editor sets the hotkey of a working micro-app (`microHotkeys`), Clipbawd
-(`clipbawd.hotkey`), Chatta (`chatta.hotkey`), Emojja (`emojja.hotkey`), Scratchpad (`scratchpad.hotkey`), Poppa (`poppa.hotkey`), My Schedule (`schedule.hotkey`) and Switch Window (`windowSwitch.hotkey`); launcha shows each assigned key on
+(`clipbawd.hotkey`), Chatta (`chatta.hotkey`), Chatta Without History (`chatta.withoutHistoryHotkey`), Emojja (`emojja.hotkey`), Scratchpad (`scratchpad.hotkey`), Poppa (`poppa.hotkey`), My Schedule (`schedule.hotkey`) and Switch Window (`windowSwitch.hotkey`); launcha shows each assigned key on
 its row. A key that an app holds moves to the new owner; other Ting keys are refused.
 Files, calculations, lowkey sites, and System Settings panes have no shortcut editor.
 
@@ -665,7 +679,7 @@ approval panel on first use, and the app in front is the app of `context` and
 `output.to: [app]`. While that micro-app's panel is open, its hotkey closes it
 and stops a running command; another micro-app's hotkey replaces it. A micro-app may have several hotkeys; each hotkey starts one
 micro-app. Both leaders, `launcha.hotkey`, the enabled clipbawd hotkey, the
-chatta, emojja, scratchpad, poppa and My Schedule hotkeys are reserved, and a micro-app hotkey wins over an `appHotkeys`
+chatta, Chatta Without History, emojja, scratchpad, poppa and My Schedule hotkeys are reserved, and a micro-app hotkey wins over an `appHotkeys`
 entry with the same key in a hand-written file, which is then disabled, but only
 while the micro-app's file exists: while it is missing, the app gets the key;
 launcha's editor refuses such a key in both cases. Invalid, reserved or duplicate entries produce validation issues, and

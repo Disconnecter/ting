@@ -51,6 +51,11 @@ final class ChattaController: NSObject, NSWindowDelegate {
     /// (Configure Ting defaults to ACP; micro-apps stay on ACP).
     let openAIChat: OpenAIChatSession
 
+    /// False: Chatta Without History. The chat is in memory only, there is no list of chats and no
+    /// Configure Ting, and closing the window or a new chat forgets it.
+    let keepsHistory: Bool
+    /// The window of a chat without history closed; the owner lets the controller go.
+    @ObservationIgnored private let onForget: (() -> Void)?
     /// The saved conversations of Chat mode. Configure Ting and `chatta:` steps are never in it.
     let archive: ChattaArchive
     /// A question over the window: stop the reply, or delete a chat.
@@ -101,6 +106,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
     @ObservationIgnored let preferences: AgentChatPreferences
 
     @ObservationIgnored private var window: ChromeWindow?
+    @ObservationIgnored private var hosting: NSHostingView<AnyView>?
     @ObservationIgnored private var nextSetupPrompt: String?
     @ObservationIgnored private var injectedSetupPrompt = false
     @ObservationIgnored private var configuredAgentID: String?
@@ -159,14 +165,18 @@ final class ChattaController: NSObject, NSWindowDelegate {
         customClientFactory: ((ChattaMode, ACPAgentPreset, Bool, ACPAccessPolicy) throws -> ACPClient)? = nil,
         openAIChat: OpenAIChatSession? = nil,
         historyStore: ChattaHistoryStore? = nil,
+        keepsHistory: Bool = true,
+        onForget: (() -> Void)? = nil,
         now: @escaping () -> Date = Date.init
     ) {
-        archive = ChattaArchive(store: historyStore, now: now)
+        self.keepsHistory = keepsHistory
+        self.onForget = onForget
+        archive = ChattaArchive(store: keepsHistory ? historyStore : nil, now: now)
         let defaults = presentsWindow
             ? .standard
             : (UserDefaults(suiteName: "io.bobuk.ting.chatta.ephemeral." + UUID().uuidString) ?? .standard)
         self.defaults = defaults
-        isSidebarVisible = defaults.object(forKey: Self.sidebarKey) as? Bool ?? true
+        isSidebarVisible = keepsHistory && defaults.object(forKey: Self.sidebarKey) as? Bool ?? true
         // Without a window (tests) API keys stay in memory, never in the Keychain.
         self.openAIChat = openAIChat
             ?? OpenAIChatSession(credentials: presentsWindow ? OpenAIChatKeychain() : OpenAIChatMemoryCredentials())
@@ -310,7 +320,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
 
     /// Switches between Chat (text-only / optional tools) and Configure Ting (config workspace).
     func setMode(_ next: ChattaMode, reconnect: Bool = true) {
-        guard next != mode else { return }
+        guard next != mode, keepsHistory || next == .chat else { return }
         if mode == .chat { leaveConversation() }
         confirmation = nil
         if usesOpenAIChat { openAIChat.reset() }
@@ -578,7 +588,13 @@ final class ChattaController: NSObject, NSWindowDelegate {
             archive.select(id)
             showSelected()
         } else {
+            let previous = archive.history.selectedID
             archive.select(nil)
+            if !keepsHistory, let previous {
+                _ = archive.delete(previous)
+                drafts[previous] = nil
+                approvedProviders[previous] = nil
+            }
             drafts[nil] = nil
             showSelected()
             if !usesOpenAIChat && (presentsWindow || customClientFactory != nil) { session.connect() }
@@ -759,6 +775,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
 
     /// Shows or hides the list of chats; the window grows and shrinks with it, so the chat keeps its width.
     func toggleSidebar() {
+        guard keepsHistory else { return }
         isSidebarVisible.toggle()
         defaults.set(isSidebarVisible, forKey: Self.sidebarKey)
         guard let window else { return }
@@ -790,7 +807,11 @@ final class ChattaController: NSObject, NSWindowDelegate {
         ensureWindow()
     }
 
-    private static let frameAutosaveName = "io.bobuk.ting.chatta"
+    private var frameAutosaveName: String {
+        keepsHistory ? "io.bobuk.ting.chatta" : "io.bobuk.ting.chatta-without-history"
+    }
+    /// The name of the window and of a blank chat.
+    var title: String { (keepsHistory ? TingPanel.chatta : .chattaWithoutHistory).title }
     private static let defaultBodySize = NSSize(width: 520, height: 600)
     private static let minimumBodySize = NSSize(width: 400, height: 420)
 
@@ -807,14 +828,15 @@ final class ChattaController: NSObject, NSWindowDelegate {
             resizable: true,
             showsTitle: true
         )
-        win.title = "Chatta"
+        win.title = title
         win.isReleasedWhenClosed = false
         win.delegate = self
-        let hosting = win.setContent(ChattaView(controller: self, theme: theme, onSettings: openSettings))
+        let hosting = win.setContent(AnyView(ChattaView(controller: self, theme: theme, onSettings: openSettings)))
+        self.hosting = hosting
         // Keep SwiftUI layout updates (mode/agent switches, error banners, transcript growth)
         // from pushing Auto Layout size constraints into the NSWindow frame.
         hosting.sizingOptions = []
-        if !win.setFrameUsingName(Self.frameAutosaveName) {
+        if !win.setFrameUsingName(frameAutosaveName) {
             win.center()
         } else if let screen = win.screen ?? NSScreen.main {
             let visible = screen.visibleFrame
@@ -831,17 +853,39 @@ final class ChattaController: NSObject, NSWindowDelegate {
             defaults.set(true, forKey: Self.sidebarKey)
         }
         updateMinimumSize(of: win)
-        win.setFrameAutosaveName(Self.frameAutosaveName)
+        win.setFrameAutosaveName(frameAutosaveName)
         window = win
         return win
     }
 
-    /// Closing hides the window while keeping the session alive until idleTimeout or Quit.
+    /// Closing hides the window while keeping the session alive until idleTimeout or Quit; without
+    /// history it ends the chat.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard keepsHistory else {
+            sender.orderOut(nil)
+            forget()
+            return false
+        }
         capture()
         preferences.record(from: session)
         sender.orderOut(nil)
         return false
+    }
+
+    /// Ends a chat without history: stops the agent and lets go of the window, whose views hold this
+    /// controller. The close button's own event ends first.
+    private func forget() {
+        onForget?()
+        Task {
+            await shutdown()
+            window?.delegate = nil
+            // SwiftUI keeps the last root view of a removed hosting view, and with it the chat.
+            hosting?.rootView = AnyView(EmptyView())
+            hosting?.layoutSubtreeIfNeeded()
+            window?.removeContent()
+            window?.close()
+            (hosting, window) = (nil, nil)
+        }
     }
 
     // MARK: - ACP Launch
