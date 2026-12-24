@@ -10,6 +10,7 @@ struct WindowSwitchView: View {
     let onChoose: (Int) -> Void
     let onDismiss: () -> Void
     let onRequestAccess: () -> Void
+    let onRestart: () -> Void
     /// The gear: the actions menu.
     var onShowActions: (() -> Void)? = nil
 
@@ -19,7 +20,7 @@ struct WindowSwitchView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
-            WindowSwitchCard(state: state, onChoose: onChoose, onRequestAccess: onRequestAccess, onShowActions: onShowActions,
+            WindowSwitchCard(state: state, onChoose: onChoose, onRequestAccess: onRequestAccess, onRestart: onRestart, onShowActions: onShowActions,
                              footer: Self.actions(state: state, onChoose: { if let index = state.selection { onChoose(index) } },
                                                   onDismiss: onDismiss).footerHints)
                 .padding(.top, 8)
@@ -48,6 +49,7 @@ private struct WindowSwitchCard: View {
     @Bindable var state: WindowSwitchState
     let onChoose: (Int) -> Void
     let onRequestAccess: () -> Void
+    let onRestart: () -> Void
     let onShowActions: (() -> Void)?
     /// ↩ and Esc; ↑ ↓ are in the actions menu (#99).
     let footer: [ShortcutHint]
@@ -68,7 +70,9 @@ private struct WindowSwitchCard: View {
             }
             PickerSearchField(text: $state.query, placeholder: "Search open windows",
                               accessibilityLabel: "Search open windows", palette: TingPickerStyle.palette)
-            if state.needsAccess {
+            if state.needsRestart {
+                restartNotice
+            } else if state.needsAccess {
                 accessNotice
             } else {
                 results
@@ -102,6 +106,19 @@ private struct WindowSwitchCard: View {
                 .foregroundStyle(Color.tingMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Allow Accessibility…", action: onRequestAccess)
+                .buttonStyle(.tingQuiet(prominent: true))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14)
+    }
+
+    private var restartNotice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(AppReplacementText.title + " before it can read and switch windows again.")
+                .scaledFont(size: 11.5)
+                .foregroundStyle(Color.tingMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Restart Ting", action: onRestart)
                 .buttonStyle(.tingQuiet(prominent: true))
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -17,6 +17,28 @@ enum WindowManagementError: LocalizedError, Equatable {
     case noOtherDisplay
     case noRestoreFrame
     case operationFailed
+    /// Ting.app was replaced: Accessibility no longer answers this process reliably (#137).
+    case restartRequired
+    /// macOS or the app refused the Accessibility request, although Ting has the permission.
+    case accessDenied
+    case notResponding
+    /// The app answered with a value of the wrong type.
+    case invalidResponse
+    /// Any other `AXError`, by its code.
+    case accessibilityFailure(Int32)
+
+    /// The failure of an Accessibility call; nil when it means that there is no such value.
+    init?(_ error: AXError) {
+        switch error {
+        case .success, .noValue, .attributeUnsupported: return nil
+        case .apiDisabled: self = .accessDenied
+        case .cannotComplete: self = .notResponding
+        default: self = .accessibilityFailure(error.rawValue)
+        }
+    }
+
+    /// The failure concerns the whole app, so asking it for something else cannot help.
+    var concernsWholeApp: Bool { self == .accessDenied || self == .notResponding }
 
     var errorDescription: String? {
         switch self {
@@ -29,6 +51,11 @@ enum WindowManagementError: LocalizedError, Equatable {
         case .noOtherDisplay: "There is no other display."
         case .noRestoreFrame: "Ting has no saved frame for this window yet."
         case .operationFailed: "macOS did not move or resize the window."
+        case .restartRequired: AppReplacementText.error
+        case .accessDenied: "The active application refused Ting's Accessibility request."
+        case .notResponding: "The active application did not answer Ting's Accessibility request."
+        case .invalidResponse: "The active application gave an Accessibility answer that Ting cannot read."
+        case .accessibilityFailure(let code): "Accessibility failed for the active application (error \(code))."
         }
     }
 }
@@ -46,6 +73,23 @@ enum WindowCoordinates {
     }
 }
 
+/// The Accessibility calls of window commands; tests replace them.
+struct WindowAccessibilityAPI: Sendable {
+    var copyAttribute: @Sendable (AXUIElement, String) -> (AXError, CFTypeRef?) = { element, name in
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return (error, value)
+    }
+    var isSettable: @Sendable (AXUIElement, String) -> (AXError, Bool) = { element, name in
+        var settable = DarwinBoolean(false)
+        let error = AXUIElementIsAttributeSettable(element, name as CFString, &settable)
+        return (error, settable.boolValue)
+    }
+    var setAttribute: @Sendable (AXUIElement, String, CFTypeRef) -> AXError = {
+        AXUIElementSetAttributeValue($0, $1 as CFString, $2)
+    }
+}
+
 /// Moves the focused window through the public macOS Accessibility API.
 ///
 /// Only the permission check, the frontmost app and the display layout are read on the main
@@ -55,7 +99,20 @@ enum WindowCoordinates {
 /// Ting by calling AppKit directly, which must happen on the main thread.
 @MainActor
 final class WindowManager: WindowManaging {
-    private let worker = WindowAccessibilityWorker()
+    private let worker: WindowAccessibilityWorker
+    private let gate: AppReplacementGate
+    private let isTrusted: () -> Bool
+    private let frontmostPID: () -> pid_t?
+
+    /// The defaults act on this Mac; tests pass their own.
+    init(gate: AppReplacementGate = .shared, api: WindowAccessibilityAPI = WindowAccessibilityAPI(),
+         isTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
+         frontmostPID: @escaping () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }) {
+        worker = WindowAccessibilityWorker(gate: gate, api: api)
+        self.gate = gate
+        self.isTrusted = isTrusted
+        self.frontmostPID = frontmostPID
+    }
 
     /// Ting's own windows are AppKit windows of this process: move them on the main thread.
     nonisolated static func runsOnMainThread(pid: pid_t) -> Bool {
@@ -63,11 +120,11 @@ final class WindowManager: WindowManaging {
     }
 
     func run(_ command: WindowCommand, gap: Double, respectStageManager: Bool) async throws {
-        guard AXIsProcessTrusted() else { throw WindowManagementError.accessibility }
-        guard let app = NSWorkspace.shared.frontmostApplication else {
-            throw WindowManagementError.noFocusedApplication
-        }
-        let pid = app.processIdentifier
+        // First: a replaced Ting must restart, whatever macOS says about its permission.
+        try gate.require(WindowManagementError.restartRequired)
+        guard isTrusted() else { throw WindowManagementError.accessibility }
+        try await gate.settle()
+        guard let pid = frontmostPID() else { throw WindowManagementError.noFocusedApplication }
         let stageManager = respectStageManager && command != .restore ? StageManagerLayout.current : nil
         let displays = NSScreen.screens.map { screen in
             WindowDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame)
@@ -108,17 +165,35 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
     /// Saved frames kept for `restore`; beyond this the oldest are forgotten.
     static let restoreLimit = 64
 
+    private let gate: AppReplacementGate
+    private let api: WindowAccessibilityAPI
     private let lock = NSLock()
     private var restoreFrames: [WindowIdentity: CGRect] = [:]
     private var restoreOrder: [WindowIdentity] = []
 
+    init(gate: AppReplacementGate = .shared, api: WindowAccessibilityAPI = WindowAccessibilityAPI()) {
+        self.gate = gate
+        self.api = api
+    }
+
     func run(_ command: WindowCommand, gap: Double, pid: pid_t, displays: [WindowDisplay]) throws {
+        try reportingReplacement { try move(command, gap: gap, pid: pid, displays: displays) }
+    }
+
+    /// Checks before the work and again when it fails: the files, never the failure itself, say
+    /// that Ting was replaced meanwhile, and then that is the reason to show.
+    private func reportingReplacement(_ work: () throws -> Void) throws {
+        try gate.require(WindowManagementError.restartRequired)
+        do { try work() } catch {
+            try gate.require(WindowManagementError.restartRequired)
+            throw error
+        }
+    }
+
+    private func move(_ command: WindowCommand, gap: Double, pid: pid_t, displays: [WindowDisplay]) throws {
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
-        guard let window = element(application, kAXFocusedWindowAttribute)
-                ?? element(application, kAXMainWindowAttribute) else {
-            throw WindowManagementError.noFocusedWindow
-        }
+        let window = try commandWindow(of: application)
         AXUIElementSetMessagingTimeout(window, Self.messagingTimeout)
         let identity = WindowIdentity(pid: pid, elementHash: Int(CFHash(window)))
         let accessibilityFrame = try frame(of: window)
@@ -184,13 +259,27 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
     /// clamped inside `visibleFrame` (`WindowGeometry.fittedOrigin`, no gap).
     func place(_ window: AXUIElement, pid: pid_t, appKitFrame: CGRect, visibleFrame: CGRect,
                primaryTop: CGFloat) throws {
-        let application = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
-        AXUIElementSetMessagingTimeout(window, Self.messagingTimeout)
-        if attribute(window, kAXMinimizedAttribute) as? Bool == true {
-            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        try reportingReplacement {
+            let application = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
+            AXUIElementSetMessagingTimeout(window, Self.messagingTimeout)
+            if isOn(kAXMinimizedAttribute, of: window) { _ = try set(kAXMinimizedAttribute, of: window, to: kCFBooleanFalse) }
+            try setFrame(appKitFrame, of: window, in: application, primaryTop: primaryTop, layout: (visibleFrame, 0))
         }
-        try setFrame(appKitFrame, of: window, in: application, primaryTop: primaryTop, layout: (visibleFrame, 0))
+    }
+
+    /// The focused window, or the main window of an app that has no focused one. "No window" only
+    /// when the app says so for both; a failed read is reported as what it is.
+    private func commandWindow(of application: AXUIElement) throws -> AXUIElement {
+        var focusedFailure: WindowManagementError?
+        do {
+            if let window = try element(application, kAXFocusedWindowAttribute) { return window }
+        } catch let error as WindowManagementError {
+            if error.concernsWholeApp { throw error }
+            focusedFailure = error
+        }
+        if let window = try element(application, kAXMainWindowAttribute) { return window }
+        throw focusedFailure ?? .noFocusedWindow
     }
 
     private func savedFrame(for identity: WindowIdentity) -> CGRect? {
@@ -218,11 +307,12 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
     }
 
     private func frame(of window: AXUIElement) throws -> CGRect {
-        guard let positionValue = attribute(window, kAXPositionAttribute),
-              let sizeValue = attribute(window, kAXSizeAttribute),
-              CFGetTypeID(positionValue) == AXValueGetTypeID(),
-              CFGetTypeID(sizeValue) == AXValueGetTypeID() else {
+        guard let positionValue = try attribute(window, kAXPositionAttribute),
+              let sizeValue = try attribute(window, kAXSizeAttribute) else {
             throw WindowManagementError.frameUnavailable
+        }
+        guard CFGetTypeID(positionValue) == AXValueGetTypeID(), CFGetTypeID(sizeValue) == AXValueGetTypeID() else {
+            throw WindowManagementError.invalidResponse
         }
         let positionAXValue = unsafeDowncast(positionValue, to: AXValue.self)
         let sizeAXValue = unsafeDowncast(sizeValue, to: AXValue.self)
@@ -230,7 +320,7 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
         var size = CGSize.zero
         guard AXValueGetValue(positionAXValue, .cgPoint, &position),
               AXValueGetValue(sizeAXValue, .cgSize, &size) else {
-            throw WindowManagementError.frameUnavailable
+            throw WindowManagementError.invalidResponse
         }
         return CGRect(origin: position, size: size)
     }
@@ -243,8 +333,8 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
 
     private func setFrame(_ appKitFrame: CGRect, of window: AXUIElement, in application: AXUIElement,
                           primaryTop: CGFloat, layout: (visibleFrame: CGRect, gap: Double)? = nil) throws {
-        guard isSettable(kAXPositionAttribute, on: window) else { throw WindowManagementError.windowCannotMove }
-        guard isSettable(kAXSizeAttribute, on: window) else { throw WindowManagementError.windowCannotResize }
+        guard try isSettable(kAXPositionAttribute, on: window) else { throw WindowManagementError.windowCannotMove }
+        guard try isSettable(kAXSizeAttribute, on: window) else { throw WindowManagementError.windowCannotResize }
         let accessibilityFrame = WindowCoordinates.accessibilityRect(from: appKitFrame, primaryTop: primaryTop)
         var position = accessibilityFrame.origin
         var size = accessibilityFrame.size
@@ -252,22 +342,19 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
               let sizeValue = AXValueCreate(.cgSize, &size) else {
             throw WindowManagementError.operationFailed
         }
-        let enhanced = attribute(application, Self.enhancedUserInterface) as? Bool == true
-        if enhanced {
-            AXUIElementSetAttributeValue(application, Self.enhancedUserInterface as CFString, kCFBooleanFalse)
-        }
+        let enhanced = isOn(Self.enhancedUserInterface, of: application)
+        if enhanced { _ = try set(Self.enhancedUserInterface, of: application, to: kCFBooleanFalse) }
         defer {
-            if enhanced {
-                AXUIElementSetAttributeValue(application, Self.enhancedUserInterface as CFString, kCFBooleanTrue)
-            }
+            // Without the check of `set`: the app gets its own setting back even when Ting was just replaced.
+            if enhanced { _ = api.setAttribute(application, Self.enhancedUserInterface, kCFBooleanTrue) }
         }
         // Resize first so the window does not straddle two displays at its old size, move, then resize
         // again: macOS may have limited the size while the window was on the other display.
         var actualAX: CGRect?
         for attempt in 0..<2 {
-            guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue) == .success,
-                  AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue) == .success,
-                  AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue) == .success else {
+            guard try set(kAXSizeAttribute, of: window, to: sizeValue),
+                  try set(kAXPositionAttribute, of: window, to: positionValue),
+                  try set(kAXSizeAttribute, of: window, to: sizeValue) else {
                 throw WindowManagementError.operationFailed
             }
             // An app may keep a slightly different size (a terminal rounds to its cells): that is
@@ -286,7 +373,7 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
             if fitted != actual {
                 var fittedPosition = WindowCoordinates.accessibilityRect(from: cgRect(fitted), primaryTop: primaryTop).origin
                 guard let value = AXValueCreate(.cgPoint, &fittedPosition),
-                      AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success else {
+                      try set(kAXPositionAttribute, of: window, to: value) else {
                     throw WindowManagementError.operationFailed
                 }
             }
@@ -298,19 +385,37 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
             && abs(lhs.width - rhs.width) <= frameTolerance && abs(lhs.height - rhs.height) <= frameTolerance
     }
 
-    private func isSettable(_ name: String, on element: AXUIElement) -> Bool {
-        var settable = DarwinBoolean(false)
-        return AXUIElementIsAttributeSettable(element, name as CFString, &settable) == .success && settable.boolValue
+    /// Every change goes through here, so nothing is changed once Ting was replaced. False when the
+    /// app did not take the value.
+    private func set(_ name: String, of element: AXUIElement, to value: CFTypeRef) throws -> Bool {
+        try gate.require(WindowManagementError.restartRequired)
+        let error = api.setAttribute(element, name, value)
+        if error == .apiDisabled { throw WindowManagementError.accessDenied }
+        return error == .success
     }
 
-    private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
-        return value
+    /// False also for an attribute the element does not have.
+    private func isSettable(_ name: String, on element: AXUIElement) throws -> Bool {
+        let (error, settable) = api.isSettable(element, name)
+        if let failure = WindowManagementError(error) { throw failure }
+        return error == .success && settable
     }
 
-    private func element(_ element: AXUIElement, _ name: String) -> AXUIElement? {
-        guard let value = attribute(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    /// Nil when the element has no such value; a failed read throws.
+    private func attribute(_ element: AXUIElement, _ name: String) throws -> CFTypeRef? {
+        let (error, value) = api.copyAttribute(element, name)
+        if let failure = WindowManagementError(error) { throw failure }
+        return error == .success ? value : nil
+    }
+
+    /// An optional switch: off when it cannot be read.
+    private func isOn(_ name: String, of element: AXUIElement) -> Bool {
+        (try? attribute(element, name)) as? Bool == true
+    }
+
+    private func element(_ element: AXUIElement, _ name: String) throws -> AXUIElement? {
+        guard let value = try attribute(element, name) else { return nil }
+        guard CFGetTypeID(value) == AXUIElementGetTypeID() else { throw WindowManagementError.invalidResponse }
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 

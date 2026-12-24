@@ -90,6 +90,8 @@ final class WindowSwitchState {
     private(set) var selection: Int?
     /// Ting has no Accessibility: the panel explains it instead of a list.
     var needsAccess = false
+    /// Ting.app was replaced (#137): the panel asks to restart instead of a list.
+    var needsRestart = false
     /// Apps are still answering.
     var isLoading = false
     var isOpen = false
@@ -126,6 +128,7 @@ final class WindowSwitchState {
         query = ""
         isLoading = false
         needsAccess = false
+        needsRestart = false
     }
 
     private func refilter(keepSelection: Bool) {
@@ -148,6 +151,7 @@ final class WindowSwitchController: NSObject {
     let state = WindowSwitchState()
     let access: AccessibilityAccess
     private let source: OpenWindowsSource
+    private let gate: AppReplacementGate
     private let presentsWindow: Bool
     private var panel: WindowSwitchPanel?
     private var collection: Task<Void, Never>?
@@ -155,6 +159,10 @@ final class WindowSwitchController: NSObject {
     private var observers: [NSObjectProtocol] = []
     /// The button of the Accessibility explanation: shows Ting's Accessibility window.
     var onRequestAccess: (() -> Void)?
+    /// The button of the restart explanation.
+    var onRestart: (() -> Void)?
+    /// A chosen window was not switched to.
+    var onSwitchError: ((Error) -> Void)?
     /// ⌘, in the panel.
     var onOpenSettings: (() -> Void)?
     /// The gear or ⌘K: the actions menu over the panel.
@@ -171,7 +179,9 @@ final class WindowSwitchController: NSObject {
                                  onDismiss: { [weak self] in self?.close() })
     }
 
-    init(source: OpenWindowsSource, access: AccessibilityAccess, presentsWindow: Bool = true) {
+    init(source: OpenWindowsSource, access: AccessibilityAccess, presentsWindow: Bool = true,
+         gate: AppReplacementGate = .shared) {
+        self.gate = gate
         self.source = source
         self.access = access
         self.presentsWindow = presentsWindow
@@ -201,6 +211,11 @@ final class WindowSwitchController: NSObject {
         state.reset()
         state.isOpen = true
         if presentsWindow { show() }
+        // Before the permission: it is not what a replaced Ting lacks.
+        if gate.check() {
+            state.needsRestart = true
+            return
+        }
         access.refresh()
         if access.isTrusted {
             load()
@@ -257,7 +272,9 @@ final class WindowSwitchController: NSObject {
         // Resolve before close(): it forgets the elements the switch needs.
         let switchToWindow = source.switcher(for: window)
         close()
-        return Task { await switchToWindow() }
+        return Task { [weak self] in
+            do { try await switchToWindow() } catch { self?.onSwitchError?(error) }
+        }
     }
 
     private func load() {
@@ -269,8 +286,20 @@ final class WindowSwitchController: NSObject {
                 guard let self, self.isOpen else { return }
                 self.state.setWindows(windows)
             }
-            self?.state.isLoading = false
+            guard let self, self.isOpen, !Task.isCancelled else { return }
+            self.state.isLoading = false
+            // Ting was replaced while apps answered: their list may be incomplete.
+            if self.gate.check() {
+                self.state.reset()
+                self.state.needsRestart = true
+            }
         }
+    }
+
+    /// The button of the restart explanation.
+    func restart() {
+        close()
+        onRestart?()
     }
 
     private func startWatchingAccess() {
@@ -342,6 +371,7 @@ final class WindowSwitchController: NSObject {
                                     onChoose: { [weak self] index in self?.choose(index) },
                                     onDismiss: { [weak self] in self?.close() },
                                     onRequestAccess: { [weak self] in self?.requestAccess() },
+                                    onRestart: { [weak self] in self?.restart() },
                                     onShowActions: { [weak self] in self?.onShowActions?() })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []

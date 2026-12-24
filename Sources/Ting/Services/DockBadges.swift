@@ -84,10 +84,17 @@ actor DockBadges {
 
     private var apps: [String: App] = [:]
     private var dockPID: pid_t?
+    private let gate: AppReplacementGate
+
+    init(gate: AppReplacementGate = .shared) { self.gate = gate }
+
     private static let unavailable = WidgetError("Dock unavailable", category: .dockUnavailable)
 
     func read(_ ids: Set<String>) async throws -> [String: Data] {
         try Task.checkCancellation()
+        // Ting must restart (#137): leave the Dock alone. The state stays the same at every poll,
+        // so nothing is reported again; the restart prompt says what to do.
+        try gate.require(Self.unavailable)
         guard AccessibilityPermission.isTrusted else {
             throw WidgetError("Dock badges require Accessibility", category: .accessibilityRequired)
         }
@@ -113,6 +120,7 @@ actor DockBadges {
             try Task.checkCancellation()
             visited += 1
             guard visited <= 512, ContinuousClock.now < deadline else { throw Self.unavailable }
+            try gate.require(Self.unavailable)
             AXUIElementSetMessagingTimeout(node, 0.25)
             var values: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(node, keys, [], &values) == .success,

@@ -109,6 +109,8 @@ See the [micro-app format and examples](docs/micro-apps/FORMAT.md). Review a fil
 
 A downloaded copy checks for updates with [Sparkle](https://sparkle-project.org); choose **Ting › Check for Updates…** in Ting's menu to check now. A Homebrew-installed copy updates only when you choose **Ting › Update Ting via Homebrew…** from the menu or Settings. Both update methods keep your settings and shortcuts.
 
+When something else replaces Ting while it runs, such as `brew upgrade` in a terminal, macOS stops answering the Accessibility requests of the running copy. Ting then asks once to restart. With **Later** it goes on, but window commands, layouts, Switch Window, pasting and key presses report that Ting needs to restart; choose **Restart Ting** in Ting's menu at any time. You do not need to allow Accessibility again.
+
 To uninstall a Homebrew copy, turn off launch at login, quit Ting, then run:
 
 ```sh

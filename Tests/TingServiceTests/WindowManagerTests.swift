@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import XCTest
 import TingCore
 @testable import Ting
@@ -124,5 +125,172 @@ final class WindowManagerTests: XCTestCase {
         }
         XCTAssertEqual(model.windowHotkeyProblem(.maximize), "Already used by another app.")
         XCTAssertTrue(model.needsAttention)
+    }
+
+    // MARK: Accessibility answers (#137)
+
+    private let displays = [WindowDisplay(frame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                                          visibleFrame: CGRect(x: 0, y: 0, width: 1000, height: 800))]
+
+    private func run(_ ax: FakeAX, _ command: WindowCommand = .leftHalf) -> WindowManagementError? {
+        do {
+            try WindowAccessibilityWorker(gate: FakeAppOnDisk().gate, api: ax.api)
+                .run(command, gap: 0, pid: FakeAX.pid, displays: displays)
+            return nil
+        } catch { return error as? WindowManagementError }
+    }
+
+    func testAFocusedWindowMovesAndTheMainWindowStandsInForAMissingOne() {
+        let ax = FakeAX()
+        XCTAssertNil(run(ax))
+        XCTAssertEqual(ax.frame, CGRect(x: 0, y: 0, width: 500, height: 800))
+        XCTAssertFalse(ax.reads.contains(kAXMainWindowAttribute))
+        // Absent, unsupported, or unreadable for a reason of that attribute alone.
+        for answer in [FakeAX.Answer.error(.noValue), .error(.attributeUnsupported), .error(.failure), .value("text" as CFString)] {
+            let ax = FakeAX()
+            ax.answers[kAXFocusedWindowAttribute] = answer
+            XCTAssertNil(run(ax), "\(answer)")
+            XCTAssertEqual(ax.frame, CGRect(x: 0, y: 0, width: 500, height: 800))
+        }
+    }
+
+    func testNoWindowIsReportedOnlyWhenTheAppSaysSo() {
+        for error in [AXError.noValue, .attributeUnsupported] {
+            let ax = FakeAX()
+            ax.answers = [kAXFocusedWindowAttribute: .error(error), kAXMainWindowAttribute: .error(error)]
+            XCTAssertEqual(run(ax), .noFocusedWindow)
+        }
+        // The focused window is unknown, not absent.
+        let ax = FakeAX()
+        ax.answers = [kAXFocusedWindowAttribute: .error(.failure), kAXMainWindowAttribute: .error(.noValue)]
+        XCTAssertEqual(run(ax), .accessibilityFailure(AXError.failure.rawValue))
+        ax.answers = [kAXFocusedWindowAttribute: .error(.noValue), kAXMainWindowAttribute: .error(.invalidUIElement)]
+        XCTAssertEqual(run(ax), .accessibilityFailure(AXError.invalidUIElement.rawValue))
+    }
+
+    func testARefusalAndAMissingAnswerAreReportedAsSuch() {
+        for (error, expected) in [(AXError.apiDisabled, WindowManagementError.accessDenied), (.cannotComplete, .notResponding)] {
+            for name in [kAXFocusedWindowAttribute, kAXPositionAttribute, kAXSizeAttribute] {
+                let ax = FakeAX()
+                ax.answers[name] = .error(error)
+                XCTAssertEqual(run(ax), expected, name)
+                XCTAssertEqual(ax.sets, [])
+                XCTAssertFalse(ax.reads.contains(kAXMainWindowAttribute), "the app would answer the same again")
+            }
+        }
+    }
+
+    func testMalformedAnswersAreNotAMissingWindow() {
+        let ax = FakeAX()
+        ax.answers = [kAXFocusedWindowAttribute: .value("text" as CFString), kAXMainWindowAttribute: .error(.noValue)]
+        XCTAssertEqual(run(ax), .invalidResponse)
+        for name in [kAXPositionAttribute, kAXSizeAttribute] {
+            var range = CFRange(location: 0, length: 1)
+            for value in ["text" as CFString, AXValueCreate(.cfRange, &range)!] as [CFTypeRef] {
+                let ax = FakeAX()
+                ax.answers[name] = .value(value)
+                XCTAssertEqual(run(ax), .invalidResponse, name)
+            }
+            let ax = FakeAX()
+            ax.answers[name] = .error(.noValue)
+            XCTAssertEqual(run(ax), .frameUnavailable, "a missing value stays what it was")
+        }
+    }
+
+    func testAFailedSettableCheckIsNotAFixedWindow() {
+        for (name, fixed) in [(kAXPositionAttribute, WindowManagementError.windowCannotMove), (kAXSizeAttribute, .windowCannotResize)] {
+            let cases: [(AXError, Bool, WindowManagementError)] = [
+                (.success, false, fixed), (.attributeUnsupported, false, fixed), (.noValue, false, fixed),
+                (.apiDisabled, false, .accessDenied), (.cannotComplete, false, .notResponding),
+                (.illegalArgument, false, .accessibilityFailure(AXError.illegalArgument.rawValue)),
+            ]
+            for (error, settable, expected) in cases {
+                let ax = FakeAX()
+                ax.settable[name] = (error, settable)
+                XCTAssertEqual(run(ax), expected, "\(name) \(error.rawValue)")
+                XCTAssertEqual(ax.sets, [])
+            }
+        }
+    }
+
+    func testAFailedMoveAndRestoreBehaveAsBefore() throws {
+        let ax = FakeAX()
+        ax.setErrors[kAXPositionAttribute] = .failure
+        XCTAssertEqual(run(ax), .operationFailed)
+        ax.setErrors[kAXPositionAttribute] = .apiDisabled
+        XCTAssertEqual(run(ax), .accessDenied)
+        XCTAssertEqual(run(FakeAX(), .restore), .noRestoreFrame)
+
+        let moved = FakeAX()
+        let worker = WindowAccessibilityWorker(gate: FakeAppOnDisk().gate, api: moved.api)
+        try worker.run(.maximize, gap: 0, pid: FakeAX.pid, displays: displays)
+        XCTAssertEqual(moved.frame, CGRect(x: 0, y: 0, width: 1000, height: 800))
+        try worker.run(.restore, gap: 0, pid: FakeAX.pid, displays: displays)
+        XCTAssertEqual(moved.frame, FakeAX.startFrame)
+    }
+
+    func testPermissionAndAMissingAppAreReportedAsBefore() async {
+        func error(trusted: Bool, pid: pid_t?) async -> WindowManagementError? {
+            let manager = WindowManager(gate: FakeAppOnDisk().gate, api: FakeAX().api, isTrusted: { trusted }, frontmostPID: { pid })
+            do { try await manager.run(.leftHalf, gap: 0, respectStageManager: false); return nil } catch { return error as? WindowManagementError }
+        }
+        let denied = await error(trusted: false, pid: FakeAX.pid), noApp = await error(trusted: true, pid: nil)
+        XCTAssertEqual(denied, .accessibility)
+        XCTAssertEqual(noApp, .noFocusedApplication)
+    }
+}
+
+/// One app with one window, answering without Accessibility.
+final class FakeAX: @unchecked Sendable {
+    enum Answer { case value(CFTypeRef), error(AXError) }
+
+    static let pid: pid_t = 999_999
+    static let startFrame = CGRect(x: 100, y: 100, width: 400, height: 300)
+
+    private let lock = NSRecursiveLock()
+    /// In Accessibility coordinates.
+    private(set) var frame = FakeAX.startFrame
+    private(set) var reads: [String] = []
+    private(set) var sets: [String] = []
+    /// Replace the ordinary answers, by attribute.
+    var answers: [String: Answer] = [:]
+    var settable: [String: (AXError, Bool)] = [:]
+    var setErrors: [String: AXError] = [:]
+    /// Runs before every read and every change.
+    var onCall: (() -> Void)?
+
+    var api: WindowAccessibilityAPI {
+        WindowAccessibilityAPI(copyAttribute: { [self] _, name in copy(name) },
+                               isSettable: { [self] _, name in lock.withLock { settable[name] ?? (.success, true) } },
+                               setAttribute: { [self] _, name, value in set(name, value) })
+    }
+
+    private func copy(_ name: String) -> (AXError, CFTypeRef?) {
+        lock.withLock {
+            reads.append(name)
+            onCall?()
+            switch answers[name] {
+            case .value(let value): return (.success, value)
+            case .error(let error): return (error, nil)
+            case nil: break
+            }
+            switch name {
+            case kAXFocusedWindowAttribute, kAXMainWindowAttribute: return (.success, AXUIElementCreateApplication(Self.pid + 1))
+            case kAXPositionAttribute: return (.success, AXValueCreate(.cgPoint, &frame.origin))
+            case kAXSizeAttribute: return (.success, AXValueCreate(.cgSize, &frame.size))
+            default: return (.noValue, nil)
+            }
+        }
+    }
+
+    private func set(_ name: String, _ value: CFTypeRef) -> AXError {
+        lock.withLock {
+            sets.append(name)
+            onCall?()
+            if let error = setErrors[name] { return error }
+            if name == kAXPositionAttribute { AXValueGetValue(value as! AXValue, .cgPoint, &frame.origin) }
+            if name == kAXSizeAttribute { AXValueGetValue(value as! AXValue, .cgSize, &frame.size) }
+            return .success
+        }
     }
 }

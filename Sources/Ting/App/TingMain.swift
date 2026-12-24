@@ -25,6 +25,8 @@ enum TingMain {
             // Only the progress window of a Homebrew update, from the copy in its run folder; never returns.
             HomebrewLaunch.runViewerIfRequested(app: .ting, theme: .ting)
         }
+        // Remember which copy of Ting.app this process runs, before anything can replace it (#137).
+        _ = AppReplacementGate.shared
         TingApp.main()
     }
 

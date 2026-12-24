@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel.shared
     private var widga: WidgaController?
     private var statusItem: StatusItemController?
+    private lazy var restartPrompt = RestartPromptController(monitor: model.replacement)
     private lazy var welcome = WelcomeWindowController(model: model)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -38,10 +39,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.needsLeader { welcome.show() } else if model.config.leaders.isEmpty { SettingsOpener.open() }
         // Started by the Homebrew update helper: show the command, the output and the result of that run.
         HomebrewLaunch.showResultIfRequested(app: .ting, theme: .ting)
+        model.replacement.onShowPrompt = { [weak self] in self?.restartPrompt.show(activate: $0) }
+        model.replacement.onHidePrompt = { [weak self] in self?.restartPrompt.close() }
+        model.replacement.start()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if !model.scratchpad.file.flush(), !quitsWithoutNotes() { return .terminateCancel }
+        if !model.scratchpad.file.flush(), !quitsWithoutNotes() {
+            // After this answer: a prompt must not come up inside the quit that AppKit is cancelling.
+            Task { @MainActor [model] in model.replacement.terminationCancelled() }
+            return .terminateCancel
+        }
         widga?.shutdown()
         widga = nil
         model.clipbawd.finishStorage { [model] in

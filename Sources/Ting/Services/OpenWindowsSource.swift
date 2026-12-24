@@ -23,11 +23,12 @@ protocol OpenWindowsSource: AnyObject {
 }
 
 /// A resolved switch to one window; it keeps what it needs, so `forget()` does not affect it.
-typealias WindowSwitchAction = @MainActor () async -> Void
+/// Throws when nothing was switched because Ting must restart (#137).
+typealias WindowSwitchAction = @MainActor () async throws -> Void
 
 extension OpenWindowsSource {
     /// Resolves and runs the switch at once.
-    func switchTo(_ window: OpenWindow) async { await switcher(for: window)() }
+    func switchTo(_ window: OpenWindow) async throws { try await switcher(for: window)() }
 }
 
 extension OpenWindow {
@@ -85,6 +86,7 @@ final class SystemOpenWindows: OpenWindowsSource {
     private let deadline: Duration
     private let bringForward: @Sendable (AXElementBox) -> Bool
     private let activate: @MainActor (Int32) -> Void
+    private let gate: AppReplacementGate
     /// The Accessibility elements of the last collection, by pid, in the order of `OpenWindow.index`.
     /// Replaced by the next collection; they never leave this process.
     private var elements: [Int32: [AXElementBox]] = [:]
@@ -94,12 +96,13 @@ final class SystemOpenWindows: OpenWindowsSource {
          readScreen: (@Sendable () -> WindowSwitchScreen)? = nil,
          readApp: Reader? = nil, deadline: Duration = SystemOpenWindows.deadline,
          bringForward: (@Sendable (AXElementBox) -> Bool)? = nil,
-         activate: (@MainActor (Int32) -> Void)? = nil) {
+         activate: (@MainActor (Int32) -> Void)? = nil, gate: AppReplacementGate = .shared) {
+        self.gate = gate
         self.runningApps = runningApps ?? { SystemOpenWindows.regularApps() }
         self.readScreen = readScreen ?? { WindowListReader.screen() }
         self.readApp = readApp ?? { AXWindowReader.windows(of: $0, cancel: $1) }
         self.deadline = deadline
-        self.bringForward = bringForward ?? { AXWindowReader.bringForward($0) }
+        self.bringForward = bringForward ?? { AXWindowReader.bringForward($0, gate: gate) }
         self.activate = activate ?? { SystemOpenWindows.activate(pid: $0) }
     }
 
@@ -115,7 +118,7 @@ final class SystemOpenWindows: OpenWindowsSource {
 
     func windows() -> AsyncStream<[OpenWindow]> {
         let apps = runningApps()
-        let readScreen = readScreen, readApp = readApp
+        let readScreen = readScreen, readApp = readApp, gate = gate
         let queue = Self.readers
         let cancel = WindowReadCancellation()
         elements = [:]
@@ -136,6 +139,8 @@ final class SystemOpenWindows: OpenWindowsSource {
                 if !Task.isCancelled, !cancel.isCancelled {
                     for app in apps {
                         queue.async {
+                            // A replaced Ting asks no app: the list explains the restart when the collection ends.
+                            if gate.check() { cancel.cancel(); feed.finish() }
                             guard !cancel.isCancelled, let answer = readApp(app, cancel), !cancel.isCancelled else { return }
                             feed.yield(answer)
                         }
@@ -165,10 +170,14 @@ final class SystemOpenWindows: OpenWindowsSource {
     /// Takes the window's element now, while the collection still holds it.
     func switcher(for window: OpenWindow) -> WindowSwitchAction {
         let box = window.isOnOtherSpace ? nil : elements[window.pid].flatMap { $0.indices.contains(window.index) ? $0[window.index] : nil }
-        let bringForward = bringForward, activate = activate, pid = window.pid
+        let bringForward = bringForward, activate = activate, pid = window.pid, gate = gate
         return {
+            try gate.require(WindowManagementError.restartRequired)
             if let box {
-                _ = await Task.detached(priority: .userInitiated) { bringForward(box) }.value
+                try await gate.settle()
+                try gate.require(WindowManagementError.restartRequired)
+                let raised = await Task.detached(priority: .userInitiated) { bringForward(box) }.value
+                if !raised { try gate.require(WindowManagementError.restartRequired) }
             }
             activate(pid)
         }
@@ -289,14 +298,17 @@ enum AXWindowReader {
     /// Unminimizes, makes main and raises the window. False when it has gone (closed since the
     /// list was read); the caller activates the app either way.
     @discardableResult
-    nonisolated static func bringForward(_ box: AXElementBox) -> Bool {
+    nonisolated static func bringForward(_ box: AXElementBox, gate: AppReplacementGate = .shared) -> Bool {
         let window = box.element
         AXUIElementSetMessagingTimeout(window, WindowAccessibilityWorker.messagingTimeout)
         guard string(window, kAXRoleAttribute) == kAXWindowRole as String else { return false }
         if bool(window, kAXMinimizedAttribute) == true {
+            guard !gate.check() else { return false }
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }
+        guard !gate.check() else { return false }
         AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        guard !gate.check() else { return false }
         return AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success
     }
 

@@ -97,6 +97,8 @@ final class AppModel {
     @ObservationIgnored private let windowManager: WindowManaging
     /// Captures and restores saved window layouts.
     @ObservationIgnored let windowLayouts: WindowLayoutService
+    /// Whether Ting.app was replaced under this process, and the restart (#137).
+    @ObservationIgnored let replacement: AppReplacementMonitor
     /// Every toast: the ordinary notifications and the capsule of a `running_panel: toast` micro-app run.
     @ObservationIgnored private let toast: AppToasts
     /// Internal for tests that drive Launcha's callbacks.
@@ -186,20 +188,24 @@ final class AppModel {
          openWindows: OpenWindowsSource? = nil, galleryClient: GalleryClient? = nil, accessibilityCheck: (() -> Bool)? = nil,
          layoutService: WindowLayoutService? = nil, openAIChat: OpenAIChatSession? = nil, poppa: PoppaShow? = nil,
          toastPresenter: ToastPresenting? = nil, microAppFlow: MicroAppFlowController? = nil,
-         widgetApprovals: WidgetApprovalPresenting? = nil, launchaServices: LaunchaModel.ServiceFactory? = nil) {
+         widgetApprovals: WidgetApprovalPresenting? = nil, launchaServices: LaunchaModel.ServiceFactory? = nil,
+         replacement: AppReplacementMonitor? = nil) {
         self.presentsWindows = presentsWindows
+        let replacement = replacement ?? AppReplacementMonitor.shared
+        self.replacement = replacement
+        let gate = replacement.gate
         openAIChatSession = openAIChat
         // Tests (no windows) never read the keyboards or ask for Input Monitoring.
         makeExtendedKeys = extendedKeys ?? (presentsWindows ? { HIDKeyMonitor() } : { nil })
-        self.windowManager = windowManager ?? WindowManager()
+        self.windowManager = windowManager ?? WindowManager(gate: gate)
         windowLayouts = layoutService
-            ?? WindowLayoutService(system: presentsWindows ? MacWindowLayoutSystem() : NoWindowLayoutSystem())
+            ?? WindowLayoutService(system: presentsWindows ? MacWindowLayoutSystem() : NoWindowLayoutSystem(), gate: gate)
         let accessCheck = accessibilityCheck ?? { AccessibilityPermission.isTrusted }
         let access = AccessibilityAccess(check: accessCheck)
         self.accessibility = AccessibilityWindowController(access: access, presentsWindow: presentsWindows)
         // Tests (no windows) never read the person's windows.
-        let windowSource = openWindows ?? (presentsWindows ? SystemOpenWindows() : NoOpenWindows())
-        windowSwitch = WindowSwitchController(source: windowSource, access: access, presentsWindow: presentsWindows)
+        let windowSource = openWindows ?? (presentsWindows ? SystemOpenWindows(gate: gate) : NoOpenWindows())
+        windowSwitch = WindowSwitchController(source: windowSource, access: access, presentsWindow: presentsWindows, gate: gate)
         // In tests the main bundle is the test runner.
         let galleryVersion = presentsWindows ? AgentPromptSource.version(bundle: .main) : TingVersion.marketing
         gallery = GalleryController(
@@ -264,7 +270,7 @@ final class AppModel {
             shortcuts: listShortcuts,
             // Tests (no windows) never read the person's running apps.
             runningAppIDs: presentsWindows ? { LaunchaModel.runningAppIDs() } : { LaunchaRunningApps() },
-            windows: windowSource, windowsAccess: accessCheck, makeServices: launchaServices)
+            windows: windowSource, windowsAccess: { !gate.check() && accessCheck() }, makeServices: launchaServices)
         launcha = LaunchaController(model: launchaModel, presentsWindow: presentsWindows)
         launchaModel.onToggleWidget = { [weak self] id in self?.activateWidgetFromLauncha(id) }
         launcha.onBeginShortcutRecording = { [weak self] owner in self?.beginHotkeyRecording(owner) }
@@ -286,6 +292,10 @@ final class AppModel {
         gallery.onOpenURL = { NSWorkspace.shared.open($0) }
         gallery.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .microApps) }
         windowSwitch.onRequestAccess = { [weak self] in self?.accessibility.show() }
+        windowSwitch.onRestart = { [replacement] in replacement.restart() }
+        let switchError: (Error) -> Void = { [weak self] in self?.toast.show($0.localizedDescription, kind: .error) }
+        windowSwitch.onSwitchError = switchError
+        launchaModel.onWindowSwitchError = switchError
         windowSwitch.onOpenSettings = { [weak self] in self?.openSettingsFromLauncher(page: .windows) }
         windowSwitch.onShowActions = { [weak self] in self?.showPanelActions(.windowSwitch) }
         windowLayouts.onToast = { [weak self] message in self?.toast.show(message, kind: .warning) }

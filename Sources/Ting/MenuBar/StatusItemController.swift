@@ -46,7 +46,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         statusItem?.isVisible = model.config.showMenuBarIcon
         let problem = model.needsAttention
         statusItem?.button?.appearsDisabled = !model.isLeaderActive
-        statusItem?.button?.toolTip = model.isPaused ? "Ting is paused"
+        statusItem?.button?.toolTip = model.replacement.restartRequired ? AppReplacementText.title
+            : model.isPaused ? "Ting is paused"
             : model.needsLeader ? "Ting: no leader key yet"
             : problem ? "Ting: needs attention" : "Ting: \(model.leaderDisplay)"
     }
@@ -84,6 +85,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         items.append(.separator())
         items.append(pauseItem())
         items.append(.separator())
+        if let restart = restartItem() { items.append(restart) }
         if let attention = attentionItem() { items.append(attention) }
         items.append(toolsItem())
         return items
@@ -91,6 +93,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if let restart = restartItem() {
+            menu.addItem(note(AppReplacementText.title, symbol: "exclamationmark.triangle"))
+            menu.addItem(restart)
+            menu.addItem(.separator())
+        }
         let leaderItem = NSMenuItem(title: "Leader: \(model.leaderDisplay)", action: nil, keyEquivalent: "")
         if model.needsLeader {
             leaderItem.title = "Leader: Not set — Choose…"
@@ -144,6 +151,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // Menu items auto-enable: without an action the item is disabled while paused.
         if model.isPaused { item.action = nil }
         return item
+    }
+
+    /// Restart Ting, while Ting.app was replaced under this process (#137); nil otherwise.
+    private func restartItem() -> NSMenuItem? {
+        model.replacement.offersRestart ? item("Restart Ting", #selector(restartTing)) : nil
     }
 
     private func pauseItem() -> NSMenuItem {
@@ -260,6 +272,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         AppActivation.activate()
         NSApp.orderFrontStandardAboutPanel(options: [.credits: AboutCredits.text()])
     }
+
+    @objc private func restartTing() { model.replacement.restart() }
 
     @objc private func quit() { NSApp.terminate(nil) }
 }

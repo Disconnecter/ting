@@ -483,6 +483,8 @@ final class LaunchaModel {
     @ObservationIgnored private var appliedHistory = 0
     @ObservationIgnored private var refreshLoop: Task<Void, Never>?
     @ObservationIgnored let windowSource: OpenWindowsSource
+    /// A chosen window was not switched to.
+    @ObservationIgnored var onWindowSwitchError: ((Error) -> Void)?
     /// Whether Ting may use Accessibility; read once per open, on the first typed query.
     @ObservationIgnored private let windowsAccess: () -> Bool
     /// The windows of this open, in memory only; dropped on close.
@@ -700,7 +702,7 @@ final class LaunchaModel {
             return nil
         case .window:
             // A switch is no launch: no history, no ranking.
-            await switchToWindow?()
+            do { try await switchToWindow?() } catch { onWindowSwitchError?(error) }
             return nil
         case .lowkeySite(let url):
             outcome = await opener.openLowkeySite(url, name: row.name)

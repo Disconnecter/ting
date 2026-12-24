@@ -29,6 +29,8 @@ struct MicroAppInputError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 
     static let accessibility = MicroAppInputError(message: MicroAppContextScripts.accessibilityMessage, needsAccessibility: true)
+    /// Ting.app was replaced (#137). Not `needsAccessibility`: the permission is fine.
+    static let restartRequired = MicroAppInputError(message: AppReplacementText.error)
 }
 
 extension Error {
@@ -50,6 +52,11 @@ final class MicroAppContextReader: MicroAppContextReading {
     var automationPermission: @Sendable (String) async -> OSStatus = { await MicroAppContextReader.askAutomation(bundleID: $0) }
     /// The running apps' bundle ids.
     var runningApps: @MainActor () -> [String] = { NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) }
+    /// Whether Ting may use Accessibility, and what it reads with it.
+    var isTrusted: @MainActor () -> Bool = { AXIsProcessTrusted() }
+    var selectedText: @MainActor (pid_t) -> String? = { MicroAppAccessibility.selectedText(pid: $0) }
+    var window: @MainActor (pid_t) -> (title: String, document: String) = { MicroAppAccessibility.window(pid: $0) }
+    private let gate: AppReplacementGate
     /// The selected text by ⌘C, when Accessibility gives none.
     private let copySelection: @MainActor (MicroAppTarget) async -> String?
     /// The browser that was active last, while Ting runs.
@@ -57,7 +64,8 @@ final class MicroAppContextReader: MicroAppContextReading {
     private nonisolated let center = NSWorkspace.shared.notificationCenter
     private nonisolated(unsafe) var observer: NSObjectProtocol?
 
-    init(copySelection: @escaping @MainActor (MicroAppTarget) async -> String?) {
+    init(gate: AppReplacementGate = .shared, copySelection: @escaping @MainActor (MicroAppTarget) async -> String?) {
+        self.gate = gate
         self.copySelection = copySelection
         observer = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
                                                                      object: nil, queue: .main) { [weak self] note in
@@ -80,15 +88,22 @@ final class MicroAppContextReader: MicroAppContextReading {
             context.set(.app, "path", target.path ?? "")
             context.set(.app, "pid", String(target.pid))
         }
-        if sources.contains(where: \.needsAccessibility) { try MicroAppAccessibility.require() }
+        if sources.contains(where: \.needsAccessibility) {
+            try MicroAppAccessibility.require(gate: gate, isTrusted: isTrusted())
+            try await gate.settle()
+            try gate.require(MicroAppInputError.restartRequired)
+        }
         // The selection first: it is what the person looked at, and ⌘C needs the app in front.
         if sources.contains(.selection), let target {
-            var text = MicroAppAccessibility.selectedText(pid: target.pid)
+            var text = selectedText(target.pid)
             if text?.isEmpty ?? true, let copied = await copySelection(target) { text = copied }
+            // An empty answer of a replaced Ting is no empty selection.
+            try gate.require(MicroAppInputError.restartRequired)
             context.set(.selection, "text", text ?? "")
         }
         if sources.contains(.window), let target {
-            let window = MicroAppAccessibility.window(pid: target.pid)
+            let window = self.window(target.pid)
+            try gate.require(MicroAppInputError.restartRequired)
             context.set(.window, "title", window.title)
             context.set(.window, "document", window.document)
         }
@@ -149,10 +164,12 @@ final class MicroAppContextReader: MicroAppContextReading {
 
 /// The Accessibility parts: the permission, the selected text and the front window of an app.
 enum MicroAppAccessibility {
-    /// Throws `MicroAppInputError.accessibility` when Ting may not use Accessibility. Ting's own
+    /// Throws `restartRequired` when Ting.app was replaced, whatever macOS says about the permission,
+    /// and `MicroAppInputError.accessibility` when Ting may not use Accessibility. Ting's own
     /// Accessibility window explains how to allow it, so the prompt of macOS is not shown.
-    static func require() throws {
-        guard AXIsProcessTrusted() else { throw MicroAppInputError.accessibility }
+    static func require(gate: AppReplacementGate, isTrusted: Bool) throws {
+        try gate.require(MicroAppInputError.restartRequired)
+        guard isTrusted else { throw MicroAppInputError.accessibility }
     }
 
     private static func application(_ pid: pid_t) -> AXUIElement {

@@ -195,7 +195,7 @@ final class WindowSwitchServiceTests: XCTestCase {
         XCTAssertEqual(system.broughtForward, [AXUIElementGetPidOf(RecordingSystemWindows.element(1))])
         XCTAssertEqual(system.activated, [RecordingSystemWindows.app.pid])
         // The next collection starts empty: a later switch to a gone window only activates its app.
-        await system.source.switchTo(switcher.state.windows.first ?? OpenWindow(
+        try await system.source.switchTo(switcher.state.windows.first ?? OpenWindow(
             pid: RecordingSystemWindows.app.pid, bundleID: nil, appName: "Editor", title: "Front", index: 0))
         XCTAssertEqual(system.broughtForward.count, 1)
         XCTAssertEqual(system.activated.count, 2)
@@ -307,7 +307,7 @@ final class WindowSwitchServiceTests: XCTestCase {
         release.signal()
         try await wait("hung reader saw the deadline") { sawCancel.isSet }
         // A window that is gone (no element kept) only activates its app; nothing crashes.
-        await source.switchTo(OpenWindow(pid: Int32.max - 7, bundleID: nil, appName: "Gone", title: "Gone", index: 3))
+        try await source.switchTo(OpenWindow(pid: Int32.max - 7, bundleID: nil, appName: "Gone", title: "Gone", index: 3))
         source.forget()
     }
 

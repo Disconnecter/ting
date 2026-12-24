@@ -119,6 +119,26 @@ final class LaunchaWindowsTests: XCTestCase {
         XCTAssertEqual(fixture.source.forgets, 1)
     }
 
+    /// A replaced Ting (#137) does not switch: launcha passes the reason on.
+    func testAWindowThatCannotBeSwitchedToReportsWhy() async throws {
+        @MainActor final class Refusing: OpenWindowsSource {
+            let window: OpenWindow
+            init(_ window: OpenWindow) { self.window = window }
+            func windows() -> AsyncStream<[OpenWindow]> { AsyncStream { $0.yield([window]); $0.finish() } }
+            func switcher(for window: OpenWindow) -> WindowSwitchAction { { throw WindowManagementError.restartRequired } }
+            func forget() {}
+        }
+        let model = try makeModel(source: Refusing(windows[7])).model
+        var errors: [String] = []
+        model.onWindowSwitchError = { errors.append($0.localizedDescription) }
+        model.open()
+        model.query = "inbox"
+        try await wait("the window row") { model.rows.contains { $0.id.hasPrefix("window:") } }
+        model.select(try XCTUnwrap(model.rows.first { $0.id.hasPrefix("window:") }).id)
+        _ = await model.activateSelection()
+        XCTAssertEqual(errors, [AppReplacementText.error])
+    }
+
     func testOtherLaunchaRowsComeBeforeWindowsAndTheCalculatorFirst() async throws {
         let fixture = try makeModel()
         let model = fixture.model

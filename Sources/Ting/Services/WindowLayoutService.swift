@@ -65,13 +65,15 @@ final class WindowLayoutService {
     private let sleep: (Duration) async -> Void
     private let launchWait: Duration
     private let ownBundleID: String?
+    private let gate: AppReplacementGate
 
     /// The defaults use the real clock; tests pass a clock whose `sleep` moves `now` at once.
     init(system: WindowLayoutSystem,
          now: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
          sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) },
          launchWait: Duration = WindowLayoutService.launchWait,
-         ownBundleID: String? = Bundle.main.bundleIdentifier) {
+         ownBundleID: String? = Bundle.main.bundleIdentifier, gate: AppReplacementGate = .shared) {
+        self.gate = gate
         self.system = system
         self.now = now
         self.sleep = sleep
@@ -85,10 +87,12 @@ final class WindowLayoutService {
     /// full-screen windows and windows on other Spaces are left out, and so is an app that does
     /// not answer in time.
     func capture(name: String) async throws -> WindowLayout {
+        try gate.require(WindowManagementError.restartRequired)
         guard system.isTrusted else {
             onAccessibilityNeeded?()
             throw WindowManagementError.accessibility
         }
+        try await gate.settle()
         let screens = system.screens()
         var seen: Set<String> = []
         let apps = system.runningApps().filter { app in
@@ -96,6 +100,8 @@ final class WindowLayoutService {
             return seen.insert(bundleID).inserted
         }
         let read = await system.capturedWindows(of: apps)
+        // Apps may have refused a Ting replaced meanwhile: an incomplete layout is not saved.
+        try gate.require(WindowManagementError.restartRequired)
         var windows: [LayoutWindow] = []
         for app in apps {
             guard let bundleID = app.bundleID else { continue }
@@ -125,13 +131,16 @@ final class WindowLayoutService {
     }
 
     /// Restores `layout` and shows one toast when something failed. Returns the problems, or nil
-    /// without Accessibility. Windows that are not in the layout, focus and the active app stay.
+    /// without Accessibility and when Ting must restart (#137). Windows that are not in the layout, focus and the active app stay.
     @discardableResult
     func restore(_ layout: WindowLayout) async -> [WindowLayoutProblem]? {
+        if stopsForRestart() { return nil }
         guard system.isTrusted else {
             onAccessibilityNeeded?()
             return nil
         }
+        try? await gate.settle()
+        if stopsForRestart() { return nil }
         let deadline = now().advanced(by: launchWait)
         let screens = system.screens()
         let running = system.runningApps()
@@ -161,6 +170,7 @@ final class WindowLayoutService {
         }
 
         while true {
+            if stopsForRestart() { return nil }
             let current = system.runningApps()
             var reads: [(state: Int, app: LayoutApp)] = []
             for index in states.indices where states[index].isPending {
@@ -172,6 +182,7 @@ final class WindowLayoutService {
             }
             if !reads.isEmpty {
                 let live = await system.liveWindows(of: reads.map(\.app))
+                if stopsForRestart() { return nil }
                 for (index, app) in reads {
                     guard let windows = live[app.pid] else {
                         // A hung app is left out; a starting app may answer at the next poll.
@@ -182,6 +193,7 @@ final class WindowLayoutService {
                     if !states[index].launching { states[index].done = true }
                 }
             }
+            if states.contains(where: { $0.placed.count < $0.saved.count }), stopsForRestart() { return nil }
             if !states.contains(where: \.isPending) || now() >= deadline { break }
             await sleep(Self.pollInterval)
         }
@@ -195,12 +207,20 @@ final class WindowLayoutService {
         return problems
     }
 
+    /// Reports that Ting must restart; the restore ends there.
+    private func stopsForRestart() -> Bool {
+        guard gate.check() else { return false }
+        onToast?(AppReplacementText.error)
+        return true
+    }
+
     /// Matches the saved windows not placed yet with the live windows not used yet, and places them.
     private func place(_ state: inout AppState, windows: [LiveLayoutWindow], pid: Int32, screens: [LayoutScreen]) async {
         let remaining = state.saved.indices.filter { !state.placed.contains($0) }
         let free = windows.filter { !state.usedLive.contains($0.id) }
         let matches = WindowLayoutMatcher.match(saved: remaining.map { state.saved[$0] }, live: free.map(\.info))
         for match in matches {
+            if gate.check() { return }
             let saved = state.saved[remaining[match.saved]]
             let window = free[match.live]
             guard let screenIndex = WindowLayoutGeometry.screen(for: saved.display, among: screens) else { continue }

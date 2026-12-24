@@ -24,11 +24,26 @@ protocol ClipPrivacyChecking: AnyObject {
 
 @MainActor
 final class ClipPrivacyChecker: ClipPrivacyChecking {
+    private let gate: AppReplacementGate
+    private let isTrusted: () -> Bool
+    private let windowTitle: (pid_t) -> String
+
+    init(gate: AppReplacementGate = .shared, isTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
+         windowTitle: @escaping (pid_t) -> String = { MicroAppAccessibility.window(pid: $0).title }) {
+        self.gate = gate
+        self.isTrusted = isTrusted
+        self.windowTitle = windowTitle
+    }
+
     func isPrivate(_ check: ClipPrivateWindow.Check, pid: pid_t, bundleID: String) async -> Bool {
         switch check {
         case .title:
-            guard AXIsProcessTrusted() else { return false }
-            return ClipPrivateWindow.isPrivate(title: MicroAppAccessibility.window(pid: pid).title)
+            // A replaced Ting cannot read the title (#137), so the window may be private: the copy
+            // is not kept. Asked again after the read, whose empty answer would look like a normal window.
+            if gate.check() { return true }
+            guard isTrusted() else { return false }
+            let isPrivate = ClipPrivateWindow.isPrivate(title: windowTitle(pid))
+            return isPrivate || gate.check()
         case .script(let script):
             // Never shows the Automation prompt on a copy: without the permission the copy is kept.
             guard await Self.automationAllowed(bundleID: bundleID) else { return false }
