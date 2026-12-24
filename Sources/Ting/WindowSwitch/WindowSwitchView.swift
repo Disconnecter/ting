@@ -74,11 +74,7 @@ private struct WindowSwitchCard: View {
                 results
             }
             Rectangle().fill(Color.tingAmber.opacity(0.3)).frame(height: 1).padding(.top, 10)
-            ShortcutFooter(footer,
-                           palette: TingPickerStyle.palette,
-                           settingsLabel: PanelActions.gearLabel,
-                           settingsHelp: PanelActions.gearHelp,
-                           onSettings: onShowActions)
+            ShortcutHintFooter(hints: footer, settings: onShowActions.map { PanelFooterSettings.actions($0) })
                 .padding(.top, 10)
         }
         .foregroundStyle(Color.tingInk)

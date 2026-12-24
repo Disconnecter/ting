@@ -419,10 +419,4 @@ final class EmojjaController: NSObject {
         self.panel = panel
         return panel
     }
-
-    /// While a menu tracks over the panel, losing key status keeps it open.
-    func suspendKeys() { panel?.suspendDismissal() }
-
-    /// The menu is gone: take keys again, or close if another window took focus meanwhile.
-    func resumeKeys() { panel?.resumeDismissal() }
 }

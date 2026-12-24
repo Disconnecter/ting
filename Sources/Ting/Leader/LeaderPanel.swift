@@ -356,12 +356,11 @@ final class LeaderController: NSObject {
     }
 
     /// After sleep, an unlock or a change of screens: close the menu, forget held keys whose
-    /// releases may be lost, take keys again and drop the panel. The next press makes a new one,
+    /// releases may be lost, and drop the panel. The next press makes a new one,
     /// placed for the screens and Spaces as they are now.
     func recover() {
         machine.reset()
         doubleTap.forgetKeys()
-        keysSuspended = false
         hide()
         guard let panel else { return }
         // Ordered out and released, not `close()`d: a closed NSPanel may be released twice.
@@ -372,22 +371,8 @@ final class LeaderController: NSObject {
 
     // MARK: Events
 
-    /// Set while a menu tracks over the panel: no keys, and losing key status keeps it open.
-    private(set) var keysSuspended = false
-
-    func suspendKeys() {
-        keysSuspended = true
-        panel?.suspendDismissal()
-    }
-
-    /// The menu is gone: take keys again, or close if another window took focus meanwhile.
-    func resumeKeys() {
-        keysSuspended = false
-        panel?.resumeDismissal()
-    }
-
     func handleKeyDown(_ event: NSEvent) {
-        guard machine.isOpen, !keysSuspended else { return }
+        guard machine.isOpen else { return }
         if handleScheduleShortcut(event) { return }
         let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
         if plain && handleSelectionArrow(event) { return }
@@ -444,7 +429,7 @@ final class LeaderController: NSObject {
 
     /// A command of the keys, from a click on the footer: does what the key does now.
     func perform(_ command: LeaderCommand) {
-        guard machine.isOpen, !keysSuspended else { return }
+        guard machine.isOpen else { return }
         switch command {
         case .open:
             doubleTap.sequenceInput()
@@ -510,7 +495,7 @@ final class LeaderController: NSObject {
 
     /// A key that only extended key capture reads (Stop, Again…), pressed while the menu is open.
     func handleExtendedKey(_ event: ExtendedKeyEvent) {
-        guard machine.isOpen, !keysSuspended, event.pressed else { return }
+        guard machine.isOpen, event.pressed else { return }
         if session.selection == nil || session.selectedScheduleRow != nil {
             let hotkey = ScheduleShortcutRules.canonical(event.hotkey)
             if hotkey == session.openScheduleShortcut {
@@ -625,7 +610,7 @@ extension LeaderController {
     }
 
     private func joinMeeting() {
-        guard machine.isOpen, session.path.isEmpty, !keysSuspended, let glance = session.scheduleGlance,
+        guard machine.isOpen, session.path.isEmpty, let glance = session.scheduleGlance,
               let selected = session.selectedScheduleRow, let shown = glance.join(for: selected.event.id) else { return }
         doubleTap.sequenceInput()
         if onJoinMeeting?(shown) == true { close() } else { updateScheduleGlance() }
