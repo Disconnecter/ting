@@ -420,15 +420,51 @@ import BobukCore
     }
 }
 
-@Suite struct LingvaForgetTests {
-    @Test func forgetsAfterTheSetTime() {
-        var s = LingvaSettings()
-        let closed = Date(timeIntervalSince1970: 1000)
-        #expect(!s.forgets(closedAt: closed, now: closed.addingTimeInterval(14 * 60)))
-        #expect(s.forgets(closedAt: closed, now: closed.addingTimeInterval(15 * 60)))
-        #expect(!s.forgets(closedAt: nil, now: closed))
-        s.forgetAfterMinutes = 0
-        #expect(!s.forgets(closedAt: closed, now: closed.addingTimeInterval(9999)))
+/// `Config.keepSearchFor` for one panel: Lingva's text, and the search of launcha, Emojja and Clipbawd.
+@Suite struct SearchRetentionTests {
+    private let closed = ContinuousClock.now
+
+    private func kept(for duration: Duration = .seconds(30)) -> SearchRetention<String> {
+        var retention = SearchRetention<String>(duration: duration)
+        retention.keep("cat", closedAt: closed)
+        return retention
+    }
+
+    @Test func keepsStrictlyLessThanTheDuration() {
+        for (elapsed, expected) in [(Duration.zero, "cat"), (.milliseconds(29_999), "cat"), (.seconds(30), nil), (.seconds(8 * 3600), nil)] {
+            var retention = kept()
+            #expect(retention.take(at: closed + elapsed) == expected, "\(elapsed)")
+            #expect(!retention.holdsSearch, "given or dropped once")
+            #expect(retention.take(at: closed) == nil)
+        }
+    }
+
+    @Test func offKeepsNothingAndDropsAKeptSearchForGood() {
+        #expect(!kept(for: .zero).holdsSearch)
+        #expect(!SearchRetention<String>().holdsSearch)
+        var retention = kept()
+        retention.duration = .zero
+        #expect(!retention.holdsSearch)
+        retention.duration = .seconds(180)
+        #expect(retention.take(at: closed) == nil)
+    }
+
+    @Test func theDurationAtTheOpenCounts() {
+        var shorter = kept()
+        shorter.duration = .seconds(10)
+        #expect(shorter.take(at: closed + .seconds(10)) == nil)
+        var longer = kept()
+        longer.duration = .seconds(60)
+        #expect(longer.take(at: closed + .seconds(59)) == "cat")
+    }
+
+    @Test func aNewCloseReplacesAndDiscardForgets() {
+        var retention = kept()
+        retention.keep("house", closedAt: closed + .seconds(20))
+        #expect(retention.take(at: closed + .seconds(45)) == "house")
+        retention = kept()
+        retention.discard()
+        #expect(retention.take(at: closed) == nil)
     }
 }
 

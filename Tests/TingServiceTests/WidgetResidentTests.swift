@@ -453,20 +453,24 @@ import TingWidga
         let helper = try temp.executable("closed", script: """
         exec 0<&-
         touch "$0.ready"
-        exec /bin/sleep 15
+        exec /bin/sleep 300
         """)
         let resident = WidgetResident()
         defer { resident.stop() }
         try resident.start(helper: helper, widgets: temp.url, micro: temp.url, maxTimeout: 250)
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: helper.path + ".ready") {
+        // The limits only bound a failure: a busy Mac may start the program late, and a command sent before
+        // it closes its input is written without an error, so nothing would end the program.
+        for _ in 0..<1500 where !FileManager.default.fileExists(atPath: helper.path + ".ready") {
             try await Task.sleep(for: .milliseconds(20))
         }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: helper.path + ".ready"), "the program closed its input")
         XCTAssertTrue(resident.isRunning)
         resident.send(.reload(maxTimeout: 300))
-        for _ in 0..<100 where resident.isRunning {
+        for _ in 0..<1500 where resident.lastTerminationStatus == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertFalse(resident.isRunning)
+        XCTAssertEqual(resident.lastTerminationStatus, SIGKILL, "ended by the failed write, not by itself")
     }
 
     func testStatusArrivesWhileDockReadIsPending() async throws {

@@ -1,4 +1,4 @@
-// Settings › Lingva: engine and key (Keychain), languages, network, opening and forgetting, Return,
+// Settings › Lingva: engine and key (Keychain), languages, network, Return,
 // timing, details, dictionaries and the learn list.
 import AppKit
 import BobukUI
@@ -79,11 +79,6 @@ private struct LingvaSettingsForm: View {
         languagesSection
 
         Section {
-            Picker("Forget the text after", selection: model.binding(\.lingva.forgetAfterMinutes)) {
-                ForEach(Self.forgetChoices(including: settings.forgetAfterMinutes), id: \.self) { minutes in
-                    Text(minutes == 0 ? "Never" : "\(minutes) min").tag(minutes)
-                }
-            }
             Toggle("Show details beside the translations", isOn: model.binding(\.lingva.showDetails))
             note("The dictionary entry, or the selected row's full text. ⌘D shows or hides them for the current text.")
             Toggle("Use the macOS proxy settings", isOn: Binding(
@@ -252,11 +247,6 @@ private struct LingvaSettingsForm: View {
                     }
                 }
             })
-    }
-
-    /// The usual choices, plus a value set by hand in config.json.
-    static func forgetChoices(including current: Int) -> [Int] {
-        Array(Set([0, 5, 15, 30, 60, current])).sorted { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
     }
 
     // MARK: Learn

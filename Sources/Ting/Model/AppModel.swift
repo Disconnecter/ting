@@ -580,10 +580,20 @@ final class AppModel {
         launchaModel.prewarm()
         // Tests (no windows) never watch the Mac's sleep, locks or screens.
         if presentsWindows {
+            // At once: a panel opened before the repair must not show what was kept before the lock.
+            wakeRepair.onTrigger = { [weak self] _ in self?.forgetKeptSearches() }
             wakeRepair.onRepair = { [weak self] _ in self?.repairAfterWake() }
             wakeRepair.start()
             systemEvents.start()
         }
+    }
+
+    /// Drops the searches that hidden panels keep for `Config.keepSearchFor`; open panels stay as they are.
+    func forgetKeptSearches() {
+        launchaModel.forgetSearch()
+        clipbawdPanel.forgetSearch()
+        emojja.forgetSearch()
+        lingva.forgetSearch()
     }
 
     /// After a wake, an unlock or a change of screens. A defensive repair: the leader once stopped
@@ -596,6 +606,8 @@ final class AppModel {
         leader.recover()
         launcha.recover()
         clipbawdPanel.recover()
+        emojja.recover()
+        lingva.recover()
         windowSwitch.close()
         gallery.close()
         launchaKey.forgetKeys()
@@ -1340,9 +1352,9 @@ final class AppModel {
     func openLauncha() {
         guard !isPaused, !isRecordingHotkey, !restoreMicroFlow() else { return }
         leader.close()
-        clipbawdPanel.close()
-        emojja.close()
-        lingva.close()
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         windowSwitch.close()
         gallery.close()
         schedule.close()
@@ -1368,9 +1380,9 @@ final class AppModel {
         guard microFlow.isRetained else { return false }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
-        emojja.close()
-        lingva.close()
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         windowSwitch.close()
         gallery.close()
         schedule.close()
@@ -1386,8 +1398,8 @@ final class AppModel {
         leader.close()
         launcha.close(keepSearch: true)
         schedule.close()
-        emojja.close()
-        lingva.close()
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         windowSwitch.close()
         gallery.close()
         clipbawdPanel.open()
@@ -1397,9 +1409,9 @@ final class AppModel {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
-        emojja.close()
-        lingva.close()
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         windowSwitch.close()
         gallery.close()
         schedule.open()
@@ -1409,11 +1421,11 @@ final class AppModel {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
+        clipbawdPanel.close(keepSearch: true)
         schedule.close()
         windowSwitch.close()
         gallery.close()
-        lingva.close()
+        lingva.close(keepSearch: true)
         emojja.open()
     }
 
@@ -1426,11 +1438,11 @@ final class AppModel {
         }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
+        clipbawdPanel.close(keepSearch: true)
         schedule.close()
         windowSwitch.close()
         gallery.close()
-        emojja.close()
+        emojja.close(keepSearch: true)
         lingva.open(text: text)
     }
 
@@ -1452,9 +1464,9 @@ final class AppModel {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
-        emojja.close()
-        lingva.close()
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         schedule.close()
         gallery.close()
         windowSwitch.open()
@@ -1465,9 +1477,9 @@ final class AppModel {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
-        emojja.close()
-        lingva.close()
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         schedule.close()
         windowSwitch.close()
         gallery.open()
@@ -1477,9 +1489,9 @@ final class AppModel {
         guard !isPaused, !isRecordingHotkey else { return }
         leader.close()
         launcha.close(keepSearch: true)
-        clipbawdPanel.close()
-        emojja.close()
-        lingva.close()
+        clipbawdPanel.close(keepSearch: true)
+        emojja.close(keepSearch: true)
+        lingva.close(keepSearch: true)
         windowSwitch.close()
         gallery.close()
         schedule.close()
@@ -1655,7 +1667,6 @@ final class AppModel {
         chatta.configure(next.chatta, microAppsTimeLimit: next.microApps.maxTimeout)
         emojja.configure(next)
         lingva.configure(next)
-        if !next.lingva.enabled { lingva.close() }
         microStore.maxTimeLimit = next.microApps.maxTimeout
         microFlow.configure(next)
         if reloadMicroApps && next.microApps.maxTimeout != previous.microApps.maxTimeout {
@@ -1715,8 +1726,8 @@ final class AppModel {
             gallery.close()
             schedule.close()
             if isPaused || launcha.chrome.shortcutEditor == nil { launcha.close() }
-            // Also a search kept when the click on the menu bar took launcha's focus.
-            if isPaused { launchaModel.forgetSearch() }
+            // Also a search kept when the click on the menu bar took the panel's focus.
+            if isPaused { forgetKeptSearches() }
         }
         refreshAppShortcutProblems()
         refreshMicroShortcutProblems()
@@ -1765,9 +1776,9 @@ final class AppModel {
             if !leader.isOpen { microOnScreenAtLeaderTap = microFlow.isOnScreen }
             leader.leaderPressed(at: time, source: slot == .leader ? .leader : .alternateLeader) { [launcha, clipbawdPanel, emojja, lingva, schedule, windowSwitch, gallery] in
                 if launcha.isOpen { launcha.close(keepSearch: true) }
-                clipbawdPanel.close()
-                emojja.close()
-                lingva.close()
+                clipbawdPanel.close(keepSearch: true)
+                emojja.close(keepSearch: true)
+                lingva.close(keepSearch: true)
                 windowSwitch.close()
                 gallery.close()
                 schedule.close()
@@ -1793,9 +1804,9 @@ final class AppModel {
             guard !isPaused, !isRecordingHotkey, activeMicroShortcuts.indices.contains(index) else { return }
             leader.close()
             launcha.close(keepSearch: true)
-            clipbawdPanel.close()
-            emojja.close()
-            lingva.close()
+            clipbawdPanel.close(keepSearch: true)
+            emojja.close(keepSearch: true)
+            lingva.close(keepSearch: true)
             windowSwitch.close()
             gallery.close()
             schedule.close()
@@ -1846,9 +1857,9 @@ final class AppModel {
                 return skipPress(slot, "held, previous press \(launchaKey.lastPressAt ?? -1)")
             }
             if leader.isOpen { leader.close() }
-            clipbawdPanel.close()
-            emojja.close()
-            lingva.close()
+            clipbawdPanel.close(keepSearch: true)
+            emojja.close(keepSearch: true)
+            lingva.close(keepSearch: true)
             windowSwitch.close()
             gallery.close()
             schedule.close()
@@ -1862,6 +1873,8 @@ final class AppModel {
             }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close(keepSearch: true) }
+            emojja.close(keepSearch: true)
+            lingva.close(keepSearch: true)
             schedule.close()
             windowSwitch.close()
             gallery.close()
@@ -1873,9 +1886,9 @@ final class AppModel {
             }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close(keepSearch: true) }
-            clipbawdPanel.close()
-            emojja.close()
-            lingva.close()
+            clipbawdPanel.close(keepSearch: true)
+            emojja.close(keepSearch: true)
+            lingva.close(keepSearch: true)
             windowSwitch.close()
             gallery.close()
             schedule.close()
@@ -1885,22 +1898,22 @@ final class AppModel {
                   emojjaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close(keepSearch: true) }
-            clipbawdPanel.close()
+            clipbawdPanel.close(keepSearch: true)
             schedule.close()
             windowSwitch.close()
             gallery.close()
-            lingva.close()
+            lingva.close(keepSearch: true)
             emojja.toggle()
         case .lingva:
             guard !isPaused, !isRecordingHotkey, config.lingva.enabled,
                   lingvaKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close(keepSearch: true) }
-            clipbawdPanel.close()
+            clipbawdPanel.close(keepSearch: true)
             schedule.close()
             windowSwitch.close()
             gallery.close()
-            emojja.close()
+            emojja.close(keepSearch: true)
             lingva.toggle()
         case .poppa: firePoppa()
         case .schedule:
@@ -1908,9 +1921,9 @@ final class AppModel {
                   scheduleKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close(keepSearch: true) }
-            clipbawdPanel.close()
-            emojja.close()
-            lingva.close()
+            clipbawdPanel.close(keepSearch: true)
+            emojja.close(keepSearch: true)
+            lingva.close(keepSearch: true)
             windowSwitch.close()
             gallery.close()
             schedule.toggle()
@@ -1919,9 +1932,9 @@ final class AppModel {
                   windowSwitchKey.press(at: time, menuOpen: false, menuOpenAtRoot: false) != .ignored else { return }
             if leader.isOpen { leader.close() }
             if launcha.isOpen { launcha.close(keepSearch: true) }
-            clipbawdPanel.close()
-            emojja.close()
-            lingva.close()
+            clipbawdPanel.close(keepSearch: true)
+            emojja.close(keepSearch: true)
+            lingva.close(keepSearch: true)
             schedule.close()
             windowSwitch.toggle()
         }

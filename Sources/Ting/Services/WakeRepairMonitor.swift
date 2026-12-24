@@ -7,6 +7,8 @@ import TingCore
 final class WakeRepairMonitor {
     /// Runs once per burst of triggers; the argument is the last one.
     var onRepair: ((WakeRepairTrigger) -> Void)?
+    /// Runs at once on every trigger, for what must not wait for the screens.
+    var onTrigger: ((WakeRepairTrigger) -> Void)?
 
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var pending: DispatchWorkItem?
@@ -34,6 +36,7 @@ final class WakeRepairMonitor {
     }
 
     func receive(_ trigger: WakeRepairTrigger) {
+        onTrigger?(trigger)
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {

@@ -160,6 +160,10 @@ final class ClipbawdController: NSObject {
     private let keyboard: MicroAppKeyboard
     /// The app that was in front at open: ↩ pastes into it.
     private(set) var target: MicroAppTarget?
+    /// The query a close kept.
+    private var keptSearch = SearchRetention<String>()
+    /// A clock that also runs while the Mac sleeps; a fake one in tests.
+    var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
 
     var onWillOpen: (() -> Void)?
     /// A paste failed; the error says why (Accessibility, secure input, the app is gone).
@@ -196,7 +200,10 @@ final class ClipbawdController: NSObject {
             })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
+                MainActor.assumeIsolated {
+                    self?.close()
+                    self?.forgetSearch()
+                }
             })
     }
 
@@ -205,17 +212,21 @@ final class ClipbawdController: NSObject {
         state.isRecording = config.clipbawd.enabled
         state.pastePlainText = config.clipbawd.pastePlainText
         state.shortcut = config.clipbawd.activeHotkey.flatMap { $0.isValid ? $0.display : nil } ?? ""
-        if !config.clipbawd.enabled { close() }
+        keptSearch.duration = .seconds(config.keepSearchFor)
+        if !config.clipbawd.enabled {
+            close()
+            forgetSearch()
+        }
     }
 
     func toggle() {
-        if isOpen { close() } else { open() }
+        if isOpen { close(keepSearch: true) } else { open() }
     }
 
     func open() {
         guard !isOpen else { return }
         target = MicroAppTarget.frontmost()
-        state.query = ""
+        state.query = keptSearch.take(at: now()) ?? ""
         state.selectedID = nil
         state.isOpen = true
         onWillOpen?()
@@ -228,17 +239,26 @@ final class ClipbawdController: NSObject {
         TingLog.windows.notice("clipbawd shown on \(TingLog.describe(panel.screen), privacy: .public), key \(panel.isKeyWindow, privacy: .public), on active space \(panel.isOnActiveSpace, privacy: .public)")
     }
 
-    func close() {
+    /// Hides clipbawd and forgets the query. A focus loss, clipbawd's hotkey, the leader and a switch to
+    /// another Ting panel pass `keepSearch: true`: the query stays for `Config.keepSearchFor`.
+    func close(keepSearch: Bool = false) {
         guard isOpen else { return }
+        // First: hiding resigns key, and that focus loss must find clipbawd already closed.
         state.isOpen = false
+        if keepSearch { keptSearch.keep(state.query, closedAt: now()) } else { keptSearch.discard() }
         TingLog.windows.notice("clipbawd hidden")
         panel?.orderOut(nil)
+        state.query = ""
     }
 
-    /// After sleep, an unlock or a change of screens: close and drop the panel; the next
-    /// `open()` makes a new one for the screens and Spaces as they are now.
+    /// Drops a query kept by an earlier close: the next open starts empty.
+    func forgetSearch() { keptSearch.discard() }
+
+    /// After sleep, an unlock or a change of screens: close, forget also what a focus loss before it
+    /// kept, and drop the panel; the next `open()` makes a new one for the screens and Spaces as they are now.
     func recover() {
         close()
+        forgetSearch()
         guard let panel else { return }
         // Ordered out and released, not `close()`d: a closed NSPanel may be released twice.
         panel.onDismiss = nil
@@ -298,10 +318,7 @@ final class ClipbawdController: NSObject {
             if let self, let panel { self.place(panel, in: panel.screen?.visibleFrame) }
         }
         // Focus loss, Esc and ⌘W close the open panel (not while a menu tracks over it).
-        panel.onDismiss = { [weak self] _ in
-            guard let self, self.isOpen else { return }
-            self.close()
-        }
+        panel.onDismiss = { [weak self] reason in self?.close(keepSearch: reason == .resignedKey) }
         panel.onMove = { [weak self] delta in self?.state.move(by: delta) }
         panel.onCopy = { [weak self] in self?.choose(paste: false) }
         panel.onPasteAlternate = { [weak self] in self?.choose(paste: true, alternate: true) }

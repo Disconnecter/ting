@@ -87,10 +87,14 @@ final class LingvaModel: ObservableObject {
         chosenIndex = rows.firstIndex { $0.language == language }
     }
 
-    /// The panel reopened after `forgetAfterMinutes`: an empty field and the default row.
+    /// The panel no longer keeps its text: an empty field, no translation and the default row. The run is
+    /// cancelled, so an answer on its way does not bring the old rows back.
     func forget() {
+        task?.cancel()
         text = ""
+        clear()
         chosenIndex = nil
+        selected = .en
     }
 
     /// For ⌘O: the dictionary's headword, else the selected row's text (a phrase too); nil while the row loads.

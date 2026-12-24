@@ -287,6 +287,7 @@ import Testing
         #"{"items":[{"key":"a","items":[],"url":"https://x"}]}"#,
         #"{"items":[{"key":"escape","app":"x"}]}"#,
         #"{"leader":"unknown"}"#, #"{"showDelay":"fast"}"#, #"{"showPanelHeader":"yes"}"#,
+        #"{"keepSearchFor":"long"}"#, #"{"keepSearchFor":1.5}"#,
         #"{"sound":1}"#, #"{"soundVolume":"loud"}"#,
         #"{"launcha":"yes"}"#, #"{"launcha":{"hotkey":"nope"}}"#, #"{"launcha":{"doubleTap":"yes"}}"#,
         #"{"microApps":"yes"}"#, #"{"microApps":{"maxTimeout":"long"}}"#,
@@ -338,17 +339,41 @@ import Testing
     }
     @Test(arguments: [(-100, 0), (-1, 0), (0, 0), (1, 1), (45, 45), (179, 179), (180, 180), (181, 180), (86_400, 180)])
     func keepSearchForClamping(_ value: Int, _ expected: Int) throws {
-        let settings = try decode(#"{"launcha":{"keepSearchFor":\#(value)}}"#).launcha
-        #expect(settings.keepSearchFor == expected)
-        var config = Config()
-        config.launcha = settings
-        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)).launcha.keepSearchFor == expected)
+        let config = try decode(#"{"keepSearchFor":\#(value)}"#)
+        #expect(config.keepSearchFor == expected)
+        #expect(try ConfigCodec.decode(ConfigCodec.encode(config)) == config)
+        #expect(try encoded(config)["keepSearchFor"] as? Int == expected)
     }
     @Test func keepSearchForDefaultsToOff() throws {
-        #expect(LaunchaSettings.keepSearchForRange == 0...180)
-        #expect(LaunchaSettings().keepSearchFor == 0)
-        #expect(try decode("{}").launcha.keepSearchFor == 0)
-        #expect(try decode(#"{"launcha":{}}"#).launcha.keepSearchFor == 0)
+        #expect(Config.keepSearchForRange == 0...180)
+        #expect(Config().keepSearchFor == 0)
+        #expect(Config.sample.keepSearchFor == 0)
+        #expect(try decode("{}").keepSearchFor == 0)
+        #expect(try decode(#"{"launcha":{},"lingva":{}}"#).keepSearchFor == 0)
+    }
+    /// 0.9.0, the last release before the setting, had no `launcha.keepSearchFor`: only development builds
+    /// wrote it, so it is ignored, with and without the root key.
+    @Test func keepSearchForIsReadOnlyFromTheRoot() throws {
+        #expect(try decode(#"{"launcha":{"keepSearchFor":60}}"#).keepSearchFor == 0)
+        #expect(try decode(#"{"keepSearchFor":30,"launcha":{"keepSearchFor":60}}"#).keepSearchFor == 30)
+        #expect(try decode(#"{"keepSearchFor":0,"launcha":{"keepSearchFor":60}}"#).keepSearchFor == 0)
+        let json = try encoded(decode(#"{"keepSearchFor":30,"launcha":{"keepSearchFor":60}}"#))
+        #expect(json["keepSearchFor"] as? Int == 30)
+        #expect(try #require(json["launcha"] as? [String: Any])["keepSearchFor"] == nil)
+    }
+    @Test(arguments: ["0", "5", "15", "-1", "null", "\"soon\""])
+    func lingvaForgetAfterMinutesIsDiscarded(_ minutes: String) throws {
+        let config = try decode(#"{"lingva":{"enabled":true,"showDetails":false,"forgetAfterMinutes":\#(minutes)}}"#)
+        #expect(config.keepSearchFor == 0)
+        #expect(config.lingva.enabled)
+        #expect(!config.lingva.showDetails)
+        let json = try encoded(config)
+        #expect(json["keepSearchFor"] as? Int == 0)
+        #expect(try #require(json["lingva"] as? [String: Any])["forgetAfterMinutes"] == nil)
+        #expect(try decode(#"{"keepSearchFor":45,"lingva":{"forgetAfterMinutes":\#(minutes)}}"#).keepSearchFor == 45)
+    }
+    private func encoded(_ config: Config) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: ConfigCodec.encode(config)) as? [String: Any])
     }
     @Test func keepPanelsForDefaultAndEncoding() throws {
         #expect(MicroAppsSettings.defaultKeepPanelsFor == 0)

@@ -1,7 +1,8 @@
 import Foundation
 
 /// The `lingva` section of config.json: Lingva, the translator panel. API keys are in the Keychain, not here.
-/// Missing keys take their defaults; a bad value takes its default too.
+/// Missing keys take their defaults; a bad value takes its default too. `forgetAfterMinutes` of 0.9.0 and
+/// earlier is ignored and dropped on the next save: `Config.keepSearchFor` replaced it.
 public struct LingvaSettings: Codable, Equatable, Sendable {
     public enum Proxy: String, Codable, Sendable {
         case system, none
@@ -49,8 +50,6 @@ public struct LingvaSettings: Codable, Equatable, Sendable {
     public var learnFront = LearnFront.typed
     /// Where ⌘L saves: a path, `~` for the home folder. Nil: `lingva-anki.csv` next to config.json.
     public var learnFile: String?
-    /// When the panel opens after being closed this long, the field starts empty. 0: never.
-    public var forgetAfterMinutes = 15
     /// Dictionaries asked for a one-word row, best first, by language code. A language not listed gets
     /// `LingvaDictionaryEntry.defaults`; an empty list turns its entries off.
     public var dictionaries: [String: [String]] = [:]
@@ -89,14 +88,8 @@ public struct LingvaSettings: Codable, Equatable, Sendable {
         dictionaries[language.code] ?? LingvaDictionaryEntry.defaults(for: language)
     }
 
-    /// True when the text of a panel closed at `closedAt` is to be forgotten at `now`.
-    public func forgets(closedAt: Date?, now: Date) -> Bool {
-        guard forgetAfterMinutes > 0, let closedAt else { return false }
-        return now.timeIntervalSince(closedAt) >= TimeInterval(forgetAfterMinutes * 60)
-    }
-
     private enum CodingKeys: String, CodingKey {
-        case enabled, hotkey, languages, learnEnabled, learnFront, learnFile, forgetAfterMinutes, dictionaries, showDetails, synonyms, proxy, engine, timing
+        case enabled, hotkey, languages, learnEnabled, learnFront, learnFile, dictionaries, showDetails, synonyms, proxy, engine, timing
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,7 +101,6 @@ public struct LingvaSettings: Codable, Equatable, Sendable {
         learnEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .learnEnabled)) ?? d.learnEnabled
         learnFront = (try? c.decodeIfPresent(LearnFront.self, forKey: .learnFront)) ?? d.learnFront
         learnFile = try? c.decodeIfPresent(String.self, forKey: .learnFile)
-        forgetAfterMinutes = max(0, (try? c.decodeIfPresent(Int.self, forKey: .forgetAfterMinutes)) ?? d.forgetAfterMinutes)
         synonyms = (try? c.decodeIfPresent(Bool.self, forKey: .synonyms)) ?? d.synonyms
         showDetails = (try? c.decodeIfPresent(Bool.self, forKey: .showDetails)) ?? d.showDetails
         proxy = (try? c.decodeIfPresent(Proxy.self, forKey: .proxy)) ?? d.proxy
@@ -126,7 +118,6 @@ public struct LingvaSettings: Codable, Equatable, Sendable {
         try c.encode(learnEnabled, forKey: .learnEnabled)
         try c.encode(learnFront, forKey: .learnFront)
         try c.encodeIfPresent(learnFile, forKey: .learnFile)
-        try c.encode(forgetAfterMinutes, forKey: .forgetAfterMinutes)
         try c.encode(dictionaries, forKey: .dictionaries)
         try c.encode(showDetails, forKey: .showDetails)
         try c.encode(synonyms, forKey: .synonyms)

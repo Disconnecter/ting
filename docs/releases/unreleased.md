@@ -4,7 +4,11 @@ Notes for the next Ting release. The release Ticket moves them into `docs/releas
 
 ## New
 
-- **launcha: keep the search after closing.** **Settings › launcha › Keep search after closing** (`launcha.keepSearchFor`, 0–180 seconds, off by default) keeps launcha's query and selected result when it closes on a click elsewhere, its hotkey, the leader or another Ting panel. Opened again within that time, launcha shows them, with the query selected so that typing starts a new search. `Esc`, `⌘W`, **Close** and opening a result start fresh, and so do a wake or an unlock (#79, #132, [@pavel-alay](https://github.com/pavel-alay)).
+- **Keep search after closing in launcha, Lingva, Emojja and Clipbawd.** **Settings › General › Keep search after closing** (`keepSearchFor` at the root of `config.json`, 0–180 seconds, off by default) keeps the search of each of the four panels when it closes on a click elsewhere, its hotkey, the leader or another Ting panel. Opened again within that time, the panel shows its own text, selected so that typing starts a new search; launcha also selects the same result. `Esc`, `⌘W`, **Close** and using a result start fresh, and a wake or an unlock clears all four. The searches stay in memory and are never written to disk (#79, #132, [@pavel-alay](https://github.com/pavel-alay)).
+
+## Changed
+
+- **Lingva clears its text when it closes.** Until now Lingva kept the text and its translation for 15 minutes, also after `Esc`. By default it now clears both as soon as it closes, and `Esc` always clears them. To keep them after a click elsewhere, Lingva's hotkey, the leader or another Ting panel, turn on **Settings › General › Keep search after closing**: it restores them for up to 180 seconds. The setting **Forget the text after** in **Settings › Lingva** is gone; its value in `config.json` is ignored and not converted.
 
 ## Fixed
 

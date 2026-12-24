@@ -344,7 +344,7 @@ final class LaunchaModelTests: XCTestCase {
         let app = try XCTUnwrap(model.selectedRow)
         XCTAssertFalse(app.isFile)
         model.close(keepSearch: true)
-        time += .seconds(30)
+        time += .milliseconds(29_999)
         model.open()
         XCTAssertEqual(model.query, "alp")
         XCTAssertEqual(model.selectedRow?.id, app.id)
@@ -358,12 +358,15 @@ final class LaunchaModelTests: XCTestCase {
         XCTAssertEqual(model.query, "alp")
         try await wait("kept file selected") { model.selectedRow?.kind == .file(report) }
 
-        // Past the time, the next open starts empty.
-        model.close(keepSearch: true)
-        time += .milliseconds(30_500)
-        model.open()
-        XCTAssertEqual(model.query, "")
-        XCTAssertEqual(model.selection, 0)
+        // At the time and past it, the next open starts empty.
+        for elapsed in [Duration.seconds(30), .milliseconds(30_500)] {
+            model.query = "alp"
+            model.close(keepSearch: true)
+            time += elapsed
+            model.open()
+            XCTAssertEqual(model.query, "")
+            XCTAssertEqual(model.selection, 0)
+        }
 
         // Esc (no keep) drops it, and so does opening a result.
         model.query = "alp"
@@ -396,6 +399,15 @@ final class LaunchaModelTests: XCTestCase {
         model.query = "alp"
         model.close(keepSearch: true)
         model.keepSearchFor = .zero
+        model.open()
+        XCTAssertEqual(model.query, "")
+
+        // On again before the open: the search is gone for good.
+        model.keepSearchFor = .seconds(30)
+        model.query = "alp"
+        model.close(keepSearch: true)
+        model.keepSearchFor = .zero
+        model.keepSearchFor = .seconds(30)
         model.open()
         XCTAssertEqual(model.query, "")
         model.close()

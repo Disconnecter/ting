@@ -432,12 +432,15 @@ final class LaunchaModel {
     @ObservationIgnored private var spotlightQuery: String?
     /// The user put the selection on a file (⌘↓, arrows): it stays on files while the query changes.
     @ObservationIgnored private var followsFiles = false
-    /// How long a closed search is kept (`launcha.keepSearchFor`); 0 starts every open empty.
-    @ObservationIgnored var keepSearchFor: Duration = .zero
+    /// How long a closed search is kept (`Config.keepSearchFor`); zero drops it at once.
+    var keepSearchFor: Duration {
+        get { keptSearch.duration }
+        set { keptSearch.duration = newValue }
+    }
     /// A clock that also runs while the Mac sleeps; a fake one in tests.
     @ObservationIgnored var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
-    /// The search a close kept, with the time it closed.
-    @ObservationIgnored private var keptSearch: KeptSearch?
+    /// The search a close kept.
+    @ObservationIgnored private var keptSearch = SearchRetention<KeptSearch>()
     /// The row selected when the kept search closed: selected again once it is listed (files come later).
     @ObservationIgnored private var restoringSelectionID: LaunchaRow.ID?
 
@@ -445,7 +448,6 @@ final class LaunchaModel {
         var query: String
         var selectionID: LaunchaRow.ID?
         var followsFiles: Bool
-        var closedAt: ContinuousClock.Instant
     }
     /// The last finished file results, shown narrowed to the current query until Spotlight
     /// answers it, so file rows do not vanish on every keystroke.
@@ -511,12 +513,11 @@ final class LaunchaModel {
         loadHistory()
     }
 
-    /// Starts a session: empty, or with the search kept by the last close when that was at most
+    /// Starts a session: empty, or with the search kept by the last close when that was less than
     /// `keepSearchFor` ago. The search field selects the kept query, so typing replaces it.
     func open() {
         guard !isOpen else { return }
-        let kept = keptSearch.flatMap { keepSearchFor > .zero && $0.closedAt.duration(to: now()) <= keepSearchFor ? $0 : nil }
-        keptSearch = nil
+        let kept = keptSearch.take(at: now())
         // Set while closed, so the query change does not search before the session is ready.
         query = kept?.query ?? ""
         isOpen = true
@@ -547,9 +548,11 @@ final class LaunchaModel {
     /// `keepSearch` and `keepSearchFor` above zero, the query and selection are kept for the next open.
     func close(keepSearch: Bool = false) {
         guard isOpen else { return }
-        keptSearch = keepSearch && keepSearchFor > .zero
-            ? KeptSearch(query: query, selectionID: selectedRow?.id, followsFiles: followsFiles, closedAt: now())
-            : nil
+        if keepSearch {
+            keptSearch.keep(KeptSearch(query: query, selectionID: selectedRow?.id, followsFiles: followsFiles), closedAt: now())
+        } else {
+            keptSearch.discard()
+        }
         restoringSelectionID = nil
         isOpen = false
         generation += 1
@@ -569,7 +572,7 @@ final class LaunchaModel {
     }
 
     /// Drops a search kept by an earlier close: the next open starts empty.
-    func forgetSearch() { keptSearch = nil }
+    func forgetSearch() { keptSearch.discard() }
 
     /// The micro-apps to list, with the folder their files are in. Redraws an open list.
     func setMicroApps(_ candidates: [LaunchaMicroCandidate], folder: URL) {

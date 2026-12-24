@@ -4,7 +4,7 @@ import TingCore
 import XCTest
 @testable import Ting
 
-/// `launcha.keepSearchFor`: which ways of closing launcha keep its search for the next open, and which
+/// `Config.keepSearchFor` in launcha: which ways of closing launcha keep its search for the next open, and which
 /// start empty. A temporary `TING_CONFIG`, an empty app index and Spotlight, demo Quicklinks, a fake
 /// clock and fake hotkeys: no window is shown, no key is posted, no hotkey is registered.
 @MainActor
@@ -47,7 +47,7 @@ final class LaunchaKeepSearchTests: XCTestCase {
         let controller = LaunchaController(model: model, presentsWindow: false)
         var config = Config()
         config.quicklinks = links
-        config.launcha.keepSearchFor = 30
+        config.keepSearchFor = 30
         controller.configure(config)
         addTeardownBlock { @MainActor in controller.close() }
         return controller
@@ -66,7 +66,7 @@ final class LaunchaKeepSearchTests: XCTestCase {
         config.leader = key("home")
         config.alternateLeader = key("end")
         config.quicklinks = links
-        config.launcha.keepSearchFor = 30
+        config.keepSearchFor = 30
         config.launcha.hotkey = key("cmd+f1")
         config.lingva.enabled = true
         // The direct API chat connects only when a message is sent: Chatta starts no agent here.
@@ -132,7 +132,7 @@ final class LaunchaKeepSearchTests: XCTestCase {
     private func assertKept(_ launcha: LaunchaController, _ row: LaunchaRow.ID, _ route: String,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(launcha.isOpen, "\(route) closes launcha", file: file, line: line)
-        time += .seconds(30)
+        time += .milliseconds(29_999)
         launcha.open()
         XCTAssertEqual(launcha.model.query, "demo", route, file: file, line: line)
         XCTAssertEqual(launcha.model.selectedRow?.id, row, route, file: file, line: line)

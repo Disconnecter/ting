@@ -124,6 +124,8 @@ and approval to the user.
   `textScale` (0.8–2.0 in steps of 0.1, default 1; the text size of selecta, launcha, Clipbawd and
   My Schedule; the selecta, launcha and Clipbawd panels widen with it, My Schedule only when it is narrower than 600 points times the scale; ⌘+, ⌘− and ⌘0 in those panels change it and save it here;
   Chatta has its own `chatta.textScale`),
+  `keepSearchFor` (a whole number of seconds, 0–180, default 0 for off; out-of-range values are clamped;
+  see [Keep search after closing](#keep-search-after-closing)),
   `sound` (a system sound name from `/System/Library/Sounds` without extension,
   default `Purr`; an unknown name plays `Purr`), `soundVolume` (0–1, default 0.5),
   `wakeSoundOutput` (default false; keeps the audio output awake while selecta or launcha is
@@ -131,7 +133,7 @@ and approval to the user.
   `launcha` (`{"hotkey": null, "doubleTap": true, "doubleTapWindow": 0.3, "calculator": true,
   "converter": true, "appSwitching": false, "runningApps": "any", "ignore": [],
   "respectGitignore": false, "fileLayoutSwap": false, "systemSettings": false, "shortcuts": false,
-  "windows": true, "keepSearchFor": 0}`; `calculator` shows the value of a query such as `2*(3+4)` first in
+  "windows": true}`; `calculator` shows the value of a query such as `2*(3+4)` first in
   launcha, `converter` that of `5 yd to m`, `255 to hex` or `now + 2 days`; `appSwitching` also ranks
   apps by how often you bring them to the front outside launcha, counted at most once per app every
   30 minutes; `runningApps` (`higher`, `lower` or `any`, used only with `appSwitching`) lists running
@@ -145,14 +147,7 @@ and approval to the user.
   them with `shortcuts run`; `windows` lists up to 5 open windows whose title or app matches a typed
   query, below the apps, quicklinks and micro-apps and above files, and Return switches to the
   window. It needs Accessibility: without it launcha shows no windows and never asks for the
-  permission. Window rows never go into the launch history; `keepSearchFor` is a whole number of
-  seconds, 0–180 (default `0`, out-of-range values are clamped), set in **Settings › launcha › Keep
-  search after closing**: when launcha closes on a click elsewhere, its hotkey, a leader or a switch
-  to another Ting panel, and opens again within that time, it shows the same query, selected so that
-  typing replaces it, and selects the same result again (a file once Spotlight lists it, unless you
-  edit the query or move the selection first). Time asleep counts. `Esc`, `⌘W`, **Close**, opening a
-  result, `⌘,`, a change of Space, the hotkey of an app, a quicklink, a window command or a layout,
-  pausing Ting, and a wake, an unlock or a change of screens start the next launcha empty, as does `0`),
+  permission. Window rows never go into the launch history),
   `clipbawd` (`{"hotkey": null, "enabled": true, "fetchLinks": false, "maxItems": 100,
   "persistent": false, "maxMegabytes": 50, "maxDays": 30,
   "excludedApps": [], "ignoredPrefixes": [], "pastePlainText": false}`; `enabled: false` turns clipbawd off: Ting never reads the clipboard,
@@ -287,6 +282,30 @@ about 50 ms and `.gitignore` about 140 ms on the first search (75 ms after it); 
 a search; "Search incomplete" means there were more and the ones read did not fill the list, for
 example because most were ignored. A longer query finds the rest.
 
+### Keep search after closing
+
+`keepSearchFor`, at the root of `config.json`, is one setting for launcha, Lingva, Emojja and Clipbawd:
+the seconds each of them keeps its own search after it closes. The default `0` is off. Set it in
+**Settings › General › Keep search after closing** (steps of 5 seconds) or in the file:
+
+```json
+{ "keepSearchFor": 60 }
+```
+
+- **Kept:** a click elsewhere, the panel's own hotkey, a leader or a switch to another Ting panel closes
+  the panel. Opened again in less than that time, it shows the same text, selected so that typing
+  replaces it. launcha also selects the same result again (a file once Spotlight lists it, unless you
+  edit the query or move the selection first), and Lingva shows the translation it had. Time asleep counts.
+- **Discarded at once:** `Esc`, `⌘W`, **Close**, using a result (also one that opens another panel),
+  `⌘,`, the hotkey of an app, a quicklink, a window command or a layout, a change of Space
+  under open launcha, Emojja or Clipbawd, and pausing Ting. A wake, an unlock
+  and a change of screens clear all four panels, also those already hidden. A text given when Lingva
+  opens replaces the kept one. Turning the setting off clears what is kept; turning it on again does not
+  bring it back.
+
+The searches stay in memory and are never written to disk. Chatta, the clipboard history, recent emoji
+and the launch history do not depend on this setting.
+
 ### Emojja
 
 Emojja is a grid of emoji and symbols (arrows, math, currency, Mac keys such as ⌘ ⌥ ⇧). Type to
@@ -318,7 +337,9 @@ launcha (`lingva` or `translate`), a **selecta** binding (`"open": "lingva"`) or
 
 ↑↓ choose a row, ↩ pastes it into the app that was in front and ⌘↩ copies it, ⌥↩ translates what you typed without the layout fix or the correction, ⇥ puts the fix
 or the correction into the field, ⌘O looks the word up in Dictionary.app, ⌘D shows or hides the
-details and ⌘↑ ⌘↓ scroll them, ⌘L adds the entry to the learn list (an Anki CSV), Esc closes.
+details and ⌘↑ ⌘↓ scroll them, ⌘L adds the entry to the learn list (an Anki CSV), Esc closes. Closing
+Lingva clears its text and translation, unless `keepSearchFor` keeps them for a short time (see
+[Keep search after closing](#keep-search-after-closing)).
 
 The DeepL and Google API keys are in the Keychain (**Settings › Lingva**), never in `config.json`.
 Apple translates on the Mac without a key, on macOS 26 or later, once each language is downloaded in
@@ -330,7 +351,6 @@ System Settings › General › Language & Region › Translation Languages.
 | `hotkey` | `null` | Opens Lingva |
 | `engine` | `"deepl"` | `deepl`, `google` (a Cloud Translation API key), `apple`, or `mock` (offline, a small word table, for tests) |
 | `languages` | `null` | Codes such as `"en"`, `"de"`, `"zh-Hant"`, in row order; `null` follows Preferred Languages in System Settings |
-| `forgetAfterMinutes` | `15` | Opened after this long, the field starts empty; `0` never forgets |
 | `showDetails` | `true` | The details pane beside the rows |
 | `synonyms` | `true` | Synonyms of one word |
 | `dictionaries` | `{}` | Dictionary names by language, best first, as Dictionary.app names them: `{"de": ["Duden"], "ru": []}`. A language not listed gets the built-in choice (English, Polish, Russian), `[]` turns it off |

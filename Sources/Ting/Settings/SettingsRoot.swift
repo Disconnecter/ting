@@ -226,7 +226,7 @@ struct SettingsSidebar: View {
 private extension SettingsPage {
     var settingsDescription: String {
         switch self {
-        case .general: "Appearance, sound and startup."
+        case .general: "Appearance, panels, sound and startup."
         case .activation: "Leader keys, menu timing and launcha."
         case .bindings: "Choose what each key sequence opens."
         case .quicklinks: "Links, files and deep links that launcha finds by name or alias."
@@ -280,6 +280,7 @@ private struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             } header: { SettingsSectionTitle("Appearance") }
             .id("appearance")
+            KeepSearchSection().id("keep-search")
             }
             if activation {
             Section {
@@ -361,6 +362,30 @@ private struct GeneralSettings: View {
             }
         }
         .tingSettingsForm()
+    }
+}
+
+// MARK: - Keep search
+
+/// Keep search after closing, one setting for the four panels with a search.
+struct KeepSearchSection: View {
+    static let title = "Keep search after closing"
+    static let step = 5
+    static let hint = "launcha, Lingva, Emojja and Clipbawd each keep their own last search for this long after a click elsewhere, their hotkey, the leader or another Ting panel closes them, and show it selected when reopened. Esc, ⌘W, Close or using a result starts empty, and so do a wake and an unlock. Off always starts empty."
+
+    static func display(_ seconds: Int) -> String { seconds == 0 ? "Off" : "\(seconds) s" }
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Section {
+            LabeledContent(Self.title) {
+                Stepper(value: model.binding(\.keepSearchFor), in: Config.keepSearchForRange, step: Self.step) {
+                    Text(Self.display(model.config.keepSearchFor)).monospacedDigit()
+                }
+            }
+            Text(Self.hint).font(.caption).foregroundStyle(.secondary)
+        } header: { SettingsSectionTitle("Panels") }
     }
 }
 
@@ -461,13 +486,6 @@ private struct LaunchaSettingsSection: View {
                 }
             }
             .disabled(!launcha.doubleTap)
-            LabeledContent("Keep search after closing") {
-                Stepper(value: model.binding(\.launcha.keepSearchFor), in: LaunchaSettings.keepSearchForRange, step: 5) {
-                    Text(launcha.keepSearchFor == 0 ? "Off" : "\(launcha.keepSearchFor) s").monospacedDigit()
-                }
-            }
-            Text("After a click elsewhere, launcha's hotkey, the leader or another Ting panel closes it, launcha reopened within this time shows the last query, selected, and the selected result. Closing it with Esc, ⌘W or Close, or opening a result, starts empty. Off always starts empty.")
-                .font(.caption).foregroundStyle(.secondary)
             SettingsToggle("Calculate in launcha", detail: "Try 2*(3+4). Return copies the result.",
                            isOn: model.binding(\.launcha.calculator))
             SettingsToggle("Convert in launcha", detail: "Units, number bases and dates. Try 5 yd to m or now + 2 days.",

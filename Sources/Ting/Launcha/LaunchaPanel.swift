@@ -218,7 +218,7 @@ final class LaunchaController: NSObject {
         model.shortcutsEnabled = config.launcha.shortcuts
         model.quicklinks = config.quicklinks
         model.runningApps = config.launcha.runningApps
-        model.keepSearchFor = .seconds(config.launcha.keepSearchFor)
+        model.keepSearchFor = .seconds(config.keepSearchFor)
         model.appSwitching = config.launcha.appSwitching
         model.fileLayoutSwap = config.launcha.fileLayoutSwap
         model.fileIgnore = LaunchaFileIgnore(patterns: config.launcha.ignore,
@@ -262,7 +262,7 @@ final class LaunchaController: NSObject {
     }
 
     /// Hides launcha and forgets the search. A focus loss, launcha's hotkey, the leader and a switch
-    /// to another Ting panel pass `keepSearch: true`: the search stays for `launcha.keepSearchFor`.
+    /// to another Ting panel pass `keepSearch: true`: the search stays for `Config.keepSearchFor`.
     func close(keepSearch: Bool = false) {
         chrome.shortcutEditor?.cancel()
         // The model first: hiding resigns key, and that focus loss must find launcha already closed.

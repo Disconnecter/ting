@@ -206,6 +206,10 @@ final class EmojjaController: NSObject {
     private var recentList: RecentList
     /// Gives the list on the first open; nil once it is loaded.
     private var catalogLoader: (() -> EmojjaCatalog)?
+    /// The query a close kept.
+    private var keptSearch = SearchRetention<String>()
+    /// A clock that also runs while the Mac sleeps; a fake one in tests.
+    var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     /// The app that was in front at open: ↩ pastes into it.
     private(set) var target: MicroAppTarget?
 
@@ -250,24 +254,25 @@ final class EmojjaController: NSObject {
             })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
+                MainActor.assumeIsolated { self?.recover() }
             })
     }
 
     func configure(_ config: Config) {
         state.showHeader = config.showPanelHeader
         state.tone = config.emojja.skinTone
+        keptSearch.duration = .seconds(config.keepSearchFor)
     }
 
     func toggle() {
-        if isOpen { close() } else { open() }
+        if isOpen { close(keepSearch: true) } else { open() }
     }
 
     func open() {
         guard !isOpen else { return }
         loadCatalog()
         target = MicroAppTarget.frontmost()
-        state.query = ""
+        state.query = keptSearch.take(at: now()) ?? ""
         state.select(state.grid.first, revealingTitle: true)
         state.isOpen = true
         guard presentsWindow else { return }
@@ -297,10 +302,24 @@ final class EmojjaController: NSObject {
         }
     }
 
-    func close() {
+    /// Hides Emojja and forgets the query. A focus loss, Emojja's hotkey, the leader and a switch to another
+    /// Ting panel pass `keepSearch: true`: the query stays for `Config.keepSearchFor`.
+    func close(keepSearch: Bool = false) {
         guard isOpen else { return }
+        // First: hiding resigns key, and that focus loss must find Emojja already closed.
         state.isOpen = false
+        if keepSearch { keptSearch.keep(state.query, closedAt: now()) } else { keptSearch.discard() }
         panel?.orderOut(nil)
+        state.query = ""
+    }
+
+    /// Drops a query kept by an earlier close: the next open starts empty.
+    func forgetSearch() { keptSearch.discard() }
+
+    /// After sleep, an unlock or a change of screens: closes, and forgets also what a focus loss before it kept.
+    func recover() {
+        close()
+        forgetSearch()
     }
 
     /// ↩ or a click pastes into the app that was in front, and puts the clipboard back after;
@@ -380,10 +399,7 @@ final class EmojjaController: NSObject {
         let panel = EmojjaPanel()
         panel.bindTheme(.ting)
         // Focus loss, Esc and ⌘W close the open panel (not while a menu tracks over it).
-        panel.onDismiss = { [weak self] _ in
-            guard let self, self.isOpen else { return }
-            self.close()
-        }
+        panel.onDismiss = { [weak self] reason in self?.close(keepSearch: reason == .resignedKey) }
         panel.onMove = { [weak self] move in self?.state.move(move) }
         panel.onCopy = { [weak self] in self?.choose(paste: false) }
         panel.onPasteKeepOpen = { [weak self] in self?.pasteKeepingOpen() }

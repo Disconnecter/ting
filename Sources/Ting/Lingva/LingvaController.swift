@@ -19,8 +19,11 @@ final class LingvaController {
     private var changes: AnyCancellable?
     private var focusToken = 0
     private var showHeader = true
-    /// When the panel was last closed, for `forgetAfterMinutes`.
-    private var closedAt: Date?
+    /// The text a close kept. The model keeps its translation, so a reopened panel asks for nothing again;
+    /// when nothing is kept the closed model is empty.
+    private var keptSearch = SearchRetention<String>()
+    /// A clock that also runs while the Mac sleeps; a fake one in tests.
+    var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     /// The app that was in front at open: ↩ pastes into it (⌘↩ only copies).
     private(set) var target: MicroAppTarget?
     private(set) var isOpen = false
@@ -51,14 +54,19 @@ final class LingvaController {
     func configure(_ config: Config) {
         showHeader = config.showPanelHeader
         store.apply(config.lingva)
+        keptSearch.duration = .seconds(config.keepSearchFor)
+        if !config.lingva.enabled { recover() }
+        // Off drops the text of a hidden panel at once, not at the next open.
+        if !isOpen, !keptSearch.holdsSearch { model.forget() }
     }
 
-    func toggle() { isOpen ? close() : open() }
+    func toggle() { isOpen ? close(keepSearch: true) : open() }
 
-    /// `text`: fill the field, which translates it.
+    /// `text`: fill the field, which translates it. It wins over the text kept by the last close.
     func open(text: String? = nil) {
         if !isOpen {
-            if store.settings.forgets(closedAt: closedAt, now: Date()) { model.forget() }
+            let kept = keptSearch.take(at: now())
+            if kept == nil || !(text ?? "").isEmpty && text != kept { model.forget() }
             target = MicroAppTarget.frontmost()
             // The key is read before the panel shows: a Keychain prompt takes focus, which would close the
             // panel, and the first translation would read it anyway. Then it stays cached.
@@ -89,11 +97,27 @@ final class LingvaController {
         refit()
     }
 
-    func close() {
+    /// Hides Lingva and forgets the text with its translation. A focus loss, Lingva's hotkey, the leader and
+    /// a switch to another Ting panel pass `keepSearch: true`: the text stays for `Config.keepSearchFor`.
+    func close(keepSearch: Bool = false) {
         guard isOpen else { return }
+        // First: hiding resigns key, and that focus loss must find Lingva already closed.
         isOpen = false
-        closedAt = Date()
+        if keepSearch { keptSearch.keep(model.text, closedAt: now()) } else { keptSearch.discard() }
         panel?.orderOut(nil)
+        if !keptSearch.holdsSearch { model.forget() }
+    }
+
+    /// Drops the text kept by an earlier close.
+    func forgetSearch() {
+        keptSearch.discard()
+        if !isOpen { model.forget() }
+    }
+
+    /// After sleep or an unlock: closes, and forgets also what a focus loss before it kept.
+    func recover() {
+        close()
+        forgetSearch()
     }
 
     /// While a menu tracks over the panel, losing key status keeps it open.
@@ -140,7 +164,7 @@ final class LingvaController {
         let panel = BobukPanel(contentRect: NSRect(x: 0, y: 0, width: LingvaView.width, height: 160), kind: .launcher)
         panel.bindTheme(.ting)
         // Focus loss, Esc and ⌘W close the open panel (not while a menu tracks over it).
-        panel.onDismiss = { [weak self] _ in self?.close() }
+        panel.onDismiss = { [weak self] reason in self?.close(keepSearch: reason == .resignedKey) }
         panel.onCommandKey = { [weak self] event, command in self?.commandKey(event, command) ?? false }
         let hosting = NSHostingView(rootView: view())
         panel.contentView = hosting
