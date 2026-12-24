@@ -49,24 +49,23 @@ struct ChattaView: View {
         VStack(spacing: 0) {
             modeBar(tokens: tokens)
             Divider()
-            if controller.usesOpenAIChat {
-                OpenAIChatView(controller: controller, chat: controller.openAIChat, tokens: tokens, onSettings: onSettings)
-            } else {
-                AgentChatView(
-                    session: controller.session,
-                    agent: controller.selectedAgent.name,
-                    intro: intro,
-                    emptyTitle: emptyTitle,
-                    placeholder: controller.mode == .configure ? "Describe a Ting change or micro-app…" : "Message…",
-                    starters: starters,
-                    sandboxed: $controller.sandboxed,
-                    agents: ACPAgentPreset.all,
-                    selectedAgent: $controller.selectedAgent,
-                    workingDirectory: controller.mode == .configure ? controller.configDirectory : nil,
-                    tokens: tokens
-                )
-                .chatTextScale(controller.textScale)
-                .chatSendKey(controller.sendKey)
+            HStack(spacing: 0) {
+                if controller.mode == .chat && controller.isSidebarVisible {
+                    ChattaHistoryView(controller: controller, archive: controller.archive, tokens: tokens)
+                        .frame(width: ChattaHistoryView.width - 1)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    ChattaNotices(controller: controller, archive: controller.archive, tokens: tokens)
+                    chat(tokens: tokens)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .disabled(controller.confirmation != nil)
+            .overlay {
+                if let confirmation = controller.confirmation {
+                    ChattaConfirmationCard(controller: controller, confirmation: confirmation, tokens: tokens)
+                }
             }
             Divider()
             // The send key and Esc; ↑ and ⌘N are in the actions menu (#99), which the gear and ⌘K open.
@@ -116,13 +115,52 @@ struct ChattaView: View {
         }
     }
 
+    /// The conversation: read-only while it may not go to the current provider.
+    @ViewBuilder private func chat(tokens: ThemeTokens) -> some View {
+        if controller.mode == .chat, let saved = controller.archive.history.selected,
+           controller.consentRequest != nil || controller.provider == nil {
+            ChattaSavedChat(controller: controller, conversation: saved, tokens: tokens, onSettings: onSettings)
+        } else if controller.usesOpenAIChat {
+            OpenAIChatView(controller: controller, chat: controller.openAIChat, tokens: tokens, onSettings: onSettings)
+        } else {
+            AgentChatView(
+                session: controller.session,
+                agent: controller.selectedAgent.name,
+                intro: intro,
+                emptyTitle: emptyTitle,
+                placeholder: controller.mode == .configure ? "Describe a Ting change or micro-app…" : "Message…",
+                starters: starters,
+                sandboxed: $controller.sandboxed,
+                agents: ACPAgentPreset.all,
+                selectedAgent: $controller.selectedAgent,
+                workingDirectory: controller.mode == .configure ? controller.configDirectory : nil,
+                tokens: tokens
+            )
+            .chatTextScale(controller.textScale)
+            .chatSendKey(controller.sendKey)
+        }
+    }
+
     private func modeBar(tokens: ThemeTokens) -> some View {
         HStack(spacing: 8) {
+            if controller.mode == .chat {
+                Button { controller.toggleSidebar() } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 13))
+                        .foregroundStyle(controller.isSidebarVisible ? tokens.inkColor : tokens.mutedColor)
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .help(controller.isSidebarVisible ? "Hide Chats · ⌃⌘S" : "Show Chats · ⌃⌘S")
+                .accessibilityLabel(controller.isSidebarVisible ? "Hide Chats" : "Show Chats")
+            }
             HStack(spacing: 2) {
                 ForEach(ChattaMode.allCases) { item in
                     let active = controller.mode == item
                     Button {
-                        controller.setMode(item)
+                        controller.chooseMode(item)
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: item == .chat ? "bubble.left" : "wrench.and.screwdriver")

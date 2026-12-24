@@ -306,8 +306,43 @@ the seconds each of them keeps its own search after it closes. The default `0` i
   opens replaces the kept one. Turning the setting off clears what is kept; turning it on again does not
   bring it back.
 
-The searches stay in memory and are never written to disk. Chatta, the clipboard history, recent emoji
+The searches stay in memory and are never written to disk. Chatta (see [Chatta history](#chatta-history)), the clipboard history, recent emoji
 and the launch history do not depend on this setting.
+
+### Chatta history
+
+Chat mode saves its conversations on this Mac and reopens the last one. The history has no setting in
+`config.json`, no sync, no import and no expiry. Conversations from before this feature were never
+saved and cannot be restored.
+
+- **Sidebar:** `⌃⌘S` or the button at the left of the mode bar shows and hides it. It lists chats by
+  latest activity, with a title, the last message and its time; **Interrupted** marks an answer that did not
+  finish. The search field finds text in titles, questions and answers in any letter case.
+- **New Chat** (`⌘N`) keeps the previous chat. An empty chat is not saved.
+- **Rename…** and **Delete…** are in the menu of a chat (point at it and click `…`, or right-click). The first
+  title comes from your first question, without asking a model; a name you give stays. Deletion asks first,
+  then removes only that chat, and it cannot be undone.
+- **During an answer,** opening another chat or starting one asks: **Stay**, or **Stop and Switch**. The text
+  received so far stays in its own chat. After a crash an unfinished answer is marked as interrupted.
+
+**What a provider receives.** Opening or searching a chat sends nothing. When you continue a chat, its
+earlier messages go with your question: an API address gets them with every request, a local ACP agent
+once, with the first question of a new agent session (also after `idleTimeoutMinutes`). Other chats are never
+included. When a chat is too long, the provider gets only the newest part, Chatta shows a warning, and the whole
+chat stays saved. If you changed the agent or the API address since the last message, the chat opens
+without a message field and asks: **Continue with …** agrees to send it, **Use …** returns to the earlier
+agent, **Don’t Send, New Chat** sends nothing of it. Another model at the same address does not ask.
+
+**What is saved.** The text of questions and answers, titles, dates, the agent or API address, the model and the
+names of attachments. Attachments are not saved, only their names: attach a file again when the agent needs it in
+a reopened chat. Ting never saves API keys (a key that a server repeats in an answer is removed from the saved
+text), reasoning, tool calls or tool approvals. **Configure Ting** and the `chatta:` steps of micro-apps are not saved.
+
+The files are in `~/Library/Application Support/Ting/chatta-history/`, or in `$TING_CONFIG.chatta-history/` when
+`TING_CONFIG` is set: one JSON file per chat and `state.json` with the open chat. Only your user can read
+them; they are not encrypted, and your backups include them, so a backup can still hold a deleted chat.
+If Ting cannot write a chat, it says so in the window, keeps the text until you quit and leaves the
+last saved copy unchanged. It leaves a damaged file in place.
 
 ### Emojja
 

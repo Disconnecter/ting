@@ -129,13 +129,44 @@ import BobukUpdates
     print(output.path)
 }
 
+/// `cacheDisplay` leaves a SwiftUI `ScrollView` blank: draws the visible part of its document over it.
+@MainActor func drawScrolledContent(of root: NSView, background: NSColor, into bitmap: NSBitmapImageRep) {
+    func scrollViews(_ view: NSView) -> [NSScrollView] {
+        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+    }
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    for scroll in scrollViews(root) {
+        guard let document = scroll.documentView else { continue }
+        let visible = scroll.documentVisibleRect
+        guard let part = document.bitmapImageRepForCachingDisplay(in: visible) else { continue }
+        // The document has no background of its own, and a new bitmap may start opaque white.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: part)
+        background.setFill()
+        NSRect(origin: .zero, size: part.size).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        document.cacheDisplay(in: visible, to: part)
+        func place(_ view: NSView) -> NSRect {
+            var frame = root.convert(view.bounds, from: view)
+            if root.isFlipped { frame.origin.y = root.bounds.height - frame.maxY }
+            return frame
+        }
+        background.setFill()
+        place(scroll).fill()
+        part.draw(in: place(scroll.contentView))
+    }
+}
+
 /// A minimalist ACP chat window built with `ChromeWindow(theme:)` and `AgentChatView`.
 @MainActor func renderChat(preset: ThemePreset, dark: Bool, scale: Double = 1, sendKey: ChatSendKey = .commandReturn,
-                            output: URL) throws {
+                            restored: [AgentChatSession.TranscriptEntry] = [], output: URL) throws {
     let suite = UserDefaults(suiteName: "bobukkit-gallery-chat-\(UUID().uuidString)")!
     let store = ThemeStore(defaults: suite, defaultAppearance: dark ? .dark : .light,
                            defaultPreset: preset, appliesToApplication: false)
     let session = AgentChatSession(makeClient: { throw ACPError.disconnected })
+    if !restored.isEmpty { session.restoreTranscript(restored) }
     let window = ChromeWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 420), theme: store,
                               trailing: [StripButton(glyph: .plus, label: "New chat"),
                                          StripButton(glyph: .settings, label: "Settings · ⌘,")],
@@ -156,9 +187,12 @@ import BobukUpdates
     )
     guard let view = window.contentView else { return }
     view.layoutSubtreeIfNeeded()
+    // A restored transcript scrolls to its end after the first layout.
+    if !restored.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.8)) }
     view.displayIfNeeded()
     guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
     view.cacheDisplay(in: view.bounds, to: bitmap)
+    if !restored.isEmpty { drawScrolledContent(of: view, background: NSColor(store.tokens.panelColor), into: bitmap) }
     guard let data = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
     try data.write(to: output)
     window.close()
@@ -334,6 +368,16 @@ try MainActor.assumeIsolated {
         try renderChat(preset: sage, dark: true, output: output.appendingPathComponent("chat-dark.png"))
         try renderChat(preset: sage, dark: false, scale: 1.5, sendKey: .return,
                        output: output.appendingPathComponent("chat-light-150.png"))
+        let restored: [AgentChatSession.TranscriptEntry] = [
+            .init(isUser: true, text: "Sort these invoices by month.", attachmentNames: ["march.pdf", "april.pdf"]),
+            .init(isUser: false, text: "Both files are **invoices**:\n\n- `march.pdf` goes to `2026-03`\n- `april.pdf` goes to `2026-04`"),
+            .init(isUser: true, text: "What should the rule look like?"),
+            .init(isUser: false, text: "Match the sender first, then read the date.\n\n1. Match the sender\n2. Read the date from the first page\n3. Move the file to its month"),
+            .init(isUser: true, text: "Write it for all senders."),
+            .init(isUser: false, text: "For every sender the rule starts with", isInterrupted: true),
+        ]
+        try renderChat(preset: sage, dark: false, restored: restored, output: output.appendingPathComponent("chat-restored-light.png"))
+        try renderChat(preset: sage, dark: true, restored: restored, output: output.appendingPathComponent("chat-restored-dark.png"))
         try renderAgentSettings(preset: sage, dark: false, output: output.appendingPathComponent("agent-settings-light.png"))
         try renderReply(preset: sage, dark: false, output: output.appendingPathComponent("reply-light.png"))
         try renderReply(preset: sage, dark: true, output: output.appendingPathComponent("reply-dark.png"))

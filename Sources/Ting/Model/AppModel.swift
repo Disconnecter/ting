@@ -123,10 +123,12 @@ final class AppModel {
         showActions: { [weak self] in self?.showPanelActions(.chatta) },
         onAllowToolsPermanently: { [weak self] in self?.update { $0.chatta.allowTools = true } },
         onTextScale: { [weak self] scale in self?.update { $0.chatta.textScale = scale } },
-        openAIChat: openAIChatSession
+        openAIChat: openAIChatSession,
+        historyStore: chattaHistoryStore
     )
     /// The direct API chat of Chatta, with its credential store (tests inject theirs).
     @ObservationIgnored private let openAIChatSession: OpenAIChatSession?
+    @ObservationIgnored private let chattaHistoryStore: ChattaHistoryStore?
     /// Shows the Settings window; tests replace it so they never activate the app.
     @ObservationIgnored var settingsOpener: () -> Void = { SettingsOpener.open() }
     @ObservationIgnored var settingsPageOpener: (SettingsPage) -> Void = { SettingsOpener.open(page: $0) }
@@ -212,6 +214,9 @@ final class AppModel {
         self.widgetApprovals = widgetApprovals ?? WidgetApprovalPanel(presentsWindow: presentsWindows)
         self.store = store ?? ConfigStore()
         let environment = store.map { ["TING_CONFIG": $0.url.path] } ?? ProcessInfo.processInfo.environment
+        // Tests (no windows) keep Chatta conversations in memory only.
+        chattaHistoryStore = presentsWindows
+            ? ChattaHistoryStore(directory: ChattaHistoryStore.defaultDirectory(environment: environment)) : nil
         // Tests (no windows) never watch the person's clipboard.
         self.clipbawd = clipbawd ?? ClipbawdHistory(pasteboard: presentsWindows ? .general
             : NSPasteboard(name: NSPasteboard.Name("io.bobuk.ting.tests." + UUID().uuidString)),

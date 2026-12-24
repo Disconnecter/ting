@@ -7,7 +7,12 @@ import TingCore
 @MainActor
 @Observable
 final class OpenAIChatSession {
-    private(set) var messages: [OpenAIChatClient.Message] = []
+    private(set) var messages: [ChattaMessage] = []
+    /// The last question when it got no answer and went back to the composer: not in the transcript,
+    /// but still in `record`, until the next question replaces it.
+    private(set) var unanswered: String?
+    /// Set when the server gets only the newest messages of a very long conversation.
+    private(set) var contextLimit: ChattaContext.Limit?
     private(set) var pendingPrompt: String?
     private(set) var partialReply = ""
     private(set) var error: String?
@@ -19,6 +24,10 @@ final class OpenAIChatSession {
 
     /// The API keys of the endpoints; the Keychain in the app.
     @ObservationIgnored let credentials: OpenAIChatCredentialStore
+    /// The key of the last request, so that the history can remove it if a server echoes it.
+    @ObservationIgnored private(set) var lastKey: String?
+    /// The most conversation text one request carries (tests set less).
+    @ObservationIgnored var maxContextBytes = ChattaContext.maxRequestBytes
     @ObservationIgnored private let urlSession: URLSession
     @ObservationIgnored private var request: Task<Void, Never>?
 
@@ -32,17 +41,37 @@ final class OpenAIChatSession {
         let role: OpenAIChatClient.Message.Role
         let text: String
         var streaming = false
+        var attachmentNames: [String] = []
+        var interrupted = false
     }
 
     /// What the transcript shows, in order: the finished turns, then the prompt in flight and its
     /// partial reply (`streaming`, empty until the first text arrives).
     var transcript: [Turn] {
-        var turns = messages.map { Turn(role: $0.role, text: $0.content) }
+        var turns = Self.turns(messages)
         if let pendingPrompt {
             turns.append(Turn(role: .user, text: pendingPrompt))
             turns.append(Turn(role: .assistant, text: partialReply, streaming: true))
         }
         return turns
+    }
+
+    static func turns(_ messages: [ChattaMessage]) -> [Turn] {
+        messages.map {
+            Turn(role: $0.role == .user ? .user : .assistant, text: $0.text,
+                 attachmentNames: $0.attachmentNames, interrupted: $0.isInterrupted)
+        }
+    }
+
+    /// The conversation to save at this moment: with the question in flight and the text received so
+    /// far, which counts as interrupted until the reply is complete.
+    var record: [ChattaMessage] {
+        var record = messages
+        if let question = pendingPrompt ?? unanswered { record.append(.init(.user, question)) }
+        if pendingPrompt != nil, !partialReply.isEmpty {
+            record.append(.init(.assistant, partialReply, isInterrupted: true))
+        }
+        return record
     }
 
     var canSend: Bool {
@@ -52,12 +81,16 @@ final class OpenAIChatSession {
     func send(_ connection: ChattaSettings.OpenAICompatible?, workspace: LocalConfigureWorkspace? = nil) {
         guard canSend, let connection else { return }
         let prompt = draft
-        let user = OpenAIChatClient.Message(role: .user, content: prompt)
         do {
             let endpoint = try OpenAIChatEndpoint(connection.baseURL)
             if workspace != nil && !endpoint.isLocal { throw OpenAIChatError.localEndpointRequired }
             let key = try credentials.key(for: endpoint)
-            let conversation = messages + [user]
+            // Configure Ting reads files between the turns and has its own limits.
+            let context = ChattaContext.messages(for: prompt, earlier: messages,
+                                                 maxBytes: workspace == nil ? maxContextBytes : .max)
+            let conversation = context.messages.map {
+                OpenAIChatClient.Message(role: $0.role == .user ? .user : .assistant, content: $0.text)
+            }
             // Built before the prompt leaves the composer: it checks the model and key for both paths.
             let urlRequest = try OpenAIChatClient.request(
                 endpoint: endpoint, model: connection.model, key: key, messages: conversation
@@ -65,6 +98,11 @@ final class OpenAIChatSession {
             history.record(prompt)
             draft = ""
             error = nil
+            unanswered = nil
+            // The same question again after a reopened chat: it is one turn, not two.
+            if let last = messages.last, last.role == .user, last.text == prompt { messages.removeLast() }
+            contextLimit = context.limit
+            lastKey = key
             pendingPrompt = prompt
             let urlSession = urlSession
             request = Task { [weak self] in
@@ -87,11 +125,11 @@ final class OpenAIChatSession {
                         }
                     }
                     try Task.checkCancellation()
-                    self?.messages += [user, .init(role: .assistant, content: reply)]
+                    self?.messages += [.init(.user, prompt), .init(.assistant, reply)]
                     self?.finish()
                 } catch {
                     guard !Task.isCancelled, let self else { return }
-                    if self.draft.isEmpty { self.draft = prompt }
+                    self.keepIncompleteTurn()
                     self.error = OpenAIChatError.diagnostic(for: error, endpoint: endpoint)
                     self.finish()
                 }
@@ -126,13 +164,23 @@ final class OpenAIChatSession {
 
     func stop() {
         request?.cancel()
-        if draft.isEmpty, let pendingPrompt { draft = pendingPrompt }
+        keepIncompleteTurn()
         finish()
+    }
+
+    /// Replaces the conversation with a saved one, or with a blank chat. Sends nothing; a reply in
+    /// flight is cancelled, and nothing of it reaches the new conversation.
+    func restore(_ saved: [ChattaMessage]) {
+        reset()
+        messages = saved
+        contextLimit = ChattaContext.messages(for: "", earlier: saved, maxBytes: maxContextBytes).limit
     }
 
     func reset() {
         stop()
         messages = []
+        unanswered = nil
+        contextLimit = nil
         proposal = nil
         draft = ""
         error = nil
@@ -143,7 +191,7 @@ final class OpenAIChatSession {
 
     func discardProposal() {
         guard let proposal else { return }
-        messages.append(.init(role: .user, content: "I discarded the proposed change to \(proposal.path)."))
+        messages.append(.init(.user, "I discarded the proposed change to \(proposal.path)."))
         self.proposal = nil
         error = nil
     }
@@ -152,11 +200,25 @@ final class OpenAIChatSession {
         guard let proposal else { return }
         do {
             try workspace.apply(proposal)
-            messages.append(.init(role: .user, content: "I applied the proposed change to \(proposal.path)."))
+            messages.append(.init(.user, "I applied the proposed change to \(proposal.path)."))
             self.proposal = nil
             error = nil
         } catch {
             self.error = LocalConfigureWorkspace.message(for: error) ?? "Ting could not save the proposed change."
+        }
+    }
+
+    /// A reply that stopped or failed: text already received stays in the transcript with its question.
+    /// Without any, the question goes back to an empty composer, or stays when the person typed on.
+    private func keepIncompleteTurn() {
+        guard let pendingPrompt else { return }
+        if !partialReply.isEmpty {
+            messages += [.init(.user, pendingPrompt), .init(.assistant, partialReply, isInterrupted: true)]
+        } else if draft.isEmpty {
+            draft = pendingPrompt
+            unanswered = pendingPrompt
+        } else {
+            messages.append(.init(.user, pendingPrompt))
         }
     }
 

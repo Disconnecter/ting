@@ -779,6 +779,37 @@ let quick = try await ACPAgentPreset.ask(
 
 For UI sessions (`AgentChatSession`), pass `initialModel:` and `initialEffort:` to pre-select them automatically on connect, and `idleTimeout:` (e.g. `.seconds(15 * 60)`) to automatically terminate an idle agent subprocess after inactivity while keeping the visible transcript and draft intact (`disconnectedForInactivity` becomes `true`, and `noteActivity()` resets the timer).
 
+### Save and restore a conversation
+
+`AgentChatSession` keeps `messages` read-only. An app that stores conversations reads `transcript` and gives saved entries back with `restoreTranscript(_:)`. The kit has no file format, limits or list of conversations: map `TranscriptEntry` to your own `Codable` type.
+
+```swift
+let chat = AgentChatSession(
+    makeClient: { try makeClient() },
+    preparePrompt: { $0 },                              // every later prompt of a session
+    idleTimeout: .seconds(15 * 60),
+    prepareFirstPrompt: { userText, earlier in          // the first prompt of every fresh agent session
+        guard !earlier.isEmpty else { return userText }
+        // Your policy: which messages, in which words. Keep the result within ACPClient.maxPromptBytes.
+        return recap(of: earlier, limit: ACPClient.maxPromptBytes - userText.utf8.count) + userText
+    }
+)
+
+save(chat.transcript)                                   // [AgentChatSession.TranscriptEntry]
+
+chat.restoreTranscript([
+    .init(isUser: true, text: "Sort these", attachmentNames: ["march.pdf"]),
+    .init(isUser: false, text: "The first file", isInterrupted: true),
+])
+chat.restoreTranscript([])                              // an empty chat
+```
+
+- **`transcript`** has the text, attachment names and `isInterrupted` of each message, never thoughts, tools or attachment contents. A reply that is still streaming is marked as interrupted, so you can save at any moment. Empty replies are left out.
+- **`restoreTranscript(_:)`** replaces the conversation and starts no agent. Like `disconnect()`, it closes the current agent, ignores its late callbacks and clears the draft, attachments, error and pending tool approval; save the draft first if you need it. `lastReply` becomes `nil`, so code that acts on replies does not run again. `↑`/`↓` recall keeps the prompts sent in this session object and does not add the restored ones.
+- **`prepareFirstPrompt`** replaces `preparePrompt` for the first prompt of each agent session: a new or restored chat, and the first prompt after an idle disconnect, a failure, a reconnect or a tool approval. It receives the user text and the transcript before that message (`[]` in a new chat). It may be called again when that prompt did not reach the agent, so do not change state in it. Without it, every prompt uses `preparePrompt`.
+- `AgentChatView` opens a restored conversation at its end and shows `Interrupted` under restored incomplete replies. **Regenerate** is off when the last user message was restored with attachments, because only their names are known.
+- `disconnect()` still clears the conversation, and so do the view's **Disconnect**, agent switch and **Reconnect** and the close of `AgentChatWindowController`: an empty `transcript` does not mean that the user deleted the saved copy.
+
 ### Agent auto-detection & ACP adapter setup
 
 - Use `ACPAgentPreset.detectAll()` to distinguish `.ready(executableURL:)`, `.needsACPAdapter(cliURL:)` (base CLI like `codex`, `claude`, or `pi` is installed, but its separate `-acp` adapter is missing), and `.notInstalled`.

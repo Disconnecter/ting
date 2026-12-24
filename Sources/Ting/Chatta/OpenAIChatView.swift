@@ -84,14 +84,8 @@ struct OpenAIChatView: View {
                              : "\(model) can read Ting files and propose an edit for your review.")
                             .foregroundStyle(tokens.mutedColor)
                     }
-                    ForEach(turns.indices, id: \.self) { index in
-                        let turn = turns[index]
-                        if turn.role == .user {
-                            userTurn(turn.text)
-                        } else {
-                            Self.reply(turn, model: model, tokens: tokens, pasteboard: pasteboard)
-                        }
-                    }
+                    ChattaTurns(turns: turns, model: model, textScale: controller.textScale, tokens: tokens,
+                                pasteboard: pasteboard)
                     if let error = chat.error, chat.proposal == nil {
                         Text(error)
                             .foregroundStyle(.red)
@@ -134,19 +128,7 @@ struct OpenAIChatView: View {
     }
 
     private func send() {
-        chat.send(controller.openAIConnection, workspace: controller.localWorkspace)
-    }
-
-    private func userTurn(_ content: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("You")
-                .font(.system(size: 11 * controller.textScale, weight: .semibold))
-                .foregroundStyle(tokens.mutedColor)
-            Text(content)
-                .foregroundStyle(tokens.inkColor)
-                .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        controller.sendDraft()
     }
 
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
@@ -158,5 +140,49 @@ struct OpenAIChatView: View {
         guard action == .send else { return .ignored }
         send()
         return .handled
+    }
+}
+
+/// The turns of a transcript: the direct API chat and a saved conversation that waits for consent.
+struct ChattaTurns: View {
+    let turns: [OpenAIChatSession.Turn]
+    let model: String
+    let textScale: Double
+    let tokens: ThemeTokens
+    var pasteboard: NSPasteboard = .general
+
+    var body: some View {
+        ForEach(turns.indices, id: \.self) { index in
+            let turn = turns[index]
+            if turn.role == .user {
+                userTurn(turn)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    OpenAIChatView.reply(turn, model: model, tokens: tokens, pasteboard: pasteboard)
+                    if turn.interrupted {
+                        Label("Interrupted", systemImage: "stop.circle")
+                            .font(.system(size: 11 * textScale))
+                            .foregroundStyle(tokens.mutedColor)
+                    }
+                }
+            }
+        }
+    }
+
+    private func userTurn(_ turn: OpenAIChatSession.Turn) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("You")
+                .font(.system(size: 11 * textScale, weight: .semibold))
+                .foregroundStyle(tokens.mutedColor)
+            if !turn.attachmentNames.isEmpty {
+                Label(turn.attachmentNames.joined(separator: ", "), systemImage: "paperclip")
+                    .font(.system(size: 11 * textScale))
+                    .foregroundStyle(tokens.mutedColor)
+            }
+            Text(turn.text)
+                .foregroundStyle(tokens.inkColor)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -29,6 +29,7 @@ final class TingPathsTests: XCTestCase {
             ("launcha-consent.json", { LaunchaConsentStore.defaultURL(environment: $0, home: $1) }),
             ("micro-values.json", { MicroAppValueStore.defaultURL(environment: $0, home: $1) }),
             ("micro-approvals.json", { MicroAppApprovalStore.defaultURL(environment: $0, home: $1) }),
+            ("chatta-history", { ChattaHistoryStore.defaultDirectory(environment: $0, home: $1) }),
             ("micro-link-notice.json", { MicroAppLinkNoticeStore.defaultURL(environment: $0, home: $1) }),
         ]
         for environment in environments {

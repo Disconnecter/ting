@@ -7,6 +7,30 @@ import Observation
 import SwiftUI
 import TingCore
 
+/// Where a click in Chatta leads: it waits for an answer while a reply is still arriving.
+enum ChattaDestination: Equatable {
+    case newChat
+    case conversation(UUID)
+    case mode(ChattaMode, setupPrompt: String?)
+}
+
+/// What Chatta asks before it acts.
+enum ChattaConfirmation: Equatable {
+    case stopReply(ChattaDestination)
+    case delete(UUID)
+}
+
+/// The selected chat was with another agent or API address: nothing of it goes to `to` before the
+/// person agrees.
+struct ChattaConsentRequest: Equatable {
+    /// nil for a record that does not name its provider.
+    let from: ChattaProvider?
+    let to: ChattaProvider
+
+    var fromName: String { from?.name(besides: to) ?? "another provider" }
+    var toName: String { to.name(besides: from) }
+}
+
 @MainActor
 @Observable
 final class ChattaController: NSObject, NSWindowDelegate {
@@ -26,6 +50,24 @@ final class ChattaController: NSObject, NSWindowDelegate {
     /// Chat mode over an OpenAI-compatible API, and Configure Ting with a Local API model
     /// (Configure Ting defaults to ACP; micro-apps stay on ACP).
     let openAIChat: OpenAIChatSession
+
+    /// The saved conversations of Chat mode. Configure Ting and `chatta:` steps are never in it.
+    let archive: ChattaArchive
+    /// A question over the window: stop the reply, or delete a chat.
+    private(set) var confirmation: ChattaConfirmation?
+    /// Who may receive the history of a conversation besides its own provider, until Ting quits.
+    private(set) var approvedProviders: [UUID: ChattaProvider] = [:]
+    /// Set when a fresh agent session gets only the newest messages of the conversation.
+    private var agentContextLimit: ChattaContext.Limit?
+    /// Attachments of a reopened conversation: only their names were saved.
+    private(set) var missingAttachments: [String] = []
+    private(set) var isSidebarVisible: Bool
+    /// Seconds between the saves of a reply while it streams.
+    @ObservationIgnored var streamSaveInterval: Duration = .seconds(1)
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var drafts: [UUID?: String] = [:]
+    @ObservationIgnored private var lastCapture: (at: ContinuousClock.Instant, count: Int)?
+    @ObservationIgnored private var captureTask: Task<Void, Never>?
 
     var usesOpenAIChat: Bool {
         mode == .chat ? chatProvider == .openAICompatible : useLocalModelForConfigure
@@ -76,26 +118,13 @@ final class ChattaController: NSObject, NSWindowDelegate {
             }
             return try self.makeDefaultClient(access: access)
         },
-        preparePrompt: { [weak self] text in
-            guard let self else { return text }
-            let first = !self.injectedSetupPrompt || self.nextSetupPrompt != nil
-            let prepared = ChattaPrompt.prepare(
-                userMessage: text,
-                mode: self.mode,
-                isFirstMessage: first,
-                setupPrompt: { self.nextSetupPrompt ?? self.setupPromptProvider() }
-            )
-            if self.mode == .configure && first {
-                self.injectedSetupPrompt = true
-                self.nextSetupPrompt = nil
-            }
-            return prepared
-        },
+        preparePrompt: { [weak self] text in self?.setupPrompt(for: text) ?? text },
         missingModelsMessage: "The agent did not return any models. Check your connection, then reconnect.",
         requiresModelCatalog: { [weak self] in
             self?.selectedAgent.requiresModelCatalog ?? false
         },
         idleTimeout: ChattaSettings().idleTimeout,
+        prepareFirstPrompt: { [weak self] text, earlier in self?.firstPrompt(for: text, earlier: earlier) ?? text },
         onToolAccessChoice: { [weak self] choice in
             guard let self else { return }
             switch choice {
@@ -128,8 +157,16 @@ final class ChattaController: NSObject, NSWindowDelegate {
         preferences: AgentChatPreferences? = nil,
         installedAgents: (() -> [ACPAgentPreset])? = nil,
         customClientFactory: ((ChattaMode, ACPAgentPreset, Bool, ACPAccessPolicy) throws -> ACPClient)? = nil,
-        openAIChat: OpenAIChatSession? = nil
+        openAIChat: OpenAIChatSession? = nil,
+        historyStore: ChattaHistoryStore? = nil,
+        now: @escaping () -> Date = Date.init
     ) {
+        archive = ChattaArchive(store: historyStore, now: now)
+        let defaults = presentsWindow
+            ? .standard
+            : (UserDefaults(suiteName: "io.bobuk.ting.chatta.ephemeral." + UUID().uuidString) ?? .standard)
+        self.defaults = defaults
+        isSidebarVisible = defaults.object(forKey: Self.sidebarKey) as? Bool ?? true
         // Without a window (tests) API keys stay in memory, never in the Keychain.
         self.openAIChat = openAIChat
             ?? OpenAIChatSession(credentials: presentsWindow ? OpenAIChatKeychain() : OpenAIChatMemoryCredentials())
@@ -153,9 +190,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
             preferences
         } else {
             AgentChatPreferences(
-                defaults: presentsWindow
-                    ? .standard
-                    : (UserDefaults(suiteName: "io.bobuk.ting.chatta.ephemeral." + UUID().uuidString) ?? .standard),
+                defaults: defaults,
                 keys: .init(agentID: "tingChattaAgentID", model: "tingChattaModel", effort: "tingChattaEffort"),
                 agents: ACPAgentPreset.all,
                 defaultAgent: defaultAgent
@@ -170,20 +205,19 @@ final class ChattaController: NSObject, NSWindowDelegate {
         super.init()
         self.session.initialModel = resolvedPreferences.model
         self.session.initialEffort = resolvedPreferences.effort
+        observeChat()
     }
 
     func configure(_ settings: ChattaSettings, microAppsTimeLimit: Int = MicroAppChecker.maxTimeLimit) {
         self.microAppsTimeLimit = microAppsTimeLimit
         let providerChanged = chatProvider != settings.chatProvider
-        if providerChanged || openAIConnection != settings.openAICompatible {
-            openAIChat.reset()
-        }
+        let connectionChanged = openAIConnection != settings.openAICompatible
+        // The conversation stays open; another provider gets it only with the person's consent.
+        let reopens = mode == .chat && (providerChanged || (connectionChanged && usesOpenAIChat))
+        if reopens { leaveConversation() } else if providerChanged || connectionChanged { openAIChat.reset() }
         chatProvider = settings.chatProvider
         openAIConnection = settings.openAICompatible
-        if providerChanged && mode == .chat {
-            session.disconnect()
-            toolsOverrideForSession = nil
-        }
+        if reopens { showSelected() }
         session.idleTimeout = settings.idleTimeout
         if textScale != settings.textScale { textScale = settings.textScale }
         if sendKey != settings.sendKey { sendKey = settings.sendKey }
@@ -201,7 +235,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
         }
         if settings.agent != configuredAgentID {
             configuredAgentID = settings.agent
-            if session.phase == .disconnected && session.messages.isEmpty {
+            if session.phase == .disconnected && (session.messages.isEmpty || mode == .chat) {
                 let installed = ACPAgentPreset.detectInstalled().map(\.preset)
                 isSwitchingProgrammatically = true
                 if let explicit = settings.agent {
@@ -214,7 +248,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
                 isSwitchingProgrammatically = false
             }
         }
-        if providerChanged && mode == .chat && isVisible && !usesOpenAIChat { session.connect() }
+        if providerChanged && mode == .chat && isVisible && !usesOpenAIChat && consentRequest == nil { session.connect() }
         if useLocalModelForConfigure && !hasLocalModel {
             if mode == .configure {
                 selectLocalConfigureModel(false)
@@ -233,9 +267,14 @@ final class ChattaController: NSObject, NSWindowDelegate {
     /// Opens the Chatta window (optionally switching mode) and auto-connects when disconnected.
     func open(mode requestedMode: ChattaMode? = nil, autoConnect: Bool = true, setupPrompt: String? = nil) {
         if let requestedMode, requestedMode != mode {
-            setMode(requestedMode, reconnect: false)
+            if isReplying {
+                confirmation = .stopReply(.mode(requestedMode, setupPrompt: setupPrompt))
+            } else {
+                setMode(requestedMode, reconnect: false)
+            }
         }
-        if requestedMode == .configure { nextSetupPrompt = setupPrompt }
+        if mode == .chat { loadHistory() }
+        if requestedMode == .configure && mode == .configure { nextSetupPrompt = setupPrompt }
         if presentsWindow {
             let win = ensureWindow()
             AppActivation.activate()
@@ -251,7 +290,8 @@ final class ChattaController: NSObject, NSWindowDelegate {
                 self.requestComposerFocus()
             }
         }
-        guard !usesOpenAIChat else { return }
+        // Connecting starts the agent and sends it no conversation.
+        guard !usesOpenAIChat, consentRequest == nil else { return }
         if autoConnect && session.phase == .disconnected {
             session.connect()
         } else if session.phase == .ready {
@@ -271,6 +311,8 @@ final class ChattaController: NSObject, NSWindowDelegate {
     /// Switches between Chat (text-only / optional tools) and Configure Ting (config workspace).
     func setMode(_ next: ChattaMode, reconnect: Bool = true) {
         guard next != mode else { return }
+        if mode == .chat { leaveConversation() }
+        confirmation = nil
         if usesOpenAIChat { openAIChat.reset() }
         if session.phase != .disconnected || !session.messages.isEmpty {
             session.disconnect()
@@ -279,13 +321,16 @@ final class ChattaController: NSObject, NSWindowDelegate {
         nextSetupPrompt = nil
         toolsOverrideForSession = nil
         injectedSetupPrompt = false
-        if reconnect && !usesOpenAIChat && (presentsWindow || customClientFactory != nil) {
+        if next == .chat {
+            loadHistory()
+            showSelected()
+        }
+        if reconnect && !usesOpenAIChat && consentRequest == nil && (presentsWindow || customClientFactory != nil) {
             session.connect()
         }
         if presentsWindow { requestComposerFocus() }
     }
 
-    /// Starts a clean session in the current mode.
     /// ⌘+ / ⌘− (`steps` 1 or -1); ⌘0 (`nil`) returns to 100%.
     func zoom(by steps: Int?) {
         let next = steps.map { ChatTextScale.stepped(textScale, by: $0) } ?? ChatTextScale.standard
@@ -294,7 +339,9 @@ final class ChattaController: NSObject, NSWindowDelegate {
         onTextScale?(next)
     }
 
+    /// Starts a clean session in the current mode. In Chat the previous conversation stays saved.
     func newChat() {
+        guard mode == .configure else { return go(to: .newChat) }
         nextSetupPrompt = nil
         if usesOpenAIChat {
             openAIChat.reset()
@@ -337,7 +384,8 @@ final class ChattaController: NSObject, NSWindowDelegate {
     var actionState: PanelActions.ChattaState {
         PanelActions.ChattaState(
             sendKeys: sendKey.label,
-            canSend: usesOpenAIChat ? openAIChat.canSend && openAIConnection != nil : session.canSend,
+            canSend: confirmation == nil && consentRequest == nil
+                && (usesOpenAIChat ? openAIChat.canSend && openAIConnection != nil : session.canSend),
             hasHistory: !(usesOpenAIChat ? openAIChat.history.entries : session.promptHistory).isEmpty)
     }
 
@@ -357,6 +405,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
 
     /// The send key: the draft goes to the agent or the API.
     func sendDraft() {
+        guard confirmation == nil, consentRequest == nil else { return }
         if usesOpenAIChat {
             openAIChat.send(openAIConnection, workspace: localWorkspace)
         } else {
@@ -393,6 +442,9 @@ final class ChattaController: NSObject, NSWindowDelegate {
         session.initialModel = configuredModel ?? preferences.model
         session.initialEffort = configuredEffort ?? preferences.effort
         injectedSetupPrompt = false
+        // The kit's menu clears the chat with the old agent; the conversation is still open.
+        refillClearedChat()
+        guard consentRequest == nil else { return }
         if customClientFactory == nil, case .needsACPAdapter = selectedAgent.detectAvailability() {
             return
         }
@@ -402,12 +454,336 @@ final class ChattaController: NSObject, NSWindowDelegate {
     }
 
     func shutdown() async {
+        capture()
         openAIChat.reset()
         preferences.record(from: session)
         await session.shutdown()
     }
 
+    // MARK: - Conversations
+
+    /// A reply is arriving, or a question waits for the agent to start.
+    var isReplying: Bool {
+        guard mode == .chat else { return false }
+        if usesOpenAIChat { return openAIChat.pendingPrompt != nil }
+        switch session.phase {
+        case .replying, .stopping: return true
+        case .connecting: return session.messages.last?.isUser == true
+        default: return false
+        }
+    }
+
+    /// Who gets the next question of Chat mode; nil without a usable API connection.
+    var provider: ChattaProvider? {
+        guard chatProvider == .openAICompatible else {
+            return ChattaProvider(kind: .acp, id: selectedAgent.id, name: selectedAgent.name)
+        }
+        guard let openAIConnection, let endpoint = try? OpenAIChatEndpoint(openAIConnection.baseURL) else { return nil }
+        return ChattaProvider(kind: .openAICompatible, id: endpoint.completionsURL.absoluteString, name: endpoint.serverName)
+    }
+
+    /// Non-nil while the selected conversation may not go to the current provider. The window then
+    /// shows it without a composer, so no path can send it.
+    var consentRequest: ChattaConsentRequest? {
+        guard mode == .chat, let conversation = archive.history.selected, let next = provider else { return nil }
+        if let previous = conversation.provider, previous.isSame(as: next) { return nil }
+        if let approved = approvedProviders[conversation.id], approved.isSame(as: next) { return nil }
+        return ChattaConsentRequest(from: conversation.provider, to: next)
+    }
+
+    /// The earlier messages do not all fit; the saved conversation is complete.
+    var contextLimit: ChattaContext.Limit? {
+        guard mode == .chat, consentRequest == nil else { return nil }
+        return usesOpenAIChat ? openAIChat.contextLimit : agentContextLimit
+    }
+
+    /// Opens a saved conversation from this Mac. Nothing is sent and no agent starts.
+    func openConversation(_ id: UUID) {
+        guard archive.history[id] != nil, id != archive.history.selectedID else { return }
+        go(to: .conversation(id))
+    }
+
+    /// The mode buttons of the window.
+    func chooseMode(_ next: ChattaMode) {
+        guard next != mode else { return }
+        go(to: .mode(next, setupPrompt: nil))
+    }
+
+    func requestDelete(_ id: UUID) {
+        guard archive.history[id] != nil else { return }
+        confirmation = .delete(id)
+    }
+
+    /// Stay with the reply, or keep the chat.
+    func cancelConfirmation() {
+        confirmation = nil
+        if presentsWindow { requestComposerFocus() }
+    }
+
+    /// Stop and switch, or delete.
+    func confirm() {
+        guard let confirmation else { return }
+        self.confirmation = nil
+        switch confirmation {
+        case .stopReply(let destination): move(to: destination)
+        case .delete(let id): deleteConversation(id)
+        }
+    }
+
+    /// The person agrees that the current provider gets the selected conversation, with the next question.
+    func approveHistory() {
+        guard let request = consentRequest, let id = archive.history.selectedID else { return }
+        approvedProviders[id] = request.to
+        if !usesOpenAIChat && session.phase == .disconnected && (isVisible || customClientFactory != nil) { session.connect() }
+        if presentsWindow { requestComposerFocus() }
+    }
+
+    /// The person refuses: the conversation stays here, and a blank chat opens with the current provider.
+    func declineHistory() {
+        guard consentRequest != nil else { return }
+        move(to: .newChat)
+    }
+
+    /// The agent the selected conversation was with, when Chatta can go back to it.
+    var previousAgent: ACPAgentPreset? {
+        guard chatProvider == .acp, let from = consentRequest?.from, from.kind == .acp else { return nil }
+        return ACPAgentPreset.named(from.id)
+    }
+
+    func returnToPreviousAgent() {
+        guard let previousAgent else { return }
+        selectedAgent = previousAgent
+        agentSelectionChanged()
+    }
+
+    func dismissMissingAttachments() { missingAttachments = [] }
+
+    private func go(to destination: ChattaDestination) {
+        loadHistory()
+        if isReplying {
+            confirmation = .stopReply(destination)
+        } else {
+            move(to: destination)
+        }
+    }
+
+    private func move(to destination: ChattaDestination) {
+        if case .mode(let next, let setupPrompt) = destination {
+            setMode(next)
+            if next == .configure { nextSetupPrompt = setupPrompt }
+            return
+        }
+        leaveConversation()
+        if case .conversation(let id) = destination {
+            archive.select(id)
+            showSelected()
+        } else {
+            archive.select(nil)
+            drafts[nil] = nil
+            showSelected()
+            if !usesOpenAIChat && (presentsWindow || customClientFactory != nil) { session.connect() }
+        }
+        if presentsWindow { requestComposerFocus() }
+    }
+
+    private func deleteConversation(_ id: UUID) {
+        let wasOpen = archive.history.selectedID == id
+        guard archive.delete(id) else { return }
+        drafts[id] = nil
+        approvedProviders[id] = nil
+        // The open chat goes at once, with its reply: nothing may write the file again.
+        if wasOpen { showSelected() }
+    }
+
+    /// Reads the saved conversations once and reopens the last one, unless a chat is already going.
+    private func loadHistory() {
+        guard !archive.isLoaded else { return }
+        archive.load()
+        guard mode == .chat, archive.history.selected != nil else { return }
+        if record.isEmpty {
+            drafts[archive.history.selectedID] = usesOpenAIChat ? openAIChat.draft : session.draft
+            showSelected()
+        } else {
+            archive.select(nil)
+        }
+    }
+
+    /// Saves the open conversation, with the text a reply has so far, and its unsent draft.
+    private func leaveConversation() {
+        capture()
+        // A question that went back to the composer is already in the conversation.
+        let draft = usesOpenAIChat
+            ? (openAIChat.draft == openAIChat.unanswered ? "" : openAIChat.draft) : session.draft
+        drafts[archive.history.selectedID] = draft.isEmpty ? nil : draft
+    }
+
+    /// Puts the selected conversation, or a blank chat, into the backend in use. It ends the previous
+    /// client or request, so late text of another conversation has nowhere to go.
+    private func showSelected() {
+        captureTask?.cancel()
+        captureTask = nil
+        lastCapture = nil
+        nextSetupPrompt = nil
+        toolsOverrideForSession = nil
+        injectedSetupPrompt = false
+        let saved = archive.history.selected
+        let messages = saved?.messages ?? []
+        let draft = drafts[saved?.id] ?? ""
+        missingAttachments = saved?.attachmentNames ?? []
+        agentContextLimit = nil
+        if usesOpenAIChat {
+            if session.phase != .disconnected || !session.messages.isEmpty { session.disconnect() }
+            openAIChat.restore(messages)
+            openAIChat.draft = draft
+        } else {
+            openAIChat.reset()
+            session.restoreTranscript(Self.entries(messages))
+            session.draft = draft
+            agentContextLimit = ChattaContext.prompt(for: "", earlier: messages, maxBytes: ACPClient.maxPromptBytes).limit
+        }
+    }
+
+    /// The kit clears its chat on Disconnect, Cancel, Reconnect and a change of agent. That is not a
+    /// deletion: the conversation comes back, and a connection that was starting starts again.
+    private func refillClearedChat() {
+        guard mode == .chat, !usesOpenAIChat, session.messages.isEmpty,
+              let saved = archive.history.selected else { return }
+        let connecting = session.phase == .connecting
+        let draft = session.draft
+        session.restoreTranscript(Self.entries(saved.messages))
+        session.draft = draft
+        if connecting && consentRequest == nil { session.connect() }
+    }
+
+    private static func entries(_ messages: [ChattaMessage]) -> [AgentChatSession.TranscriptEntry] {
+        messages.map {
+            .init(isUser: $0.role == .user, text: $0.text, attachmentNames: $0.attachmentNames, isInterrupted: $0.isInterrupted)
+        }
+    }
+
+    private static func messages(_ entries: [AgentChatSession.TranscriptEntry]) -> [ChattaMessage] {
+        entries.map {
+            ChattaMessage($0.isUser ? .user : .assistant, $0.text, attachmentNames: $0.attachmentNames,
+                          isInterrupted: !$0.isUser && $0.isInterrupted)
+        }
+    }
+
+    /// The open chat as it is now. Thoughts and tool calls are not part of it.
+    private var record: [ChattaMessage] {
+        usesOpenAIChat ? openAIChat.record : Self.messages(session.transcript)
+    }
+
+    /// Follows both backends: the kit's view talks to its session directly.
+    private func observeChat() {
+        withObservationTracking {
+            _ = (session.phase, session.messages.count, session.messages.last?.text)
+            _ = (openAIChat.messages.count, openAIChat.pendingPrompt, openAIChat.partialReply, openAIChat.unanswered)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.chatChanged()
+                self?.observeChat()
+            }
+        }
+    }
+
+    /// A new question or answer and the end of a reply are saved at once, a growing answer now and then.
+    private func chatChanged() {
+        guard mode == .chat else { return }
+        refillClearedChat()
+        let count = record.count
+        if isReplying, let lastCapture, lastCapture.count == count {
+            let wait = streamSaveInterval - (ContinuousClock.now - lastCapture.at)
+            if wait > .zero {
+                guard captureTask == nil else { return }
+                captureTask = Task { [weak self] in
+                    try? await Task.sleep(for: wait)
+                    guard !Task.isCancelled else { return }
+                    self?.capture()
+                }
+                return
+            }
+        }
+        capture()
+    }
+
+    /// Writes the open chat to its conversation; the first question creates it.
+    private func capture() {
+        captureTask?.cancel()
+        captureTask = nil
+        guard mode == .chat else { return }
+        let current = record
+        let secrets = [openAIChat.lastKey].compactMap { $0 }
+        let messages = current.compactMap { $0.archived(secrets: secrets) }
+        guard !messages.isEmpty else { return }
+        loadHistory()
+        lastCapture = (.now, current.count)
+        let id = archive.history.selectedID ?? UUID()
+        // Without consent the record keeps naming the provider that has the history.
+        let provider = consentRequest == nil ? provider : archive.history[id]?.provider
+        let model = usesOpenAIChat ? openAIConnection?.model : session.models?.current ?? session.initialModel
+        archive.record(messages, in: id, provider: provider, model: model)
+    }
+
+    // MARK: - Prompts
+
+    /// Configure Ting gives each agent session its setup instructions once; Chat sends the text as it is.
+    private func setupPrompt(for text: String) -> String {
+        let first = !injectedSetupPrompt || nextSetupPrompt != nil
+        let prepared = ChattaPrompt.prepare(
+            userMessage: text,
+            mode: mode,
+            isFirstMessage: first,
+            setupPrompt: { self.nextSetupPrompt ?? self.setupPromptProvider() }
+        )
+        if mode == .configure && first {
+            injectedSetupPrompt = true
+            nextSetupPrompt = nil
+        }
+        return prepared
+    }
+
+    /// A fresh agent session knows nothing: its first prompt carries the earlier turns of this
+    /// conversation. The kit calls this for a new, reopened, idle or reconnected chat only.
+    private func firstPrompt(for text: String, earlier: [AgentChatSession.TranscriptEntry]) -> String {
+        guard mode == .chat else { return setupPrompt(for: text) }
+        // The window has no composer without consent; this keeps the promise if anything else sends.
+        guard consentRequest == nil else { return text }
+        let context = ChattaContext.prompt(for: text, earlier: Self.messages(earlier), maxBytes: ACPClient.maxPromptBytes)
+        agentContextLimit = context.limit
+        return context.text
+    }
+
     // MARK: - Window
+
+    private static let sidebarKey = "tingChattaSidebar"
+
+    /// Shows or hides the list of chats; the window grows and shrinks with it, so the chat keeps its width.
+    func toggleSidebar() {
+        isSidebarVisible.toggle()
+        defaults.set(isSidebarVisible, forKey: Self.sidebarKey)
+        guard let window else { return }
+        if !isSidebarVisible { updateMinimumSize(of: window) }
+        resize(window, by: isSidebarVisible ? ChattaHistoryView.width : -ChattaHistoryView.width)
+        if isSidebarVisible { updateMinimumSize(of: window) }
+    }
+
+    private func updateMinimumSize(of window: ChromeWindow) {
+        var size = Self.minimumBodySize
+        if isSidebarVisible { size.width += ChattaHistoryView.width }
+        window.contentMinSize = ChromeMetrics.windowSize(forBody: size)
+    }
+
+    /// Moves the left edge, and stays on the screen.
+    private func resize(_ window: NSWindow, by width: CGFloat) {
+        var frame = window.frame
+        frame.size.width = max(frame.width + width, ChromeMetrics.windowSize(forBody: Self.minimumBodySize).width)
+        frame.origin.x -= frame.width - window.frame.width
+        if let visible = window.screen?.visibleFrame {
+            frame.size.width = min(frame.width, visible.width)
+            frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+        }
+        window.setFrame(frame, display: window.isVisible)
+    }
 
     /// Builds the window without putting it on screen (for layout tests).
     func prepareWindow() -> ChromeWindow {
@@ -432,7 +808,6 @@ final class ChattaController: NSObject, NSWindowDelegate {
             showsTitle: true
         )
         win.title = "Chatta"
-        win.contentMinSize = ChromeMetrics.windowSize(forBody: Self.minimumBodySize)
         win.isReleasedWhenClosed = false
         win.delegate = self
         let hosting = win.setContent(ChattaView(controller: self, theme: theme, onSettings: openSettings))
@@ -450,6 +825,12 @@ final class ChattaController: NSObject, NSWindowDelegate {
                 win.setFrame(win.constrainFrameRect(win.frame, to: screen), display: false)
             }
         }
+        // The first window with the list of chats: the saved size had no room for it.
+        if isSidebarVisible, defaults.object(forKey: Self.sidebarKey) == nil {
+            resize(win, by: ChattaHistoryView.width)
+            defaults.set(true, forKey: Self.sidebarKey)
+        }
+        updateMinimumSize(of: win)
         win.setFrameAutosaveName(Self.frameAutosaveName)
         window = win
         return win
@@ -457,6 +838,7 @@ final class ChattaController: NSObject, NSWindowDelegate {
 
     /// Closing hides the window while keeping the session alive until idleTimeout or Quit.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        capture()
         preferences.record(from: session)
         sender.orderOut(nil)
         return false

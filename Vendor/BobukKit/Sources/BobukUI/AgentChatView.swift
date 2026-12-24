@@ -87,6 +87,25 @@ public struct ChatPromptHistory: Equatable, Sendable {
         public fileprivate(set) var thoughts: String = ""
         public fileprivate(set) var tools: [String] = []
         public fileprivate(set) var attachmentNames: [String] = []
+        /// True for a reply that ended before the agent completed it (stopped, failed or cut off).
+        public fileprivate(set) var isInterrupted = false
+        fileprivate var isRestored = false
+    }
+    /// One transcript message as a plain value: what an app saves and gives back to
+    /// `restoreTranscript(_:)`. Thoughts, tools and attachment contents are not part of it.
+    public struct TranscriptEntry: Equatable, Sendable {
+        public var isUser: Bool
+        public var text: String
+        public var attachmentNames: [String]
+        /// The reply ended before the agent completed it. Has no meaning for a user message.
+        public var isInterrupted: Bool
+
+        public init(isUser: Bool, text: String, attachmentNames: [String] = [], isInterrupted: Bool = false) {
+            self.isUser = isUser
+            self.text = text
+            self.attachmentNames = attachmentNames
+            self.isInterrupted = isInterrupted
+        }
     }
 
     public private(set) var phase = Phase.disconnected
@@ -130,8 +149,13 @@ public struct ChatPromptHistory: Equatable, Sendable {
     @ObservationIgnored private var declinedToolsInSession = false
     @ObservationIgnored private var lastSentAttachments: [ACPAttachment] = []
     private var generation = 0
+    /// The generation whose ACP session already received a prompt; any other session is fresh.
+    @ObservationIgnored private var promptedGeneration: Int?
+    /// Counts `restoreTranscript(_:)` calls so `AgentChatView` shows the end of the restored text.
+    fileprivate private(set) var restoreCount = 0
     private let makeClient: () throws -> ACPClient
     private let preparePrompt: (String) -> String
+    private let prepareFirstPrompt: ((String, [TranscriptEntry]) -> String)?
     private let displayReply: (String) -> String
     private let missingModelsMessage: String?
     private let requiresModelCatalog: () -> Bool
@@ -143,6 +167,11 @@ public struct ChatPromptHistory: Equatable, Sendable {
     /// Pass `requiresModelCatalog` when switching between agents with different catalog behavior.
     /// Pass `initialModel` / `initialEffort` to pre-select a model and reasoning effort on connect.
     /// Pass `idleTimeout` to automatically terminate an idle agent subprocess after inactivity.
+    /// Pass `prepareFirstPrompt` to give a fresh ACP session its context: it replaces `preparePrompt`
+    /// for the first prompt of every new agent session (first connect, after an idle disconnect, a
+    /// failure, a reconnect or `restoreTranscript(_:)`) and receives the user text and the transcript
+    /// before it. Later prompts of the same session use `preparePrompt`. The result must fit
+    /// `ACPClient.maxPromptBytes`; the app decides how much of the transcript to include.
     /// Pass `onToolAccessChoice` to show an inline Allow Always / This Session / Don't Allow prompt
     /// the first time an agent attempts to call a tool in a text-only session.
     public init(makeClient: @escaping () throws -> ACPClient, preparePrompt: @escaping (String) -> String = { $0 },
@@ -150,9 +179,11 @@ public struct ChatPromptHistory: Equatable, Sendable {
                 requiresModelCatalog: (() -> Bool)? = nil,
                 initialModel: String? = nil, initialEffort: String? = nil,
                 idleTimeout: Duration? = nil,
+                prepareFirstPrompt: ((String, [TranscriptEntry]) -> String)? = nil,
                 onToolAccessChoice: ((ToolAccessChoice) -> Void)? = nil) {
         self.makeClient = makeClient
         self.preparePrompt = preparePrompt
+        self.prepareFirstPrompt = prepareFirstPrompt
         self.displayReply = displayReply
         self.missingModelsMessage = missingModelsMessage
         self.requiresModelCatalog = requiresModelCatalog ?? { missingModelsMessage != nil }
@@ -172,8 +203,52 @@ public struct ChatPromptHistory: Equatable, Sendable {
         return phase == .disconnected
     }
 
+    /// False also when the last user message was restored with attachments: only their names are known.
     public var canRegenerate: Bool {
-        (phase == .ready || phase == .disconnected) && messages.contains(where: \.isUser)
+        guard phase == .ready || phase == .disconnected,
+              let last = messages.last(where: \.isUser) else { return false }
+        return last.attachmentNames.isEmpty || !lastSentAttachments.isEmpty
+    }
+
+    /// The visible conversation as plain values, for saving. A reply that is still streaming is
+    /// marked as interrupted, so a copy saved at any moment is honest; empty replies are left out.
+    public var transcript: [TranscriptEntry] {
+        transcript(before: messages.count)
+    }
+
+    private func transcript(before end: Int) -> [TranscriptEntry] {
+        let streamingID = phase == .replying || phase == .stopping ? messages.last?.id : nil
+        return messages[..<end].compactMap { message in
+            guard message.isUser || !message.text.isEmpty else { return nil }
+            return TranscriptEntry(isUser: message.isUser, text: message.text, attachmentNames: message.attachmentNames,
+                                   isInterrupted: message.isInterrupted || (!message.isUser && message.id == streamingID))
+        }
+    }
+
+    /// Replaces the conversation with `entries`, in their order; an empty array leaves an empty chat.
+    ///
+    /// Works like `disconnect()` first: the current agent is closed, its late callbacks are ignored, and
+    /// the draft, attachments, error and pending tool approval are cleared. Nothing is sent and no agent
+    /// starts; the next `send()` or `connect()` opens a fresh session, whose first prompt goes through
+    /// `prepareFirstPrompt`. Prompt recall (`history`) stays as it is, `lastReply` is `nil`, and replies
+    /// without text are skipped.
+    public func restoreTranscript(_ entries: [TranscriptEntry]) {
+        let previous = reset()
+        messages = entries.compactMap { entry in
+            guard entry.isUser || !entry.text.isEmpty else { return nil }
+            return Message(isUser: entry.isUser, text: entry.text, attachmentNames: entry.attachmentNames,
+                           isInterrupted: !entry.isUser && entry.isInterrupted, isRestored: true)
+        }
+        restoreCount += 1
+        if let previous { Task { await previous.close() } }
+    }
+
+    /// The prompt for `userText`, whose message is (or will be) at `index` of the transcript.
+    private func prompt(for userText: String, at index: Int) -> String {
+        guard let prepareFirstPrompt, client == nil || promptedGeneration != generation else {
+            return preparePrompt(userText)
+        }
+        return prepareFirstPrompt(userText, transcript(before: index))
     }
 
     public func addAttachment(_ attachment: ACPAttachment) {
@@ -313,7 +388,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
         let rawText = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = rawText.isEmpty ? "See attached files." : rawText
         let outgoingAttachments = attachments
-        let prompt = preparePrompt(text)
+        let prompt = prompt(for: text, at: messages.count)
         guard prompt.utf8.count <= ACPClient.maxPromptBytes else {
             error = ACPError.promptTooLarge.localizedDescription
             return
@@ -341,10 +416,14 @@ public struct ChatPromptHistory: Equatable, Sendable {
         guard canRegenerate else { return }
         guard let lastUserIndex = messages.lastIndex(where: \.isUser) else { return }
         let userText = messages[lastUserIndex].text
+        let prompt = prompt(for: userText, at: lastUserIndex)
+        guard prompt.utf8.count <= ACPClient.maxPromptBytes else {
+            error = ACPError.promptTooLarge.localizedDescription
+            return
+        }
         if lastUserIndex + 1 < messages.count {
             messages.removeSubrange((lastUserIndex + 1)...)
         }
-        let prompt = preparePrompt(userText)
         let outgoingAttachments = lastSentAttachments
         error = nil
         pendingToolApproval = nil
@@ -403,6 +482,8 @@ public struct ChatPromptHistory: Equatable, Sendable {
     private func startReply(userText: String, prompt: String, attachments: [ACPAttachment] = [], client: ACPClient, serial: Int) {
         messages.append(Message(isUser: false, text: ""))
         let replyID = messages[messages.count - 1].id
+        let isFirstPrompt = promptedGeneration != serial
+        promptedGeneration = serial
         replyTask = Task {
             do {
                 let reason = try await client.prompt(prompt, attachments: attachments, onTool: { [weak self] tool in
@@ -416,6 +497,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
                 flushChunks(serial: serial)
                 activeTool = nil
                 let reply = messages.last?.text ?? ""
+                messages[messages.count - 1].isInterrupted = phase == .stopping || reason != "end_turn"
                 if phase != .stopping {
                     if reason == "end_turn", !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         lastReply = reply
@@ -428,7 +510,9 @@ public struct ChatPromptHistory: Equatable, Sendable {
                 phase = .ready
                 rescheduleIdleTimer()
             } catch is CancellationError {
+                // Stopped before the client sent the prompt: the session still has no context.
                 guard serial == generation else { return }
+                if isFirstPrompt { promptedGeneration = nil }
                 flushChunks(serial: serial)
                 activeTool = nil
                 discardEmptyReply()
@@ -439,6 +523,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
                 if serial == generation {
                     flushChunks(serial: serial)
                     activeTool = nil
+                    markReplyInterrupted()
                     discardEmptyReply()
                 }
                 if let acpError = error as? ACPError,
@@ -516,7 +601,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
                 }
                 guard serial == generation else { return }
                 self.models = models
-                let prompt = preparePrompt(userText)
+                let prompt = prompt(for: userText, at: messages.lastIndex(where: \.isUser) ?? messages.count)
                 guard prompt.utf8.count <= ACPClient.maxPromptBytes else {
                     phase = .ready
                     error = ACPError.promptTooLarge.localizedDescription
@@ -535,6 +620,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
     /// Reconnects with fresh launch capabilities (for example after toggling tools) while keeping
     /// the visible transcript and draft intact.
     public func reconnectKeepingTranscript() {
+        if phase == .replying || phase == .stopping { markReplyInterrupted() }
         cancelIdleTimer()
         replyTask?.cancel()
         replyTask = nil
@@ -683,10 +769,11 @@ public struct ChatPromptHistory: Equatable, Sendable {
     }
 
     private func flushChunks(serial: Int) {
+        // A cancelled flush of an earlier generation must not drop the chunks of the current one.
+        guard serial == generation else { return }
         flushTask?.cancel()
         flushTask = nil
-        guard serial == generation, !pendingChunks.isEmpty else {
-            pendingChunks.removeAll(keepingCapacity: true)
+        guard !pendingChunks.isEmpty else {
             pendingReplyID = nil
             return
         }
@@ -697,6 +784,10 @@ public struct ChatPromptHistory: Equatable, Sendable {
         if messages.last?.id == id {
             messages[messages.count - 1].text += delta
         }
+    }
+
+    private func markReplyInterrupted() {
+        if let last = messages.last, !last.isUser { messages[messages.count - 1].isInterrupted = true }
     }
 
     private func discardEmptyReply() {
@@ -1123,6 +1214,16 @@ public struct AgentChatView: View {
                     reader.scrollTo("chat-end", anchor: .bottom)
                 }
             }
+            .task(id: session.restoreCount) {
+                guard session.restoreCount > 0 else { return }
+                // One scroll is not enough: the lazy stack finds its height over several layouts,
+                // which are slow in an app that has just started. A new restore cancels this one.
+                for delay in [0, 30, 70, 150, 250] {
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                    autoScrollPinned = true
+                    reader.scrollTo("chat-end", anchor: .bottom)
+                }
+            }
             .onChange(of: session.messages.last?.text) { _, _ in
                 if autoScrollPinned {
                     reader.scrollTo("chat-end", anchor: .bottom)
@@ -1231,14 +1332,23 @@ public struct AgentChatView: View {
 
     private func assistantTurn(_ message: AgentChatSession.Message, streaming: Bool) -> some View {
         let isLastAssistant = message.id == session.messages.last(where: { !$0.isUser })?.id
-        return ChatAssistantReply(
-            markdown: message.text,
-            status: streaming ? streamingStatus : nil,
-            colors: colors,
-            onRegenerate: isLastAssistant && session.canRegenerate ? { session.regenerate() } : nil
-        ) {
-            if !message.tools.isEmpty || !message.thoughts.isEmpty {
-                activityDisclosure(for: message)
+        return VStack(alignment: .leading, spacing: 6) {
+            ChatAssistantReply(
+                markdown: message.text,
+                status: streaming ? streamingStatus : nil,
+                colors: colors,
+                onRegenerate: isLastAssistant && session.canRegenerate ? { session.regenerate() } : nil
+            ) {
+                if !message.tools.isEmpty || !message.thoughts.isEmpty {
+                    activityDisclosure(for: message)
+                }
+            }
+            // A live reply has the stop action or the error banner; a restored one only this line.
+            if message.isRestored, message.isInterrupted {
+                Label("Interrupted", systemImage: "stop.circle")
+                    .font(.system(size: scaled(11)))
+                    .foregroundStyle(colors.muted)
+                    .padding(.leading, 2)
             }
         }
     }

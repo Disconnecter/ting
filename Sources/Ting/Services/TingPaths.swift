@@ -11,3 +11,11 @@ extension AppPaths {
                  environment: environment, home: home)
     }
 }
+
+extension ChattaHistoryStore {
+    /// Chatta's saved conversations: a folder beside Ting's other data, or `<$TING_CONFIG>.chatta-history`.
+    static func defaultDirectory(environment: [String: String] = ProcessInfo.processInfo.environment,
+                                 home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        AppPaths.ting(environment: environment, home: home).dataFile("chatta-history")
+    }
+}
