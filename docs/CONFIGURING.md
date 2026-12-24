@@ -160,12 +160,15 @@ and approval to the user.
   age cleanup is hourly and on restore/config changes. Limits apply in memory too; reuse does not reset age.
   `excludedApps` lists bundle identifiers whose copies are never kept,
   `ignoredPrefixes` lists case-sensitive starts of text that is never kept),
-  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13, "runningPanelDelay": 0, "keepPanelsFor": 0}`; `maxTimeout` is
+  `microApps` (`{"maxTimeout": 300, "resultWidth": 580, "resultTextSize": 13, "runningPanelDelay": 0, "keepPanelsFor": 0, "keepToastsFor": 3}`; `maxTimeout` is
   60–86400 seconds and caps the `timeout` a micro-app file may ask for, while each file still defaults
   to 60s and may set any smaller or larger value up to that limit; `resultWidth` is 480–1200 points
   for the result panel card; `resultTextSize` is 11–24 points for result panel body text;
   `runningPanelDelay` is 0–2000 milliseconds a run works before its "Running" panel shows, so a quick
   run goes straight to its question or result; `0` shows the panel at once;
+  `keepToastsFor` is a whole number of seconds, 0–30 (default `3`, out-of-range values are clamped), that the `✓`,
+  "Copied" and "No output" toasts of a successful run stay after your next input, set in
+  **Settings › Micro-apps › Result panel and limits › Keep final toast on screen**; `0` shows none of them, warnings and errors are not affected;
   `keepPanelsFor` is a whole number of seconds, 0–180 (default `0`, out-of-range values are clamped), that a
   micro-app panel stays alive after a click elsewhere, set in **Settings › Micro-apps › Result panel and limits › Keep panel after focus loss**.
   At `0` focus loss works as before: a form, question or result panel closes and a running micro-app keeps running

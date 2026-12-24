@@ -131,8 +131,7 @@ enum MicroAppKeychain {
 
 // MARK: Notifications
 
-/// Shows notifications as Ting: the `notify` step, and the end of a run that worked longer than
-/// 3 s (`MicroAppFlowController.completionToastLimit`). Both use one system sender.
+/// Shows notifications as Ting, for the `notify` step.
 package enum MicroAppNotifier {
     /// Lets notifications show as banners also while Ting is the active app.
     private final class Presenter: NSObject, UNUserNotificationCenterDelegate {
@@ -160,21 +159,6 @@ package enum MicroAppNotifier {
             throw MicroAppServiceError("notifications for Ting are off; turn them on in System Settings › Notifications › Ting")
         }
         try await deliver(title: title, message: message, center: center)
-    }
-
-    /// The end of a long run: sent only when the person already allowed Ting's alerts; never asks.
-    /// false when notifications are off, the permission is still pending or the sending failed,
-    /// so the caller shows its toast instead.
-    package static func postIfAllowed(title: String, message: String) async -> Bool {
-        guard let center = center() else { return false }
-        let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized, settings.alertSetting == .enabled else { return false }
-        do {
-            try await deliver(title: title, message: message, center: center)
-            return true
-        } catch {
-            return false
-        }
     }
 
     private static func deliver(title: String, message: String, center: UNUserNotificationCenter) async throws {

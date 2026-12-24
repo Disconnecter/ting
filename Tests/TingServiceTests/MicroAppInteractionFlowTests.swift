@@ -32,7 +32,6 @@ final class MicroAppInteractionFlowTests: XCTestCase {
         flow.runningPanelDelay = runningPanelDelay
         // A clock that stands still: a busy machine never pushes a short run past the 3 s completion
         // cutoff. The cutoff has its own tests on a clock they move (`completionFlow`).
-        flow.clock = { 0 }
         flow.setCatalog(catalog)
         configure(flow)
         flow.start(id: "dialog")
@@ -400,35 +399,14 @@ final class MicroAppInteractionFlowTests: XCTestCase {
         XCTAssertEqual(choices.answer(), "q")
     }
 
-    // MARK: Completion: a toast through 3 s of execution, a notification after
+    // MARK: Completion
 
-    /// A clock the test moves by hand.
-    final class FakeClock {
-        var now: TimeInterval = 1000
-    }
-
-    /// The system sender of the completion: records each notification; `allowed: false` stands for
-    /// notifications that are off or a permission that is still pending.
-    final class FakeNotifier {
-        var allowed = true
-        private(set) var sent: [String] = []
-        func send(_ title: String, _ message: String) -> Bool {
-            sent.append("\(title): \(message)")
-            return allowed
-        }
-    }
-
-    /// A flow on a fake clock and a fake sender that logs its capsule and toasts (with their kind) in order.
-    private func completionFlow(_ steps: String, header: String = "", output: String,
-                                allowed: Bool = true, keyboard: FakeKeyboard? = nil)
-        throws -> (flow: MicroAppFlowController, clock: FakeClock, notifier: FakeNotifier, events: () -> [String]) {
-        let clock = FakeClock()
-        let notifier = FakeNotifier()
-        notifier.allowed = allowed
+    /// A flow that logs its capsule and toasts (with their kind) in order.
+    private func completionFlow(_ steps: String, header: String = "", output: String, keepToastsFor: TimeInterval = 3,
+                                keyboard: FakeKeyboard? = nil) throws -> (flow: MicroAppFlowController, events: () -> [String]) {
         var events: [String] = []
         let flow = try flow(steps, runningPanelDelay: .seconds(60), header: header, output: output, keyboard: keyboard) {
-            $0.clock = { clock.now }
-            $0.notifyCompletion = { notifier.send($0, $1) }
+            $0.keepToastsFor = keepToastsFor
             $0.onStatus = { status in
                 switch status {
                 case .running(let name): events.append("running \(name)")
@@ -438,115 +416,48 @@ final class MicroAppInteractionFlowTests: XCTestCase {
             }
             $0.onToast = { message, kind in events.append("toast \(message) \(kind)") }
         }
-        return (flow, clock, notifier, { events })
+        return (flow, { events })
     }
 
     private let toastMode = "running_panel: toast\n"
     private let toClipboard = "\noutput:\n  to: [clipboard]\n"
 
-    func testCopiedThroughThreeSecondsIsAConfirmationToastAndNoNotification() async throws {
-        for header in ["", toastMode] {
-            let run = try completionFlow("  - command: sleep 0.2; printf result\n", header: header, output: toClipboard)
-            run.clock.now += MicroAppFlowController.completionToastLimit
-            try await waitUntil { run.flow.session.state == .closed }
-            XCTAssertEqual(run.events().filter { $0.hasPrefix("toast") }, ["toast Copied confirmation"], header)
-            XCTAssertEqual(run.notifier.sent, [], header)
-            XCTAssertEqual(run.flow.pasteboard.string(forType: .string), "result")
+    func testSuccessEndsWithOneConfirmation() async throws {
+        let copied = try completionFlow("  - text: result\n", output: toClipboard)
+        try await waitUntil { copied.flow.session.state == .closed }
+        XCTAssertEqual(copied.events(), ["toast Copied confirmation"])
+        XCTAssertEqual(copied.flow.pasteboard.string(forType: .string), "result")
+
+        let empty = try completionFlow("  - command: sleep 0.1\n", output: toClipboard)
+        try await waitUntil { empty.flow.session.state == .closed }
+        XCTAssertEqual(empty.events(), ["toast No output confirmation"])
+        XCTAssertEqual(empty.flow.pasteboard.string(forType: .string), "unchanged")
+
+        let check = try completionFlow("  - command: sleep 0.1\n", header: toastMode, output: "\n")
+        try await waitUntil { check.flow.session.state == .closed }
+        XCTAssertEqual(check.events(), ["running dialog", "done dialog"])
+    }
+
+    func testKeepToastsForAtZeroEndsASuccessSilently() async throws {
+        let copied = try completionFlow("  - command: printf result\n", header: toastMode, output: toClipboard, keepToastsFor: 0)
+        try await waitUntil { copied.flow.session.state == .closed }
+        XCTAssertEqual(copied.events(), ["running dialog", "hide"])
+        XCTAssertEqual(copied.flow.pasteboard.string(forType: .string), "result")
+
+        for output in ["\n", toClipboard] {
+            let empty = try completionFlow("  - command: sleep 0.1\n", header: toastMode, output: output, keepToastsFor: 0)
+            try await waitUntil { empty.flow.session.state == .closed }
+            XCTAssertEqual(empty.events(), ["running dialog", "hide"])
         }
-    }
-
-    func testCopiedAfterThreeSecondsIsANotificationWithTheNameAndNoToast() async throws {
-        for header in ["", toastMode] {
-            let run = try completionFlow("  - command: sleep 0.2; printf result\n", header: header, output: toClipboard)
-            run.clock.now += MicroAppFlowController.completionToastLimit + 0.5
-            try await waitUntil { run.notifier.sent == ["dialog: Copied"] }
-            try await Task.sleep(for: .milliseconds(50))
-            XCTAssertEqual(run.events().filter { $0.hasPrefix("toast") }, [], header)
-            XCTAssertEqual(run.notifier.sent, ["dialog: Copied"], header)
-            XCTAssertEqual(run.flow.pasteboard.string(forType: .string), "result")
-        }
-    }
-
-    func testNoOutputFollowsTheSameCutoff() async throws {
-        let quick = try completionFlow("  - command: sleep 0.1\n", output: toClipboard)
-        try await waitUntil { quick.flow.session.state == .closed }
-        XCTAssertEqual(quick.events(), ["toast No output confirmation"])
-        XCTAssertEqual(quick.flow.pasteboard.string(forType: .string), "unchanged")
-
-        let late = try completionFlow("  - command: sleep 0.1\n", output: toClipboard)
-        late.clock.now += 10
-        try await waitUntil { late.notifier.sent == ["dialog: No output"] }
-        XCTAssertEqual(late.events(), [])
-    }
-
-    func testLateCheckMarkHidesTheSpinnerAndNotifiesDone() async throws {
-        let run = try completionFlow("  - command: sleep 0.2\n", header: toastMode, output: "\n")
-        run.clock.now += 4
-        try await waitUntil { run.notifier.sent == ["dialog: Done"] }
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(run.events(), ["running dialog", "hide"])
-    }
-
-    func testQuickCheckMarkReplacesTheSpinnerWithoutANotification() async throws {
-        let run = try completionFlow("  - command: sleep 0.2\n", header: toastMode, output: "\n")
-        try await waitUntil { run.flow.session.state == .closed }
-        XCTAssertEqual(run.events(), ["running dialog", "done dialog"])
-        XCTAssertEqual(run.notifier.sent, [])
-    }
-
-    func testNotificationsOffOrPendingFallBackToTheSameToastOnce() async throws {
-        let copy = try completionFlow("  - command: sleep 0.1; printf result\n", output: toClipboard, allowed: false)
-        copy.clock.now += 10
-        try await waitUntil { copy.events() == ["toast Copied confirmation"] }
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(copy.notifier.sent, ["dialog: Copied"])
-        XCTAssertEqual(copy.events(), ["toast Copied confirmation"])
-
-        let check = try completionFlow("  - command: sleep 0.1\n", header: toastMode, output: "\n", allowed: false)
-        check.clock.now += 10
-        try await waitUntil { check.events() == ["running dialog", "hide", "done dialog"] }
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(check.notifier.sent, ["dialog: Done"])
-        XCTAssertEqual(check.events(), ["running dialog", "hide", "done dialog"])
-    }
-
-    func testTheWaitForAnAnswerIsNotExecutionInEitherRunningMode() async throws {
-        for header in ["", toastMode] {
-            let run = try completionFlow("  - command: sleep 0.1\n  - ask: Topic\n  - command: printf done\n",
-                                         header: header, output: toClipboard)
-            let ask = try await waitForQuestion(run.flow)
-            run.clock.now += 120
-            ask.text = "hello"
-            run.flow.handle(.enter)
-            run.clock.now += 1
-            try await waitUntil { run.flow.session.state == .closed }
-            XCTAssertEqual(run.events().filter { $0.hasPrefix("toast") }, ["toast Copied confirmation"], header)
-            XCTAssertEqual(run.notifier.sent, [], header)
-        }
-    }
-
-    func testTheWaitInTheParameterPanelIsNotExecution() async throws {
-        let run = try completionFlow("  - command: sleep 0.1; printf '%s' \"$TING_TOPIC\"\n",
-                                     header: "params:\n  - name: topic\n    type: text\n    required: false\n    default: hello\n",
-                                     output: toClipboard)
-        guard case .form = run.flow.session.state else { return XCTFail("no parameter panel") }
-        run.clock.now += 120
-        run.flow.handle(.enter)
-        try await waitUntil { run.flow.session.state == .closed }
-        XCTAssertEqual(run.events(), ["toast Copied confirmation"])
-        XCTAssertEqual(run.notifier.sent, [])
-        XCTAssertEqual(run.flow.pasteboard.string(forType: .string), "hello")
     }
 
     func testCancellationConfirmsNothing() async throws {
         for header in ["", toastMode] {
             let run = try completionFlow("  - command: sleep 30; printf late\n", header: header, output: toClipboard)
-            run.clock.now += 10
             run.flow.handle(.escape)
             XCTAssertEqual(run.flow.session.state, .closed)
             try await Task.sleep(for: .milliseconds(200))
             XCTAssertEqual(run.events().filter { $0.hasPrefix("toast") || $0.hasPrefix("done") }, [], header)
-            XCTAssertEqual(run.notifier.sent, [], header)
             XCTAssertEqual(run.flow.pasteboard.string(forType: .string), "unchanged")
         }
     }
@@ -554,36 +465,32 @@ final class MicroAppInteractionFlowTests: XCTestCase {
     func testNotPastedStaysALongToastAndKeepsTheResultOnTheClipboard() async throws {
         let keyboard = FakeKeyboard()
         keyboard.error = MicroAppInputError.accessibility
-        let run = try completionFlow("  - command: sleep 0.1; printf result\n", output: "\noutput:\n  to: [app]\n", keyboard: keyboard)
-        run.clock.now += 10
+        // A warning shows also with the final toasts off.
+        let run = try completionFlow("  - command: sleep 0.1; printf result\n", output: "\noutput:\n  to: [app]\n",
+                                     keepToastsFor: 0, keyboard: keyboard)
         try await waitUntil { !run.events().isEmpty }
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(run.events(), ["toast \(MicroAppFlowController.notPastedNote) warning"])
         XCTAssertEqual(ToastKind.warning.defaultDuration, 6)
-        XCTAssertEqual(run.notifier.sent, [])
         XCTAssertEqual(run.flow.pasteboard.string(forType: .string), "result")
     }
 
-    func testPastedAndCopiedAfterThreeSecondsNotifiesOnce() async throws {
+    func testPastedAndCopiedConfirmsOnce() async throws {
         let keyboard = FakeKeyboard()
         let run = try completionFlow("  - command: sleep 0.1; printf result\n", output: "\noutput:\n  to: [app, clipboard]\n",
                                      keyboard: keyboard)
-        run.clock.now += 10
-        try await waitUntil { run.notifier.sent == ["dialog: Copied"] }
+        try await waitUntil { !run.events().isEmpty }
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(run.notifier.sent, ["dialog: Copied"])
-        XCTAssertEqual(run.events(), [])
+        XCTAssertEqual(run.events(), ["toast Copied confirmation"])
         XCTAssertEqual(keyboard.sent.count, 1)
         XCTAssertEqual(run.flow.pasteboard.string(forType: .string), "result")
     }
 
-    func testAFailureKeepsItsErrorPanelAndSendsNoCompletion() async throws {
-        let run = try completionFlow("  - command: echo broken >&2; exit 3\n", header: toastMode, output: toClipboard)
-        run.clock.now += 10
+    func testAFailureKeepsItsErrorPanelWithTheFinalToastsOff() async throws {
+        let run = try completionFlow("  - command: echo broken >&2; exit 3\n", header: toastMode, output: toClipboard, keepToastsFor: 0)
         try await waitUntil { !self.isWorking(run.flow) }
         guard case .result(let content) = run.flow.session.state else { return XCTFail("no error panel") }
         XCTAssertTrue(content.isError)
         XCTAssertEqual(run.events(), ["running dialog", "hide"])
-        XCTAssertEqual(run.notifier.sent, [])
     }
 }

@@ -98,7 +98,7 @@ output:                          # optional; without it nothing is shown or copi
   Running panel. The toast never takes keyboard focus, so a dialog the run opens
   keeps it: the Touch ID prompt of `sudo` waits for a touch, not a click. A click
   on the toast shows the Running panel, where Esc stops the run. Questions, errors and results still show in the panel; a
-  run with no `output` ends with a `✓` in the same toast, which lets clicks through and hides after three seconds.
+  run with no `output` ends with a `✓` in the same toast, which lets clicks through and hides after `microApps.keepToastsFor` seconds (3 by default; 0 shows no `✓`).
   While the toast is on screen, Ting's other short notifications are not shown.
 - A file may also have `inherit: LIBRARY` (see [Inheriting a library](#inheriting-a-library))
   and `context: [SOURCE, …]` (see [Context](#context)).

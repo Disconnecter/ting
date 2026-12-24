@@ -120,7 +120,7 @@ final class MicroAppToastIntegrationTests: XCTestCase {
         RecordingPresenter.Toast(message: Self.missingLayout, kind: .warning, indicator: nil, duration: 6, clickable: false)
     }
 
-    func testCapsuleReplacesAToastAndHoldsNotificationsBackUntilItHides() async throws {
+    func testSpinnerHoldsNotificationsBackAndTheCheckMarkDoesNot() async throws {
         let toasts = RecordingPresenter()
         let (model, flow) = try makeModel("command: sleep 0.3\n", presenter: toasts)
         model.restoreLayout(named: "missing")
@@ -137,14 +137,12 @@ final class MicroAppToastIntegrationTests: XCTestCase {
         try await waitUntil { flow.session.state == .closed }
         XCTAssertEqual(toasts.shown, [notFound, running, done])
         XCTAssertEqual(toasts.current, done)
-        model.restoreLayout(named: "missing")
-        XCTAssertEqual(toasts.shown, [notFound, running, done])
         toasts.click()
         XCTAssertEqual(toasts.current, done)
 
-        // Once the ✓ is gone, the next notification shows.
-        toasts.expire()
+        // The ✓ may stay up to 30 s: a warning shows next to it.
         model.restoreLayout(named: "missing")
+        XCTAssertTrue(toasts.entries.contains { $0.message == "demo" })
         XCTAssertEqual(toasts.shown, [notFound, running, done, notFound])
         XCTAssertEqual(toasts.current, notFound)
     }
@@ -159,6 +157,41 @@ final class MicroAppToastIntegrationTests: XCTestCase {
         XCTAssertEqual(toasts.shown, [running, copied])
         XCTAssertEqual(toasts.current, copied)
         XCTAssertEqual(flow.pasteboard.string(forType: .string), "result")
+    }
+
+    func testKeepToastsForSetsHowLongTheFinalToastsStay() async throws {
+        for (body, message, indicator) in [("command: sleep 0.1\n", "demo", ToastIndicator?.some(.success)),
+                                           ("command: sleep 0.1; printf result\noutput:\n  to: [clipboard]\n", MicroAppResultPlan.copiedNote, nil)] {
+            let toasts = RecordingPresenter()
+            let (model, flow) = try makeModel(body, presenter: toasts)
+            model.binding(\.microApps.keepToastsFor).wrappedValue = 10
+            flow.start(id: "demo")
+            try await waitUntil { flow.session.state == .closed }
+            let final = RecordingPresenter.Toast(message: message, indicator: indicator, duration: 10, clickable: false)
+            XCTAssertEqual(toasts.shown, [running, final])
+
+            // At 0 the spinner goes away and nothing follows.
+            model.binding(\.microApps.keepToastsFor).wrappedValue = 0
+            flow.start(id: "demo")
+            try await waitUntil { flow.session.state == .closed }
+            XCTAssertEqual(toasts.shown, [running, final, running])
+            XCTAssertFalse(toasts.isVisible)
+            // Other toasts keep their own time.
+            model.restoreLayout(named: "missing")
+            XCTAssertEqual(toasts.current, notFound)
+        }
+    }
+
+    func testAWarningOutlivesARunThatEndsWithNoFinalToast() async throws {
+        let toasts = RecordingPresenter()
+        let (model, flow) = try makeModel("command: sleep 0.1\n", presenter: toasts)
+        model.binding(\.microApps.keepToastsFor).wrappedValue = 0
+        model.restoreLayout(named: "missing")
+        flow.start(id: "demo")
+        try await waitUntil { toasts.current == running }
+        try await waitUntil { flow.session.state == .closed }
+        XCTAssertEqual(toasts.entries.map(\.message), [Self.missingLayout])
+        XCTAssertEqual(toasts.current, notFound)
     }
 
     func testToastModeOpensRunningOnlyOnAClick() async throws {

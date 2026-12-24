@@ -278,7 +278,7 @@ public struct LaunchaSettings: Equatable, Sendable, Codable {
 
 /// Micro-apps settings: maximum allowed run timeout and result panel layout.
 /// JSON: {"maxTimeout": seconds, "resultWidth": points, "resultTextSize": points, "runningPanelDelay": milliseconds,
-/// "keepPanelsFor": seconds}.
+/// "keepPanelsFor": seconds, "keepToastsFor": seconds}.
 /// Every key is optional when decoding; a missing key takes the default below.
 public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Default maximum `timeout` a micro-app file may ask for, in seconds.
@@ -306,6 +306,11 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// Allowed range of `keepPanelsFor`. Decoding clamps to it.
     public static let keepPanelsForRange: ClosedRange<Int> = 0...180
 
+    /// Default time the final toast of a run that worked stays, in seconds; 0 shows none.
+    public static let defaultKeepToastsFor = 3
+    /// Allowed range of `keepToastsFor`. Decoding clamps to it.
+    public static let keepToastsForRange: ClosedRange<Int> = 0...30
+
     /// Longest `timeout` a micro-app file may ask for, in seconds. A micro-app still defaults to
     /// 60s and may set any whole number of seconds from 1 up to this limit.
     public var maxTimeout: Int = defaultMaxTimeout
@@ -319,11 +324,14 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
     /// How long a working, result, form or question panel hidden by focus loss keeps its session, in
     /// seconds; the same micro-app hotkey or launcha shows it again. 0 closes the panel on focus loss.
     public var keepPanelsFor: Int = defaultKeepPanelsFor
+    /// How long the ✓, "Copied" and "No output" toasts of a micro-app stay after the person's next
+    /// input, in seconds. 0 shows none of them; warnings and errors are not affected.
+    public var keepToastsFor: Int = defaultKeepToastsFor
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case maxTimeout, resultWidth, resultTextSize, runningPanelDelay, keepPanelsFor
+        case maxTimeout, resultWidth, resultTextSize, runningPanelDelay, keepPanelsFor, keepToastsFor
     }
 
     public init(from decoder: Decoder) throws {
@@ -339,6 +347,8 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         runningPanelDelay = min(max(delay, Self.runningPanelDelayRange.lowerBound), Self.runningPanelDelayRange.upperBound)
         let keep = try container.decodeIfPresent(Int.self, forKey: .keepPanelsFor) ?? defaults.keepPanelsFor
         keepPanelsFor = min(max(keep, Self.keepPanelsForRange.lowerBound), Self.keepPanelsForRange.upperBound)
+        let toasts = try container.decodeIfPresent(Int.self, forKey: .keepToastsFor) ?? defaults.keepToastsFor
+        keepToastsFor = min(max(toasts, Self.keepToastsForRange.lowerBound), Self.keepToastsForRange.upperBound)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -348,6 +358,7 @@ public struct MicroAppsSettings: Equatable, Sendable, Codable {
         try container.encode(resultTextSize, forKey: .resultTextSize)
         try container.encode(runningPanelDelay, forKey: .runningPanelDelay)
         try container.encode(keepPanelsFor, forKey: .keepPanelsFor)
+        try container.encode(keepToastsFor, forKey: .keepToastsFor)
     }
 }
 
