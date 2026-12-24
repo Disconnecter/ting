@@ -77,7 +77,8 @@ final class ClipboardMonitor {
     /// Change counts of Ting's own writes (copy or paste from the history).
     private var ignored: Set<Int> = []
     /// Ting's own write that is recorded, and what it came from instead of the app in front.
-    private var attributed: (changeCount: Int, source: ClipSource)?
+    /// Kept only while the monitor runs, until the next change or `stop()`; read by tests.
+    private(set) var attributed: (changeCount: Int, source: ClipSource)?
     private var timer: Timer?
     private var generation = 0
 
@@ -118,7 +119,11 @@ final class ClipboardMonitor {
     func ignore(changeCount: Int) { ignored.insert(changeCount) }
 
     /// The change with this count is recorded with `source`, whatever app is in front.
-    func attribute(changeCount: Int, to source: ClipSource) { attributed = (changeCount, source) }
+    /// Does nothing while the monitor is stopped: that change is never recorded, so its source is not kept.
+    func attribute(changeCount: Int, to source: ClipSource) {
+        guard isRunning else { return }
+        attributed = (changeCount, source)
+    }
 
     func poll() {
         let count = pasteboard.changeCount

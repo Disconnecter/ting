@@ -382,7 +382,8 @@ public struct ClipEntry: Equatable, Sendable, Identifiable, Codable {
     public let digest: ClipDigest
     public var content: ClipContent
     public var representations: [ClipRepresentation]
-    /// The app of the latest copy.
+    /// Where the latest copy came from: the app in front, or the expression of a launcha calculation.
+    /// Kept, searched and archived with the item; an equal value copied again replaces it.
     public var source: ClipSource?
     public var firstCopied: Date
     public var lastCopied: Date

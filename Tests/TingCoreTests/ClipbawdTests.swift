@@ -189,6 +189,54 @@ import Testing
         #expect(history.search("nothing").isEmpty)
     }
 
+    // MARK: Calculations
+
+    @Test func calculationIsFoundByItsExpression() {
+        var history = ClipHistory()
+        _ = history.record(text("1.609344", from: .calculation("1 mi to km")), rules: ClipRules(), at: now)
+        _ = history.record(text("other", from: notes), rules: ClipRules(), at: now)
+        #expect(history.search("mi to km").map(\.title) == ["1.609344"])
+        #expect(history.search("1.609").map(\.title) == ["1.609344"])
+    }
+
+    @Test func equalResultsStackWithTheLatestExpression() {
+        var history = ClipHistory()
+        let first = history.record(text("2", from: .calculation("1+1")), rules: ClipRules(), at: now)
+        let again = history.record(text("2", from: .calculation("4-2")), rules: ClipRules(), at: now + 5)
+        #expect([first, again] == [.added(1), .merged(1)])
+        #expect(history.entries.map(\.copyCount) == [2])
+        #expect(history.entries.map(\.source) == [.calculation("4-2")])
+        #expect(history.search("1+1").isEmpty)
+    }
+
+    @Test func archiveKeepsCalculationSources() throws {
+        var history = ClipHistory()
+        _ = history.record(text("one", from: safari), rules: ClipRules(), at: now)
+        _ = history.record(text("2", from: .calculation("1+1")), rules: ClipRules(), at: now)
+        let restored = try ClipHistory.decode(history.encoded())
+        #expect(restored.entries == history.entries)
+        #expect(restored.entries.map(\.source) == [.calculation("1+1"), safari])
+    }
+
+    /// An archive from before `isCalculation`: its entries come back as they were written.
+    @Test func archiveWithoutTheCalculationMarkStillLoads() throws {
+        var history = ClipHistory()
+        _ = history.record(text("1.609344", from: notes), rules: ClipRules(), at: now)
+        _ = history.record(text("no source"), rules: ClipRules(), at: now)
+        let old = try history.encoded()
+        let plist = try #require(try PropertyListSerialization.propertyList(from: old, format: nil) as? [String: Any])
+        let entries = try #require(plist["entries"] as? [[String: Any]])
+        // The key is absent for an app, so these are the bytes an older Ting wrote.
+        let sources = entries.compactMap { $0["source"] as? [String: Any] }
+        #expect(sources.map { Set($0.keys) } == [["bundleID", "name"]])
+        let restored = try ClipHistory.decode(old)
+        #expect(restored.entries == history.entries)
+        #expect(restored.entries.map(\.source) == [nil, notes])
+        #expect(restored.entries.allSatisfy { $0.source?.isCalculation == nil })
+        let again = try PropertyListSerialization.propertyList(from: restored.encoded(), format: nil) as? NSDictionary
+        #expect(again == plist as NSDictionary)
+    }
+
     // MARK: Details
 
     @Test func details() {

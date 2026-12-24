@@ -984,8 +984,10 @@ final class AppModel {
         return NSWorkspace.shared.open(url) ? nil : "Cannot open \(microStore.displayPath) in Finder."
     }
 
-    /// Puts the agent prompt on the clipboard and shows the toast.
-    /// The value of a launcha calculation goes to the clipboard; Clipbawd shows the expression as its source.
+    /// The value of a launcha calculation goes to the clipboard. While Clipbawd runs, it keeps the
+    /// expression with the value as its source, instead of the app in front: the value comes from
+    /// launcha, so an excluded app or a private browser window in front does not suppress it. The
+    /// expression stays as long as the item, also on disk when history is kept between launches.
     func copyValue(_ value: String, expression: String, pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
         pasteboard.setString(value, forType: .string)
@@ -998,6 +1000,7 @@ final class AppModel {
                                maxTimeout: config.microApps.maxTimeout)
     }
 
+    /// Puts the agent prompt on the clipboard and shows the toast.
     func copyAgentPrompt(pasteboard: NSPasteboard = .general) {
         AgentPromptSource.copy(agentPrompt, to: pasteboard)
         toast.show(AgentPrompt.toast, kind: .confirmation)

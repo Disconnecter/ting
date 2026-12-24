@@ -305,7 +305,7 @@ private struct ClipPreview: View {
             }
             .scaledFont(size: 11)
             .accessibilityElement(children: .combine)
-            if let source = entry.source, source.bundleID != nil {
+            if let source = ClipFormat.excludableSource(entry) {
                 Button {
                     onExclude(source)
                 } label: {
@@ -442,6 +442,11 @@ enum ClipFormat {
         case .files(let files): files.count == 1 ? "File" : "Files"
         case .color: "Color"
         }
+    }
+
+    /// The app **Never Keep from** offers to exclude; nil when the source has no bundle ID, as a calculation.
+    static func excludableSource(_ entry: ClipEntry) -> ClipSource? {
+        entry.source?.bundleID == nil ? nil : entry.source
     }
 
     static func symbol(_ entry: ClipEntry) -> String {
