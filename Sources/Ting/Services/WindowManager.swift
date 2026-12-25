@@ -325,7 +325,7 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
         return CGRect(origin: position, size: size)
     }
 
-    /// Points the frame read back may differ from the target before Ting sets it once more.
+    /// Points the frame read back may differ from the target and still count as reached.
     static let frameTolerance: CGFloat = 2
     /// Not in the public headers. With it on (agterm, Chrome) the app animates Accessibility
     /// changes and drops a size set while the move is still running.
@@ -350,18 +350,21 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
         }
         // Resize first so the window does not straddle two displays at its old size, move, then resize
         // again: macOS may have limited the size while the window was on the other display.
+        var accepted = false
         var actualAX: CGRect?
-        for attempt in 0..<2 {
-            guard try set(kAXSizeAttribute, of: window, to: sizeValue),
-                  try set(kAXPositionAttribute, of: window, to: positionValue),
-                  try set(kAXSizeAttribute, of: window, to: sizeValue) else {
-                throw WindowManagementError.operationFailed
-            }
+        for _ in 0..<2 {
+            // All three, whatever each one answers: Dia reports an error for a size it applies (#139).
+            let results = [try set(kAXSizeAttribute, of: window, to: sizeValue),
+                           try set(kAXPositionAttribute, of: window, to: positionValue),
+                           try set(kAXSizeAttribute, of: window, to: sizeValue)]
+            accepted = results.allSatisfy { $0 }
             // An app may keep a slightly different size (a terminal rounds to its cells): that is
-            // not an error, only a missed frame is worth one more try.
-            if attempt == 0 || layout != nil { actualAX = try? frame(of: window) }
+            // not an error, only a missed frame is worth one more try. An app that does not even
+            // tell its frame is not asked again: each unanswered call may take `messagingTimeout`.
+            actualAX = try? frame(of: window)
             guard let actualAX, !Self.isClose(actualAX, to: accessibilityFrame) else { break }
         }
+        try Self.requireResult(accepted: accepted, actual: actualAX, target: accessibilityFrame)
 
         // A minimum window size can make the final frame spill past the planned display edge.
         // Move the size the app actually accepted, without asking it to resize again. Restore
@@ -371,13 +374,22 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
             let fitted = WindowGeometry.fittedOrigin(for: actual, requested: windowRect(appKitFrame),
                                                      visibleFrame: windowRect(layout.visibleFrame), gap: layout.gap)
             if fitted != actual {
-                var fittedPosition = WindowCoordinates.accessibilityRect(from: cgRect(fitted), primaryTop: primaryTop).origin
-                guard let value = AXValueCreate(.cgPoint, &fittedPosition),
-                      try set(kAXPositionAttribute, of: window, to: value) else {
+                let fittedFrame = WindowCoordinates.accessibilityRect(from: cgRect(fitted), primaryTop: primaryTop)
+                var fittedPosition = fittedFrame.origin
+                guard let value = AXValueCreate(.cgPoint, &fittedPosition) else {
                     throw WindowManagementError.operationFailed
                 }
+                let moved = try set(kAXPositionAttribute, of: window, to: value)
+                try Self.requireResult(accepted: moved, actual: try? frame(of: window), target: fittedFrame)
             }
         }
+    }
+
+    /// The frame outweighs an error of the calls that set it. A missed frame alone is no failure:
+    /// the app took the values and chose its own size. `actual` is nil when it cannot be read.
+    private static func requireResult(accepted: Bool, actual: CGRect?, target: CGRect) throws {
+        if accepted { return }
+        guard let actual, isClose(actual, to: target) else { throw WindowManagementError.operationFailed }
     }
 
     private static func isClose(_ lhs: CGRect, to rhs: CGRect) -> Bool {
@@ -386,7 +398,7 @@ final class WindowAccessibilityWorker: @unchecked Sendable {
     }
 
     /// Every change goes through here, so nothing is changed once Ting was replaced. False when the
-    /// app did not take the value.
+    /// app answered with an error, which does not prove that it ignored the value.
     private func set(_ name: String, of element: AXUIElement, to value: CFTypeRef) throws -> Bool {
         try gate.require(WindowManagementError.restartRequired)
         let error = api.setAttribute(element, name, value)
