@@ -254,6 +254,12 @@ final class ScratchpadServiceTests: XCTestCase {
         XCTAssertTrue(window.strip.showsTitle)
         XCTAssertEqual(window.strip.title, "Scratchpad")
         XCTAssertEqual(window.chromeStyle, theme.tokens(dark: true).chromeStyle())
+        let content = try XCTUnwrap(window.contentView), page = try XCTUnwrap(pad.page)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertFalse(window.separator.isHidden)
+        XCTAssertEqual(window.separator.frame.height, ChromeMetrics.separatorHeight)
+        XCTAssertEqual(window.separator.frame.width, content.bounds.width)
+        XCTAssertNotEqual(window.chromeStyle.separator, page.textView.backgroundColor, "the line shows on the page")
         pad.close()
     }
 
@@ -271,6 +277,35 @@ final class ScratchpadServiceTests: XCTestCase {
         pad.configure(ScratchpadSettings())
         XCTAssertEqual(view.textContainerInset, automatic)
         pad.close()
+    }
+
+    func testFixedPaddingStaysWhenTheWindowIsResized() throws {
+        // Overlay scrollers take no room; legacy ones do when the page scrolls.
+        for style in [NSScroller.Style.overlay, .legacy] {
+            let pad = controller()
+            var settings = ScratchpadSettings()
+            settings.padding = 120
+            pad.configure(settings)
+            pad.open()
+            let window = try XCTUnwrap(pad.window), page = try XCTUnwrap(pad.page)
+            func inset(_ width: CGFloat, _ height: CGFloat) throws -> NSSize {
+                let size = NSSize(width: width, height: height)
+                page.scrollView.scrollerStyle = style
+                window.setContentSize(ChromeMetrics.windowSize(forBody: size))
+                try XCTUnwrap(window.contentView).layoutSubtreeIfNeeded()
+                XCTAssertEqual(page.scrollView.contentSize, size)
+                XCTAssertEqual(page.textView.frame.size, size, "an empty page does not scroll")
+                return page.textView.textContainerInset
+            }
+            XCTAssertEqual(try inset(1600, 900), NSSize(width: 120, height: 120))
+            XCTAssertEqual(page.textView.textContainer?.size.width, 1600 - 2 * 120, "the lines fill the window")
+            // The smallest window shows less padding, and the setting stays.
+            XCTAssertEqual(try inset(260, 180), NSSize(width: 98, height: 58))
+            XCTAssertEqual(pad.settings.padding, 120)
+            XCTAssertEqual(page.settings.padding, 120)
+            XCTAssertEqual(try inset(600, 600), NSSize(width: 120, height: 120))
+            pad.close()
+        }
     }
 
     func testTheNoticeNeverCoversTheText() throws {

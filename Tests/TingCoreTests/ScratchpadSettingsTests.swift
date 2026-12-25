@@ -32,13 +32,15 @@ import Testing
         func padding(_ value: String) throws -> ScratchpadSettings {
             try decode(#"{"scratchpad": {"fontSize": 20, "padding": \#(value)}}"#).scratchpad
         }
-        for value in ["null", #""24""#, "[20, 24]", "true"] {
+        for value in ["null", #""24""#, "[20, 24]", #"{"top": 24}"#, "true"] {
             let settings = try padding(value)
             #expect(settings.padding == nil && settings.fontSize == 20, "\(value)")
         }
         #expect(try padding("0").padding == 0)
         #expect(try padding("-5").padding == 0)
+        #expect(try padding("200").padding == 200)
         #expect(try padding("900").padding == 200)
+        #expect(try padding("1e300").padding == 200)
     }
 
     /// The number field of Settings reads "nan"; a config with it could not be written.
@@ -78,6 +80,7 @@ import Testing
     @Test func marginsGrowInsteadOfTheLine() {
         let small = ScratchpadLayout.insets(for: CGSize(width: 260, height: 180), fontSize: 17)
         #expect(small == CGSize(width: 29, height: 28))
+        #expect(ScratchpadLayout.insets(for: ScratchpadLayout.defaultSize, fontSize: 17) == CGSize(width: 66, height: 28))
         let wide = ScratchpadLayout.insets(for: CGSize(width: 2000, height: 1200), fontSize: 17)
         #expect(2000 - 2 * wide.width == 612)
         #expect(wide.height == 28)
@@ -93,6 +96,8 @@ import Testing
     @Test func aLargePaddingLeavesRoomForTheText() {
         #expect(ScratchpadLayout.insets(for: CGSize(width: 260, height: 180), fontSize: 17, padding: 200) == CGSize(width: 98, height: 58))
         #expect(ScratchpadLayout.insets(for: CGSize(width: 40, height: 40), fontSize: 17, padding: 24) == .zero)
+        // 64 pt are left as soon as the window has them, in each direction on its own.
+        #expect(ScratchpadLayout.insets(for: CGSize(width: 64, height: 464), fontSize: 17, padding: 200) == CGSize(width: 0, height: 200))
     }
 
     @Test func selectionStaysInsideTheText() {

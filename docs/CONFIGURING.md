@@ -415,7 +415,7 @@ System Settings › General › Language & Region › Translation Languages.
 
 ### Scratchpad
 
-Scratchpad is one page for quick notes: plain text in a window with large type and wide margins.
+Scratchpad is one page for quick notes: plain text in a window with large type and automatic or fixed padding.
 Open it from Ting's menu (**Open Scratchpad**), launcha (`scratchpad` or `notes`), a **selecta**
 binding (`"open": "scratchpad"`) or the optional `scratchpad.hotkey`, which hides the window when it
 already has the keyboard. Esc and ⌘W hide it too. ⌘+, ⌘− and ⌘0 change `fontSize`, ⌘F finds text.

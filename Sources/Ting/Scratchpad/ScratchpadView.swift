@@ -167,11 +167,17 @@ final class ScratchpadView: NSView, NSTextStorageDelegate {
     }
 
     private func updateInsets() {
-        let size = scrollView.contentSize
-        // A click anywhere on the page, also below the text, puts the caret in it.
-        textView.minSize = NSSize(width: 0, height: size.height)
-        if textView.frame.height < size.height { textView.setFrameSize(NSSize(width: textView.frame.width, height: size.height)) }
-        let inset = ScratchpadLayout.insets(for: size, fontSize: settings.fontSize, padding: settings.padding)
-        if textView.textContainerInset != inset { textView.textContainerInset = inset }
+        // Less padding can hide a scroller that takes room; the second pass then uses the wider page.
+        for _ in 0..<2 {
+            let size = scrollView.contentSize
+            // A click anywhere on the page, also below the text, puts the caret in it.
+            textView.minSize = NSSize(width: 0, height: size.height)
+            if textView.frame.height < size.height { textView.setFrameSize(NSSize(width: textView.frame.width, height: size.height)) }
+            let inset = ScratchpadLayout.insets(for: size, fontSize: settings.fontSize, padding: settings.padding)
+            guard textView.textContainerInset != inset else { return }
+            textView.textContainerInset = inset
+            // The view keeps the height it had with the old padding, and an empty page would scroll.
+            textView.sizeToFit()
+        }
     }
 }
