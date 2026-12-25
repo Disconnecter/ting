@@ -239,7 +239,7 @@ and approval to the user.
   picker (both are in **Settings › Emojja & Poppa**); `skinTone` is `none`, `light`, `medium-light`, `medium`, `medium-dark` or `dark` and applies
   to emoji that have skin tones, in Emojja and in Poppa's emoji sets),
   `poppa` (`hotkey`, unset by default, fires confetti; the other keys are its look, see [Poppa](#poppa)),
-  `scratchpad` (`{"hotkey": null, "fontFamily": null, "fontSize": 17, "scheme": "auto"}`, see [Scratchpad](#scratchpad)),
+  `scratchpad` (`{"hotkey": null, "fontFamily": null, "fontSize": 17, "padding": null, "scheme": "auto"}`, see [Scratchpad](#scratchpad)),
   `windowSwitch` (`{"hotkey": null}`; `hotkey` opens Switch Window, the list of open windows, see
   [Switch Window](#switch-window); it is in **Settings › Windows › Switch Window**),
   `windowManagement` (`{"gap": 0, "respectStageManager": false, "shortcuts": []}`; `gap` is 0–64 points
@@ -415,7 +415,7 @@ System Settings › General › Language & Region › Translation Languages.
 
 ### Scratchpad
 
-Scratchpad is one page for quick notes: plain text in a window with large type and wide margins.
+Scratchpad is one page for quick notes: plain text in a window with large type and automatic or fixed padding.
 Open it from Ting's menu (**Open Scratchpad**), launcha (`scratchpad` or `notes`), a **selecta**
 binding (`"open": "scratchpad"`) or the optional `scratchpad.hotkey`, which hides the window when it
 already has the keyboard. Esc and ⌘W hide it too. ⌘+, ⌘− and ⌘0 change `fontSize`, ⌘F finds text.
@@ -433,6 +433,7 @@ symlinked `scratchpad.md` is written through its link.
 | `hotkey` | `null` | Shows and hides Scratchpad |
 | `fontFamily` | `null` | An installed font family, such as `"Georgia"`; `null` is the system font |
 | `fontSize` | `17` | Points, any number above 0 |
+| `padding` | `null` | Points on all four sides of the text, 0–200, at any window size: lines fill the window. `null` is automatic: 28 points above and below, and sides that grow with the window, so a line stops at about 70 characters |
 | `scheme` | `"auto"` | `auto` follows Ting's appearance, `reverse` is its opposite, `night` and `day` never change. The colors come from Ting's theme |
 
 ### Poppa

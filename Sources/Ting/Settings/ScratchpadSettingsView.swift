@@ -1,4 +1,4 @@
-// Settings › Scratchpad: the hotkey, the font, the size and the scheme of the page, and its file.
+// Settings › Scratchpad: the hotkey, the font, the size, the scheme and the padding of the page, and its file.
 import AppKit
 import SwiftUI
 import TingCore
@@ -52,6 +52,32 @@ struct ScratchpadSettingsView: View {
                     ForEach(ScratchpadScheme.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                LabeledContent("Padding") {
+                    HStack(spacing: 6) {
+                        Picker("Padding", selection: Binding(
+                            get: { settings.padding != nil },
+                            set: { isFixed in model.update { $0.scratchpad.padding = isFixed ? $0.scratchpad.padding ?? ScratchpadSettings.suggestedPadding : nil } }
+                        )) {
+                            Text("Automatic").tag(false)
+                            Text("Fixed").tag(true)
+                        }
+                        .labelsHidden().pickerStyle(.segmented).fixedSize()
+                        if let padding = settings.padding {
+                            TextField("Padding", value: Binding(get: { padding }, set: setPadding),
+                                      format: .number.precision(.fractionLength(0)))
+                                .labelsHidden().textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.trailing).frame(width: 72)
+                            Text("pt").foregroundStyle(.secondary)
+                            Stepper("Padding", value: Binding(get: { padding }, set: setPadding),
+                                    in: ScratchpadSettings.paddingRange)
+                                .labelsHidden()
+                        }
+                    }
+                }
+                Text(settings.padding == nil
+                     ? "Automatic padding grows at the sides with the window and keeps lines at about 70 characters."
+                     : "Fixed padding is the same on all sides at any window size, and lines fill the window.")
+                    .font(.caption).foregroundStyle(.secondary)
                 ScratchpadPreview(settings: settings)
                 Text("In the window ⌘+ and ⌘− change the size and ⌘0 resets it. Auto follows Ting's appearance, Reverse is its opposite.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -78,6 +104,11 @@ struct ScratchpadSettingsView: View {
     private func setSize(_ size: Double) {
         guard let size = ScratchpadSettings.validSize(size), size != settings.fontSize else { return }
         model.update { $0.scratchpad.fontSize = size }
+    }
+
+    private func setPadding(_ padding: Double) {
+        guard let padding = ScratchpadSettings.validPadding(padding.rounded()), padding != settings.padding else { return }
+        model.update { $0.scratchpad.padding = padding }
     }
 }
 

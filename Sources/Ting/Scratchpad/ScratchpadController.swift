@@ -176,7 +176,8 @@ final class ScratchpadController: NSObject, NSWindowDelegate {
     private func ensureWindow() -> ScratchpadWindow {
         if let window { return window }
         let size = ScratchpadLayout.defaultSize
-        let window = ScratchpadWindow(contentRect: NSRect(origin: .zero, size: ChromeMetrics.windowSize(forBody: size)))
+        let window = ScratchpadWindow(contentRect: NSRect(origin: .zero, size: ChromeMetrics.windowSize(forBody: size)),
+                                      showsTitle: true)
         window.title = "Scratchpad"
         window.contentMinSize = ChromeMetrics.windowSize(forBody: ScratchpadLayout.minimumSize)
         // The hotkey brings the note to the Space in use, not the person to the note's Space.
@@ -210,8 +211,7 @@ final class ScratchpadController: NSObject, NSWindowDelegate {
         guard let window, let page else { return }
         let palette = ScratchpadPalette(scheme: settings.scheme, theme: theme)
         window.appearance = palette.tokens.chromeAppearance
-        // No line under the strip: the page starts at the top of the window.
-        window.setChromeStyle(palette.tokens.chromeStyle(separator: palette.background))
+        window.setChromeStyle(palette.tokens.chromeStyle())
         page.apply(settings, palette: palette)
     }
 
