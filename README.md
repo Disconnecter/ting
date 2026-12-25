@@ -64,7 +64,7 @@ On first launch, choose a non-modifier key to use as your leader. If you switch 
 - **Keyboard layouts:** bindings use physical keys and keep working across layouts. Launcha also understands text typed with the wrong layout.
 - **Calculator and converter:** launcha can calculate expressions and convert units, number bases, dates and Unix time.
 - **Fuzzy search and ranking:** launcha finds names by scattered letters and forgives a typo (`1pwd` and `1pvd` find 1Password) and highlights the matched letters. An exact name or alias ranks first, ahead of running status and usage (`dt` finds the quicklink with alias `dt`). Then come names that contain the query as typed; within a group, apps you launch more often rank higher. Opt in to **Settings › Keys & Launch › Rank by apps you use** to also count apps you switch to outside launcha, and choose whether running apps go higher or lower.
-- **Shared BobukKit UI:** selecta, launcha, Clipbawd, My Schedule and micro-app flows are BobukKit panels (`BobukPanel`): Esc, `⌘W` and focus loss close them, `⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Z` reach the text field on any keyboard layout, and other `⌘` shortcuts (`⌘Q`) are swallowed. They use the kit's consistent rows, rounded panel frame and wrapping shortcut hints. Settings, Welcome and the Accessibility window are kit `ChromeWindow`s; Settings reuses the navigation rows and native search input while keeping native form controls, and all menu and reopen actions use that one window. Global hotkeys, the toast, launch at login and Homebrew updates also come from the kit. Each app keeps its own colors and commands. The self-contained copy in `Vendor/BobukKit` comes from `~/GitHub/bobuk.io/BobukKit`; edit the canonical kit and run its `Scripts/sync.sh` / `Scripts/sync.sh --check` for all consumers.
+- **Shared BobukKit UI:** selecta, launcha, Clipbawd, My Schedule and micro-app flows are BobukKit panels (`BobukPanel`): Esc, `⌘W` and focus loss close them, `⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Z` reach the text field on any keyboard layout, and other `⌘` shortcuts (`⌘Q`) are swallowed. They use the kit's consistent rows, rounded panel frame and wrapping shortcut hints. Settings, Welcome and the Accessibility window are kit `ChromeWindow`s; Settings reuses the navigation rows and native search input while keeping native form controls, and all menu and reopen actions use that one window. Global hotkeys, the toast, launch at login and Homebrew updates also come from the kit. Each app keeps its own colors and commands. The kit is the public Swift package [BobukKit](https://github.com/bobuk-io/BobukKit), pinned to one revision (see [Development](#development)).
 - **lowkey sites:** when lowkey is installed, Settings › Bindings › + › lowkey lists its saved sites with **Open** and **Toggle** commands for selecta. Launcha finds the same sites by title, alias or host and opens them in their lowkey profiles. Existing site bindings keep their URLs in settings. Ting runs the installed `lowkey.app/Contents/Helpers/lowkeyctl` directly for single-site open, toggle and hide; these commands require a lowkey build with the helper. Single-site `rewind` also uses the helper and reloads the configured start page. Other lowkey URLs still go to lowkey. To inspect controls, wait, click, fill, select or attach a file, use a native [lowkey micro-app step](docs/micro-apps/FORMAT.md#lowkey-steps). Starting with Ting 0.7.16 and lowkey 0.1.2, `action: save-pdf` with a templated `file:` path exports a complete page to PDF without overwriting an existing file. Agents configuring hotkeys should start with [lowkey sites](docs/CONFIGURING.md#lowkey-sites). Ting reads only `~/.config/lowkey/config.json`, not cookies or website data. Changes appear on the next open and refresh while the list is open.
 
 ![Launcha searches apps as you type](docs/images/launcha.webp)
@@ -160,6 +160,23 @@ swift test
 Use `TING_CONFIG=/tmp/ting-test.json` to keep your personal configuration untouched. See [contributing and release scripts](Scripts/) and the [release notes for 0.7.5](docs/releases/v0.7.5.md).
 
 A release is prepared with `Scripts/release/prepare.sh` (version and `docs/releases/v<version>.md`), lands through the train, and the Deploy publishes the GitHub release with `appcast.xml`; the landing site then takes the feed from that release.
+
+### BobukKit
+
+Ting takes its shared UI, system services and release scripts from the public [BobukKit](https://github.com/bobuk-io/BobukKit). `Package.resolved` holds one revision for both the Swift package and the managed scripts: `Scripts/release/` and the entry points listed in `Scripts/release/ENTRIES`. No GitHub account is needed.
+
+```sh
+Scripts/check.sh --locked                  # build, all tests and the kit's tests at the committed revision
+Scripts/check.sh                           # a new cycle: pin the current BobukKit main, copy its scripts, then the same checks
+Scripts/update_bobukkit.sh --check         # read-only: compare the lock, the checkout and the managed scripts
+Scripts/release/test_spm_consumer.sh       # the dependency contract, offline, under a minute
+Scripts/release/verify_spm_build.sh        # clean isolated builds, all tests and a universal ad hoc bundle, several minutes
+```
+
+- Use `--locked` to repeat checks. Only `Scripts/check.sh` without arguments moves to a newer kit; review, landing, packaging and releases stay at the locked revision.
+- After a new cycle passes, commit `Package.resolved` and `Scripts/` together. If it fails, fix Ting or restore both from git.
+- Before you add a window, panel, control, hotkey, file store or process, read the documents of the pinned kit: the catalog in `.build/checkouts/BobukKit/README.md`, the rules in `AGENTS.md` and the recipes in `COOKBOOK.md` next to it. They appear after `swift package resolve` or `Scripts/check.sh --locked`.
+- Never edit the checkout or the managed scripts here; change them in BobukKit. [The release kit's README](Scripts/release/README.md) explains the checks and how to recover from a failed one.
 
 ## License
 

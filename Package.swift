@@ -7,7 +7,8 @@ let package = Package(
         .macOS(.v14),
     ],
     dependencies: [
-        .package(path: "Vendor/BobukKit"),
+        // The shared kit. Package.resolved holds its one revision, also for Scripts/release: Scripts/check.sh moves it.
+        .package(url: "https://github.com/bobuk-io/BobukKit.git", branch: "main"),
         // Automatic updates from the public GitHub release feed.
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
     ],
