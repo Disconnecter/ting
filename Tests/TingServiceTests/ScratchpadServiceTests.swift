@@ -246,6 +246,48 @@ final class ScratchpadServiceTests: XCTestCase {
         pad.close()
     }
 
+    func testTheHeaderLooksLikeTheOtherWindows() throws {
+        let theme = theme()
+        let pad = controller(theme)
+        pad.open()
+        let window = try XCTUnwrap(pad.window)
+        XCTAssertTrue(window.strip.showsTitle)
+        XCTAssertEqual(window.strip.title, "Scratchpad")
+        XCTAssertEqual(window.chromeStyle, theme.tokens(dark: true).chromeStyle())
+        pad.close()
+    }
+
+    func testPaddingFollowsTheSettings() throws {
+        let pad = controller()
+        pad.open()
+        try XCTUnwrap(pad.window?.contentView).layoutSubtreeIfNeeded()
+        let view = try XCTUnwrap(pad.page?.textView)
+        let automatic = view.textContainerInset
+        XCTAssertGreaterThan(automatic.width, 60)
+        var settings = ScratchpadSettings()
+        settings.padding = 24
+        pad.configure(settings)
+        XCTAssertEqual(view.textContainerInset, NSSize(width: 24, height: 24))
+        pad.configure(ScratchpadSettings())
+        XCTAssertEqual(view.textContainerInset, automatic)
+        pad.close()
+    }
+
+    func testTheNoticeNeverCoversTheText() throws {
+        let pad = controller()
+        pad.open()
+        let content = try XCTUnwrap(pad.window?.contentView), page = try XCTUnwrap(pad.page)
+        page.show(problem: String(repeating: "Not saved: the folder is not writable. ", count: 5), editable: true)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(page.notice.frame.height, 20, "the notice wraps")
+        XCTAssertEqual(page.scrollView.frame.minY, page.notice.frame.maxY, accuracy: 0.5)
+        XCTAssertEqual(page.scrollView.frame.maxY, page.bounds.maxY)
+        page.show(problem: nil, editable: true)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(page.scrollView.frame, page.bounds)
+        pad.close()
+    }
+
     func testCommands() {
         XCTAssertEqual(ScratchpadWindow.command(latin: "=", flags: [.command, .shift]), .larger)
         XCTAssertEqual(ScratchpadWindow.command(latin: "-", flags: .command), .smaller)

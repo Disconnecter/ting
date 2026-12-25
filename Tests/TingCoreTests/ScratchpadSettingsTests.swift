@@ -9,12 +9,14 @@ import Testing
         let settings = try decode("{}").scratchpad
         #expect(settings == ScratchpadSettings())
         #expect(settings.hotkey == nil && settings.fontFamily == nil && settings.fontSize == 17 && settings.scheme == .auto)
+        #expect(settings.padding == nil)
     }
 
     @Test func settingsSurviveARoundTrip() throws {
         var config = Config()
         config.scratchpad.fontFamily = "Georgia"
         config.scratchpad.fontSize = 22.5
+        config.scratchpad.padding = 24
         config.scratchpad.scheme = .reverse
         config.scratchpad.hotkey = Hotkey(string: "f13")
         #expect(config.scratchpad.hotkey != nil)
@@ -24,6 +26,25 @@ import Testing
     @Test func badValuesKeepTheDefaults() throws {
         let settings = try decode(#"{"scratchpad": {"fontFamily": "  ", "fontSize": -3, "scheme": "dusk"}}"#).scratchpad
         #expect(settings == ScratchpadSettings())
+    }
+
+    @Test func aBadPaddingNeverRejectsTheFile() throws {
+        func padding(_ value: String) throws -> ScratchpadSettings {
+            try decode(#"{"scratchpad": {"fontSize": 20, "padding": \#(value)}}"#).scratchpad
+        }
+        for value in ["null", #""24""#, "[20, 24]", "true"] {
+            let settings = try padding(value)
+            #expect(settings.padding == nil && settings.fontSize == 20, "\(value)")
+        }
+        #expect(try padding("0").padding == 0)
+        #expect(try padding("-5").padding == 0)
+        #expect(try padding("900").padding == 200)
+    }
+
+    /// The number field of Settings reads "nan"; a config with it could not be written.
+    @Test func onlyFiniteNumbersArePadding() {
+        for value in [Double.nan, .infinity, -.infinity] { #expect(ScratchpadSettings.validPadding(value) == nil) }
+        #expect(ScratchpadSettings.validPadding(24) == 24)
     }
 
     @Test func aBindingOpensScratchpad() throws {
@@ -59,7 +80,19 @@ import Testing
         #expect(small == CGSize(width: 29, height: 28))
         let wide = ScratchpadLayout.insets(for: CGSize(width: 2000, height: 1200), fontSize: 17)
         #expect(2000 - 2 * wide.width == 612)
-        #expect(wide.height == 100)
+        #expect(wide.height == 28)
+    }
+
+    @Test func fixedPaddingIsTheSameInEveryWindow() {
+        for size in [CGSize(width: 260, height: 180), CGSize(width: 600, height: 600), CGSize(width: 2000, height: 1200)] {
+            #expect(ScratchpadLayout.insets(for: size, fontSize: 17, padding: 24) == CGSize(width: 24, height: 24))
+            #expect(ScratchpadLayout.insets(for: size, fontSize: 17, padding: 0) == .zero)
+        }
+    }
+
+    @Test func aLargePaddingLeavesRoomForTheText() {
+        #expect(ScratchpadLayout.insets(for: CGSize(width: 260, height: 180), fontSize: 17, padding: 200) == CGSize(width: 98, height: 58))
+        #expect(ScratchpadLayout.insets(for: CGSize(width: 40, height: 40), fontSize: 17, padding: 24) == .zero)
     }
 
     @Test func selectionStaysInsideTheText() {

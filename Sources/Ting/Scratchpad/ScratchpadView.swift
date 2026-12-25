@@ -1,5 +1,5 @@
-// The page of Scratchpad: plain text with large type, wide margins and open lines, in the colors of
-// Ting's theme. From the focus editor of TaoS.
+// The page of Scratchpad: plain text with large type, wide margins (or a fixed padding) and open lines,
+// in the colors of Ting's theme. From the focus editor of TaoS.
 import AppKit
 import BobukCore
 import BobukUI
@@ -41,8 +41,10 @@ final class ScratchpadTextView: NSTextView {
 final class ScratchpadView: NSView, NSTextStorageDelegate {
     let scrollView = NSScrollView()
     let textView: ScratchpadTextView
-    /// Why the file cannot be read or saved, over the bottom of the page.
+    /// Why the file cannot be read or saved, at the bottom of the page, below the text.
     let notice = NSTextField(wrappingLabelWithString: "")
+    private lazy var textEndsAtTheBottom = scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
+    private lazy var textEndsAboveTheNotice = scrollView.bottomAnchor.constraint(equalTo: notice.topAnchor)
     var onEdit: ((String) -> Void)?
     private(set) var settings = ScratchpadSettings()
     /// The text comes from the file, not from the person.
@@ -74,13 +76,18 @@ final class ScratchpadView: NSView, NSTextStorageDelegate {
         textView.textStorage?.delegate = self
         textView.setAccessibilityLabel("Scratchpad")
         scrollView.documentView = textView
-        scrollView.pinEdges(to: self)
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
 
         notice.font = .systemFont(ofSize: 12, weight: .medium)
         notice.isHidden = true
         notice.translatesAutoresizingMaskIntoConstraints = false
         addSubview(notice)
         NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            textEndsAtTheBottom,
             notice.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
             notice.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -28),
             notice.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
@@ -106,6 +113,9 @@ final class ScratchpadView: NSView, NSTextStorageDelegate {
     func show(problem: String?, editable: Bool) {
         notice.stringValue = problem ?? ""
         notice.isHidden = problem == nil
+        textEndsAtTheBottom.isActive = false
+        textEndsAboveTheNotice.isActive = false
+        (problem == nil ? textEndsAtTheBottom : textEndsAboveTheNotice).isActive = true
         textView.isEditable = editable
     }
 
@@ -161,7 +171,7 @@ final class ScratchpadView: NSView, NSTextStorageDelegate {
         // A click anywhere on the page, also below the text, puts the caret in it.
         textView.minSize = NSSize(width: 0, height: size.height)
         if textView.frame.height < size.height { textView.setFrameSize(NSSize(width: textView.frame.width, height: size.height)) }
-        let inset = ScratchpadLayout.insets(for: size, fontSize: settings.fontSize)
+        let inset = ScratchpadLayout.insets(for: size, fontSize: settings.fontSize, padding: settings.padding)
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
     }
 }

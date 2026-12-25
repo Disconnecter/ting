@@ -62,7 +62,7 @@ public enum SettingsCatalog {
         .init(id: "lingva", page: .lingva, title: "Lingva translator",
               keywords: "translate translation translator deepl google apple language languages dictionary thesaurus synonyms spelling spell checker keyboard layout wrong layout anki learn csv api key hotkey proxy"),
         .init(id: "scratchpad", page: .scratchpad, title: "Scratchpad notes",
-              keywords: "notes note text editor focus writing font size bigger smaller scheme night day dark light reverse file markdown hotkey"),
+              keywords: "notes note text editor focus writing font size bigger smaller padding margin margins scheme night day dark light reverse file markdown hotkey"),
         .init(id: "launcha", page: .activation, title: "launcha", keywords: "hotkey double tap interval calculator converter units dates protected folders desktop documents downloads icloud drive cloud search access rank ranking frequent usage switch switching running open apps windows window titles fuzzy system settings preferences panes wifi bluetooth sound shortcuts automation app shortcut hide toggle second press keyboard layout russian ukrainian cyrillic wrong language files"),
         .init(id: "launcha-ignore", page: .activation, title: "Ignored files", keywords: "launcha file search ignore exclude skip hide patterns glob node_modules pycache gitignore global excludesfile git repository folders"),
         .init(id: "keep-search", page: .general, title: "Keep search after closing", keywords: "launcha lingva emojja clipbawd panel query text remember restore retain forget reopen seconds off"),
