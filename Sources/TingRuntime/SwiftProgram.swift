@@ -105,7 +105,7 @@ package enum SwiftProgram {
             executable = binary
         }
         let digest = directory.appendingPathComponent("sha256")
-        let lock: FileHandle
+        let lock: MicroAppLock
         while true {
             _ = try remaining()
             do {
@@ -115,7 +115,7 @@ package enum SwiftProgram {
                 try await Task.sleep(nanoseconds: 100_000_000)
             }
         }
-        defer { try? lock.close() }
+        defer { withExtendedLifetime(lock) {} }
         let expected = try cachedFile(digest)?.read(upToCount: 65)
         func valid(_ file: URL) throws -> Bool {
             guard let input = try cachedFile(file, executable: true),

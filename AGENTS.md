@@ -9,12 +9,15 @@
   `Sources/TingCore/Contributors.swift` (shown in About Ting); a test keeps the two equal.
 - Commit messages: a clear subject that says what changed; explain why in the body when the
   reason would be hard to infer from the subject alone.
-- Shared UI and infrastructure come from BobukKit (`Vendor/BobukKit`, read-only); read
-  `Vendor/BobukKit/README.md` and `Vendor/BobukKit/COOKBOOK.md` before adding windows, panels,
-  controls, hotkeys, file stores, processes or update code here, and follow the Project rules in
-  your Handoff (the root `AGENTS.md` of the bobuk-io workspace). The release kit in
-  `Scripts/release/` is a managed copy of BobukKit's `ReleaseKit`; never edit it here. A new kit
-  comes in with `Scripts/update_bobukkit.sh`.
+- Shared UI and infrastructure come from the public BobukKit package, pinned in
+  `Package.resolved`; its checkout is `.build/checkouts/BobukKit` (read-only). Read `README.md`,
+  `AGENTS.md` and `COOKBOOK.md` there before adding windows, panels, controls, hotkeys, file
+  stores, processes or update code here, and follow the Project rules in your Handoff (the root
+  `AGENTS.md` of the bobuk-io workspace). When the checkout is missing, run
+  `Scripts/update_bobukkit.sh --locked`. The release kit in `Scripts/release/` and the entry
+  points marked `managed` in `Scripts/release/ENTRIES` are copies from the same revision; never
+  edit them here. A new kit comes in with `Scripts/check.sh` without arguments, never with a ref
+  passed to `Scripts/update_bobukkit.sh`.
 - A leader is any non-modifier key, alone or with modifiers. A modifier key on its
   own must never become a leader.
 - `Sources/TingCore` holds pure logic with tests (it re-exports BobukCore). Run

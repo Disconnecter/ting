@@ -16,6 +16,26 @@ final class MicroAppInteractionRunnerTests: XCTestCase {
         return runner
     }
 
+    /// A micro-app that calls a library with a question and a 1 s limit, and then runs one more step.
+    private func appCallingADialog(librarySteps: String, nextStep: String) throws -> MicroApp {
+        let libraries = MicroAppLibraries([.init(name: "dialog", file: "libs/dialog.yaml", text: """
+        format: ting.microlib/1
+        description: Ask in a library.
+        steps:
+          - ask: Answer
+          \(librarySteps)
+        """)])
+        return try MicroAppChecker.check("""
+        format: ting.microapp/2
+        description: Nested dialog.
+        input: none
+        steps:
+          - call: dialog
+            timeout: 1
+          \(nextStep)
+        """, fileName: "nested.yaml", libraries: libraries).get()
+    }
+
     func testAnswersFlowAndTemplatesRender() async throws {
         let app = try app("""
           - text: seed
@@ -107,31 +127,27 @@ final class MicroAppInteractionRunnerTests: XCTestCase {
     }
 
     func testNestedLibraryWaitPausesOuterAndInnerBudgets() async throws {
-        let libraries = MicroAppLibraries([.init(name: "dialog", file: "libs/dialog.yaml", text: """
-        format: ting.microlib/1
-        description: Ask in a library.
-        steps:
-          - ask: Answer
-          - command: sleep 0.2; cat
-        """)])
-        let app = try MicroAppChecker.check("""
-        format: ting.microapp/2
-        description: Nested dialog.
-        input: none
-        steps:
-          - call: dialog
-            timeout: 1
-          - command: sleep 0.2; cat
-            stream: true
-        """, fileName: "nested.yaml", libraries: libraries).get()
+        let app = try appCallingADialog(librarySteps: "- chatta: ${input}", nextStep: "- chatta: ${input}")
         var runner = runner()
-        // The wait is longer than both budgets, which still leave a busy Mac time to start the two commands. Each
-        // command outlasts the 0.05 s that a step gets even when its budget is spent.
+        // The wait is longer than both budgets. The fake agent answers at once with its input and the budget it got, so
+        // the test does not depend on how fast a busy Mac starts programs.
         runner.timeLimit = 1
         runner.interact = { _ in try await Task.sleep(for: .milliseconds(1_200)); return "nested" }
+        runner.chatta = { request, _ in "\(request.prompt) \(request.timeout)" }
         let result = await runner.run(app)
         guard case .success(let output) = result else { return XCTFail("\(result)") }
-        XCTAssertEqual(output.stdout, "nested")
+        let words = output.stdout.split(separator: " ")
+        XCTAssertEqual(words.first, "nested")
+        let budgets = words.dropFirst().compactMap { Double($0) }
+        XCTAssertEqual(budgets.count, 2, output.stdout)
+        // A step gets 0.05 s even when its budget is spent.
+        for budget in budgets { XCTAssertGreaterThan(budget, 0.05, output.stdout) }
+    }
+
+    func testAStreamingStepWaitsForAQuestionInsideALibrary() throws {
+        let app = try appCallingADialog(librarySteps: "- command: cat", nextStep: "- command: cat\n    stream: true")
+        XCTAssertTrue(app.steps[1].stream)
+        XCTAssertEqual(MicroAppPipeline.groups(app.steps), [[0], [1]])
     }
 
     func testExecutionAfterAQuestionStillTimesOut() async throws {

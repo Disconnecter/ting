@@ -79,6 +79,21 @@ final class MicroAppFlowTests: XCTestCase {
         XCTAssertTrue(store.isApproved(id: "other", hash: "def"))
     }
 
+    /// A program that another thread starts has a copy of every descriptor until its exec. `dup` makes the
+    /// same kind of copy, which shares the lock: a release that only closes would leave the file locked.
+    func testAnApprovalIsSavedWhileAStartingProgramHasACopyOfTheReleasedLock() throws {
+        let url = directory.appendingPathComponent("approvals.json")
+        var lock = Optional(try microAppLock(at: url.appendingPathExtension("lock")))
+        let copy = dup(try XCTUnwrap(lock).fileDescriptor)
+        XCTAssertGreaterThanOrEqual(copy, 0)
+        defer { close(copy) }
+        XCTAssertThrowsError(try MicroAppApprovalFile.merge(at: url, grants: ["sample": "abc"]), "The lock is held") {
+            XCTAssertEqual($0 as? SafeFileError, .locked("Another operation is in progress. Try again."))
+        }
+        lock = nil
+        XCTAssertTrue(try MicroAppApprovalFile.merge(at: url, grants: ["sample": "abc"]).isApproved(id: "sample", hash: "abc"))
+    }
+
     func testApprovalFileIsNextToTheConfigNotInTheFolderOrConfig() {
         let store = MicroAppStore(configURL: configURL, environment: environment)
         let url = MicroAppApprovalStore.defaultURL(environment: environment)

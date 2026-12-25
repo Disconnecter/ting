@@ -34,15 +34,31 @@ public enum MicroAppApprovalFile {
     }
 }
 
+/// A held lock; it ends with the object. The release unlocks before it closes: a program that another
+/// thread is starting has a copy of the descriptor until its exec, and a close alone would leave the
+/// lock with that copy for some milliseconds.
+final class MicroAppLock {
+    let fileDescriptor: Int32
+
+    fileprivate init(fileDescriptor: Int32) {
+        self.fileDescriptor = fileDescriptor
+    }
+
+    deinit {
+        flock(fileDescriptor, LOCK_UN)
+        close(fileDescriptor)
+    }
+}
+
 /// Callers prepare the parent directory. Acquire the lock as part of open so
-/// a failed attempt never owns (or closes) a descriptor. A successful handle
-/// releases the flock on close, including when a task is cancelled.
-func microAppLock(at url: URL) throws -> FileHandle {
+/// a failed attempt never owns (or closes) a descriptor. The kit's `FileLock`
+/// (0.26.1) closes it twice then, and `SwiftProgram` tries a busy lock again and again.
+func microAppLock(at url: URL) throws -> MicroAppLock {
     try SafeFile.check(url)
     let fd = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK, 0o600)
     guard fd >= 0 else {
         if errno == EWOULDBLOCK { throw SafeFileError.locked("Another operation is in progress. Try again.") }
         throw SafeFileError.cannotLock(url.path)
     }
-    return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    return MicroAppLock(fileDescriptor: fd)
 }
