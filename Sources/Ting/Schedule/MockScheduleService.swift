@@ -28,6 +28,10 @@ struct MockScheduleService: ScheduleServing {
             meeting("team-sync", "Team sync", starts: 600, ends: 2_400, calendar: Self.personal, rsvp: .tentative, platform: nil),
             meeting("writing-block", "Writing block", starts: 600, ends: 1_800),
             meeting("planning", "Planning", starts: 4_200, ends: 6_000, rsvp: .accepted),
+            // The next days: the other statuses, an all-day event of two days and a travel time, which only made-up data has.
+            meeting("offsite", "Offsite", starts: 86_400, ends: 180_000, calendar: Self.personal, platform: nil, allDay: true),
+            meeting("client-visit", "Client visit", starts: 90_000, ends: 95_400, rsvp: .pending, platform: nil, travel: 1_500),
+            meeting("budget", "Budget review", starts: 91_800, ends: 97_200, calendar: Self.personal, rsvp: .declined),
         ].filter { event in
             event.start < end && event.end > start && (calendarIDs?.contains(event.calendarID) ?? true)
         }
@@ -38,14 +42,15 @@ struct MockScheduleService: ScheduleServing {
 
     private func meeting(_ id: String, _ title: String, starts: TimeInterval, ends: TimeInterval,
                          calendar: ScheduleCalendarInfo = Self.work, rsvp: ScheduleRSVP? = nil,
-                         platform: ScheduleMeetingPlatform? = .googleMeet) -> ScheduleEvent {
+                         platform: ScheduleMeetingPlatform? = .googleMeet, allDay: Bool = false,
+                         travel: TimeInterval? = nil) -> ScheduleEvent {
         // A placeholder used only to exercise join eligibility; the preview never opens it.
         let url = URL(string: "https://example.invalid/\(id)")!
         let link = platform.map { ScheduleMeetingLink(url: url, platform: $0) }
         return ScheduleEvent(id: id, calendarID: calendar.id, calendarTitle: calendar.title,
                              calendarColorHex: calendar.colorHex, title: title, meeting: link,
-                             start: startedAt.addingTimeInterval(starts), end: startedAt.addingTimeInterval(ends), rsvp: rsvp,
-                             calendarItemID: "preview-\(id)", eventURL: url)
+                             start: startedAt.addingTimeInterval(starts), end: startedAt.addingTimeInterval(ends), isAllDay: allDay, rsvp: rsvp,
+                             calendarItemID: "preview-\(id)", eventURL: url, isDeclined: rsvp == .declined, travelDuration: travel)
     }
 }
 #endif

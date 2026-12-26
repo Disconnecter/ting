@@ -46,6 +46,11 @@ struct LeaderScheduleRowView: View {
         hideTitles ? (row.kind == .current ? "In an event" : "Event") : row.event.title
     }
 
+    /// Selecta marks only an answer that keeps the event: accepted or tentative.
+    private var response: ScheduleRSVP? {
+        row.event.rsvp.flatMap { $0 == .accepted || $0 == .tentative ? $0 : nil }
+    }
+
     private var statusIcon: some View {
         let rgb = RGB(hex: "#" + row.event.calendarColorHex) ?? RGB(hex: 0x888888)
         let color = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
@@ -55,7 +60,7 @@ struct LeaderScheduleRowView: View {
             : .tingInk
         return ZStack {
             if current { Circle().fill(color) } else { Circle().strokeBorder(color, lineWidth: 1.5) }
-            if let response = row.event.rsvp {
+            if let response {
                 Image(systemName: response == .accepted ? "checkmark" : "questionmark")
                     .scaledFont(size: 8, weight: .bold)
                     .foregroundStyle(glyphColor)
@@ -83,7 +88,7 @@ struct LeaderScheduleRowView: View {
 
     private var accessibilityLabel: String {
         [title, row.kind == .current ? "In progress" : "Upcoming", relativeTime,
-         hideTitles ? nil : row.event.calendarTitle, row.event.rsvp?.title]
+         hideTitles ? nil : row.event.calendarTitle, response?.title]
             .compactMap { $0 }.joined(separator: ", ")
     }
 

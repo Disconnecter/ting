@@ -40,7 +40,7 @@ public enum PanelActionID: String, Hashable, Sendable {
     case open, joinMeeting, openEvent, jumpTop, jumpBottom, back
     case reveal, jumpToFiles, editShortcut
     case paste, pasteAlternate, pasteKeepOpen, copy, remove, forget, previousGroup, nextGroup
-    case join, refresh
+    case join, refresh, openDay, toggleTitles
     case send, previousPrompt, newChat, stop
     case switchWindow, previousRow, nextRow
     case translateAsTyped, takeSuggestion, learn, lookUp, toggleDetails, scrollDetailsUp, scrollDetailsDown
@@ -249,18 +249,28 @@ public enum PanelActions {
         public var hasSelection: Bool
         /// The selected event has a meeting link.
         public var canJoin: Bool
+        /// Year has no event rows: ↩ opens the selected date in Day.
+        public var opensDay: Bool
+        public var titlesHidden: Bool
 
-        public init(hasSelection: Bool = false, canJoin: Bool = false) {
+        public init(hasSelection: Bool = false, canJoin: Bool = false, opensDay: Bool = false, titlesHidden: Bool = false) {
             self.hasSelection = hasSelection
             self.canJoin = canJoin
+            self.opensDay = opensDay
+            self.titlesHidden = titlesHidden
         }
     }
 
     public static func schedule(_ state: ScheduleState) -> [PanelAction] {
-        [.init(.join, title: "Join Meeting", keys: "↩", label: "join", spoken: "join the selected meeting", role: .primary,
-               isEnabled: state.hasSelection && state.canJoin),
-         .init(.refresh, title: "Refresh", keys: "⌘R", label: "refresh", scope: .panel),
-         .init(.close, title: "Close", keys: "esc", label: "close", role: .exit, scope: .panel)]
+        let primary: PanelAction = state.opensDay
+            ? .init(.openDay, title: "Open Selected Day", keys: "↩", label: "open day", spoken: "open the selected day", role: .primary)
+            : .init(.join, title: "Join Meeting", keys: "↩", label: "join", spoken: "join the selected meeting", role: .primary,
+                    isEnabled: state.hasSelection && state.canJoin)
+        return [primary,
+                .init(.refresh, title: "Refresh", keys: "⌘R", label: "refresh", scope: .panel),
+                .init(.toggleTitles, title: state.titlesHidden ? "Show Event Titles" : "Hide Event Titles", keys: "H",
+                      label: state.titlesHidden ? "show titles" : "hide titles", scope: .panel),
+                .init(.close, title: "Close", keys: "esc", label: "close", role: .exit, scope: .panel)]
     }
 
     // MARK: Chatta

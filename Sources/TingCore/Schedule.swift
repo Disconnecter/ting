@@ -23,14 +23,16 @@ public struct ScheduleCalendarInfo: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Explicit RSVP from the current user. Missing or other responses leave no badge.
-public enum ScheduleRSVP: Equatable, Sendable {
-    case accepted, tentative
+/// Explicit status of the current participant. A missing, unknown or other status leaves no badge.
+public enum ScheduleRSVP: CaseIterable, Equatable, Sendable {
+    case accepted, tentative, pending, declined
 
     public var title: String {
         switch self {
         case .accepted: "Accepted"
         case .tentative: "Tentative"
+        case .pending: "Pending"
+        case .declined: "Declined"
         }
     }
 }
@@ -57,11 +59,19 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
     public var isBusy: Bool
     /// EventKit `calendarItemIdentifier`, shared by every occurrence of a recurring event.
     public var calendarItemID: String?
+    /// Travel time before the event, in seconds, when a source reports it. EventKit has no public
+    /// property for it, so events from macOS Calendar never carry one.
+    public var travelDuration: TimeInterval?
+    /// `travelDuration` when it can be shown: a positive, finite number.
+    public var validTravelDuration: TimeInterval? {
+        travelDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
 
     public init(id: String, calendarID: String, calendarTitle: String, calendarColorHex: String = "888888",
                 title: String, location: String? = nil, meeting: ScheduleMeetingLink? = nil,
                 start: Date, end: Date, isAllDay: Bool = false, isBusy: Bool = true, rsvp: ScheduleRSVP? = nil,
-                calendarItemID: String? = nil, eventURL: URL? = nil, isDeclined: Bool = false) {
+                calendarItemID: String? = nil, eventURL: URL? = nil, isDeclined: Bool = false,
+                travelDuration: TimeInterval? = nil) {
         self.id = id
         self.calendarID = calendarID
         self.calendarTitle = calendarTitle
@@ -79,6 +89,7 @@ public struct ScheduleEvent: Identifiable, Equatable, Sendable {
         self.isAllDay = isAllDay
         self.isBusy = isBusy
         self.calendarItemID = calendarItemID
+        self.travelDuration = travelDuration
     }
 
     /// Calendar.app's `ical://ekevent/` link to this event; nil without an EventKit identifier.
@@ -184,28 +195,35 @@ public enum SchedulePlanner {
                             dayCount: Int = defaultDayCount) -> SchedulePlan {
         let count = max(1, dayCount)
         let today = calendar.startOfDay(for: now)
-        let rangeEnd = calendar.date(byAdding: .day, value: count, to: today) ?? today.addingTimeInterval(Double(count) * 86_400)
+        let rangeEnd = ScheduleDates.day(count, after: today, calendar: calendar)
         let relevant = events.filter { $0.end > $0.start && $0.end > today && $0.start < rangeEnd }
-            .sorted(by: eventOrder)
-        let availability = currentAvailability(in: relevant, now: now, calendar: calendar)
-        var days: [ScheduleDay] = []
-        days.reserveCapacity(count)
-        for offset in 0..<count {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
-                  let next = calendar.date(byAdding: .day, value: 1, to: day) else { continue }
-            let dayEvents = relevant.filter { $0.end > day && $0.start < next }
-            let freeSlots = freeSlots(events: dayEvents, day: day, nextDay: next,
-                                      cursor: offset == 0 ? max(now, day) : nil)
-            days.append(ScheduleDay(date: day, events: dayEvents, freeSlots: freeSlots))
-        }
-        return SchedulePlan(availability: availability, days: days)
+        return SchedulePlan(availability: availability(events: relevant, now: now, calendar: calendar),
+                            days: days(events: relevant, dates: (0..<count).map { ScheduleDates.day($0, after: today, calendar: calendar) },
+                                       now: now, calendar: calendar))
     }
 
-    private static func currentAvailability(in events: [ScheduleEvent], now: Date, calendar: Calendar) -> ScheduleAvailability {
+    /// The given local days with their events and free gaps, whatever the clock says. `now` only
+    /// decides the gaps: today shows what is left of them, and a past day shows none.
+    public static func days(events: [ScheduleEvent], dates: [Date], now: Date, calendar: Calendar) -> [ScheduleDay] {
+        guard let first = dates.first, let last = dates.last else { return [] }
+        let end = ScheduleDates.day(1, after: last, calendar: calendar)
+        let relevant = events.filter { $0.end > $0.start && $0.end > first && $0.start < end }.sorted(by: eventOrder)
         let today = calendar.startOfDay(for: now)
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-        let busy = events.filter { $0.isBusy && $0.end > now && $0.start < tomorrow }
-        if let current = busy.filter({ ($0.isAllDay || $0.start <= now) && $0.end > now })
+        return dates.map { day in
+            let next = ScheduleDates.day(1, after: day, calendar: calendar)
+            let dayEvents = relevant.filter { $0.end > day && $0.start < next }
+            let slots = day < today ? [] : freeSlots(events: dayEvents, day: day, nextDay: next,
+                                                     cursor: day == today ? max(now, day) : nil)
+            return ScheduleDay(date: day, events: dayEvents, freeSlots: slots)
+        }
+    }
+
+    /// Whether the person is free at `now`, from the events of that day.
+    public static func availability(events: [ScheduleEvent], now: Date, calendar: Calendar) -> ScheduleAvailability {
+        let today = calendar.startOfDay(for: now)
+        let tomorrow = ScheduleDates.day(1, after: today, calendar: calendar)
+        let busy = events.filter { $0.isBusy && $0.end > $0.start && $0.end > now && $0.start < tomorrow }
+        if let current = busy.filter({ $0.isAllDay || $0.start <= now })
             .sorted(by: { lhs, rhs in
                 if lhs.isAllDay != rhs.isAllDay { return !lhs.isAllDay }
                 if lhs.end != rhs.end { return lhs.end < rhs.end }

@@ -5,6 +5,13 @@ Notes for the next Ting release. The release Ticket moves them into `docs/releas
 ## New
 
 - **Scratchpad: fixed padding.** **Settings › Scratchpad › Page › Padding** (`scratchpad.padding`) sets 0–200 points on all four sides at any window size, and the lines fill the window. **Automatic** stays the default: its sides grow with the window, so a line stops at about 70 characters. In a very small window a large padding shrinks on screen to leave room for the text; the setting does not change. See [Scratchpad](../CONFIGURING.md#scratchpad). Thanks to [@pavel-alay](https://github.com/pavel-alay) (#140).
+- **My Schedule: Day, Week, Month and Year.** The panel opens on the current week: seven day columns over a time scale, with all-day events above it. Day lists one date with its free gaps, Month has a calendar grid with event dots and the events of the date you pick, and Year shows 12 months and opens a date you click. **Back**, **Forward** and **Today** move the period, `←` and `→` the date, and the date stays when you change the view. Selecta's calendar rows still follow the real time, whatever date you browse.
+- **My Schedule: hide event titles.** `H` in the panel, on any keyboard layout, or the **Titles** button hides titles, locations and calendar names in all four views, tooltips, VoiceOver labels, messages and errors. Times, calendar colors and statuses stay visible. It lasts until Ting quits and works only in My Schedule: not in selecta, Calendar or meeting apps, and Ting does not detect screen sharing.
+- **My Schedule: Pending and Declined.** Your own status now shows as Accepted, Tentative, Pending or Declined when Calendar reports it. Selecta's rows do not change.
+
+**Calendar ideas:** thanks to Pavel Alay ([@pavel-alay](https://github.com/pavel-alay)), whose [ting-ext](https://github.com/pavel-alay/ting-ext) gave the ideas for the calendar views and for hiding titles.
+
+Travel time is not shown: macOS has no public API that gives an app the travel time of a Calendar event.
 
 ## Changed
 

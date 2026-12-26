@@ -133,9 +133,17 @@ import Testing
     // MARK: My Schedule, Chatta, Emojja, Switch Window
 
     @Test func myScheduleJoinsOnlyAMeeting() {
-        #expect(keys(PanelActions.schedule(.init(hasSelection: true, canJoin: true))) == ["↩ join", "⌘R refresh", "esc close"])
-        #expect(enabled(PanelActions.schedule(.init(hasSelection: true, canJoin: false))) == [.refresh, .close])
+        #expect(keys(PanelActions.schedule(.init(hasSelection: true, canJoin: true))) == ["↩ join", "⌘R refresh", "H hide titles", "esc close"])
+        #expect(enabled(PanelActions.schedule(.init(hasSelection: true, canJoin: false))) == [.refresh, .toggleTitles, .close])
         #expect(keys(PanelActions.footer(PanelActions.schedule(.init()))) == ["↩ join", "esc close"])
+    }
+
+    @Test func myScheduleOpensTheSelectedDayInYearAndNamesTheTitleSwitchByItsState() {
+        let year = PanelActions.schedule(.init(opensDay: true, titlesHidden: true))
+        #expect(keys(year) == ["↩ open day", "⌘R refresh", "H show titles", "esc close"])
+        #expect(enabled(year) == [.openDay, .refresh, .toggleTitles, .close])
+        #expect(PanelActions.menu(year).map(\.title) == ["Open Selected Day", "Refresh", "Show Event Titles"])
+        #expect(PanelActions.menu(PanelActions.schedule(.init())).map(\.title) == ["Join Meeting", "Refresh", "Hide Event Titles"])
     }
 
     @Test func chattaShowsTheConfiguredSendKey() {

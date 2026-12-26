@@ -18,7 +18,12 @@ final class SchedulePanel: BobukPanel {
     static let width: CGFloat = 600
 
     var onMove: ((Int) -> Void)?
+    /// ← and → move the shown date by a day.
+    var onMoveDay: ((Int) -> Void)?
+    /// ↩: join the selected meeting, or open the selected date in Year.
     var onJoin: (() -> Void)?
+    /// H, only in this panel while it takes keys; never a global hotkey.
+    var onToggleTitles: (() -> Void)?
     var onRefresh: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     /// ⌘K: the actions menu.
@@ -58,19 +63,28 @@ final class SchedulePanel: BobukPanel {
     override func zoom(_ sender: Any?) {}
 
     override func sendEvent(_ event: NSEvent) {
-        let composing = KeyEquivalent.isComposing(in: self)
-        if event.type == .keyDown,
-           let delta = LaunchaPanel.navigationDelta(keyCode: event.keyCode, flags: event.modifierFlags,
-                                                    composing: composing) {
-            onMove?(delta)
-            return
-        }
-        if event.type == .keyDown, VirtualKey.isReturn(event.keyCode), !composing,
-           event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty {
-            onJoin?()
-            return
-        }
+        if event.type == .keyDown, handleKey(event) { return }
         super.sendEvent(event)
+    }
+
+    /// The panel's own keys without ⌘; true when the key is taken.
+    func handleKey(_ event: NSEvent) -> Bool {
+        let composing = KeyEquivalent.isComposing(in: self)
+        if let delta = LaunchaPanel.navigationDelta(keyCode: event.keyCode, flags: event.modifierFlags, composing: composing) {
+            onMove?(delta)
+            return true
+        }
+        guard !composing, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty else { return false }
+        switch event.keyCode {
+        case VirtualKey.left: onMoveDay?(-1)
+        case VirtualKey.right: onMoveDay?(1)
+        case let code where VirtualKey.isReturn(code): onJoin?()
+        default:
+            // The Latin key, so that Р on Russian and Ukrainian layouts is H too.
+            guard KeyEquivalent.latin(of: event) == "h" else { return false }
+            if !event.isARepeat { onToggleTitles?() }
+        }
+        return true
     }
 }
 
@@ -87,6 +101,7 @@ final class ScheduleController: NSObject {
     private var clockLoop: Task<Void, Never>?
     private var safetyRefreshLoop: Task<Void, Never>?
     private var eventRefresh: Task<Void, Never>?
+    private var viewLoad: Task<Void, Never>?
     private var glanceEnabled = false
     private let presentsWindow: Bool
     private let openURL: OpenURL
@@ -102,7 +117,8 @@ final class ScheduleController: NSObject {
     /// The actions of the panel and its selected event; each runs what its key does.
     func panelActions() -> [PanelMenuAction] {
         ScheduleView.actions(model: model, onJoinSelected: { [weak self] in self?.join() },
-                             onRefresh: { [weak self] in self?.refresh() }, onClose: { [weak self] in self?.close() })
+                             onRefresh: { [weak self] in self?.refresh() }, onClose: { [weak self] in self?.close() },
+                             perform: { [weak self] in self?.perform($0) })
     }
 
     init(model: ScheduleModel, presentsWindow: Bool = true,
@@ -132,6 +148,7 @@ final class ScheduleController: NSObject {
         clockLoop?.cancel()
         safetyRefreshLoop?.cancel()
         eventRefresh?.cancel()
+        viewLoad?.cancel()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
@@ -189,18 +206,37 @@ final class ScheduleController: NSObject {
     }
 
     private func refreshSchedule(at date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
-        await model.refresh(at: date, calendar: calendar)
+        // While the panel is closed only selecta reads the calendar, and only its days.
+        await model.refresh(at: date, calendar: calendar, includingView: isOpen)
         onGlanceChanged?()
+    }
+
+    /// Every key and button of the views and the title switch.
+    func perform(_ command: ScheduleCommand) {
+        model.perform(command)
+        loadViewIfNeeded()
+    }
+
+    func moveSelection(by delta: Int) {
+        model.moveSelection(by: delta)
+        loadViewIfNeeded()
+    }
+
+    private func loadViewIfNeeded() {
+        guard isOpen, model.needsViewLoad else { return }
+        viewLoad?.cancel()
+        viewLoad = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            await self.model.loadView()
+            self.onGlanceChanged?()
+        }
     }
 
     func advanceClock(to date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
         guard isOpen else { return }
-        if eventRefresh == nil, model.needsNewScheduleWindow(at: date, calendar: calendar) {
-            // A new local day or time zone moves the seven-day EventKit query window.
-            await refreshSchedule(at: date, calendar: calendar)
-        } else {
-            model.updateNow(date)
-        }
+        model.updateNow(date, calendar: calendar)
+        // A new local day or time zone moves the ranges the panel and selecta read.
+        if eventRefresh == nil, model.needsLoad { await refreshSchedule(at: date, calendar: calendar) }
     }
 
     private func calendarStoreDidChange() {
@@ -225,8 +261,7 @@ final class ScheduleController: NSObject {
               let event = [glance.current, glance.next].compactMap({ $0 }).first(where: { $0.id == eventID }) else { return false }
         switch openTarget {
         case .mySchedule:
-            model.updateNow(date)
-            open(eventID: event.id)
+            open(eventID: event.id, at: date)
             return true
         case .calendar:
             guard let url = event.calendarURL else { return false }
@@ -234,14 +269,25 @@ final class ScheduleController: NSObject {
         }
     }
 
-    func open(eventID: String? = nil) {
+    func open(eventID: String? = nil, at date: Date = Date()) {
         if isOpen {
-            if let eventID { model.selectEvent(eventID) }
+            if let eventID {
+                model.selectEvent(eventID)
+                loadViewIfNeeded()
+            }
             return
         }
+        model.updateNow(date)
         model.setOpen(true)
         if let eventID { model.selectEvent(eventID) }
-        Task { await refreshIfIdle() }
+        // Not only when idle: a read that began while the panel was closed has no view range.
+        if eventRefresh == nil {
+            viewLoad?.cancel()
+            viewLoad = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                await self?.refreshSchedule()
+            }
+        }
         clockLoop?.cancel()
         clockLoop = Task { [weak self] in
             while !Task.isCancelled {
@@ -261,6 +307,7 @@ final class ScheduleController: NSObject {
         guard isOpen else { return }
         clockLoop?.cancel()
         clockLoop = nil
+        viewLoad?.cancel()
         model.setOpen(false)
         panel?.orderOut(nil)
     }
@@ -277,19 +324,18 @@ final class ScheduleController: NSObject {
         }
     }
 
+    /// ↩ and double-click: join the event's meeting. In Year ↩ opens the selected date in Day.
     func join(rowID: String? = nil) {
-        guard !model.isSnapshotStale else {
-            model.showMessage("Calendar changed. Try again after it refreshes.")
-            return
-        }
+        if model.viewMode == .year { return perform(.openDate(model.selectedDate)) }
+        guard !model.isViewStale else { return model.show(.calendarChanged) }
         if let rowID { model.select(rowID) }
         guard let event = model.selectedEvent else { return }
         guard let meeting = event.meeting else {
-            model.showMessage("No meeting link found in \(event.title).")
+            model.show(.noMeetingLink(eventTitle: event.title))
             return
         }
         guard openMeetingURL(meeting.url, nativeAppURL: meeting.nativeAppURL) else {
-            model.showMessage("Could not open the \(meeting.platform.title) meeting.")
+            model.show(.couldNotOpen(platform: meeting.platform.title))
             return
         }
         close()
@@ -357,7 +403,9 @@ final class ScheduleController: NSObject {
                 MainActor.assumeIsolated { self?.sizeAtDragStart = panel?.frame.size }
             })
         panel.onDismiss = { [weak self] _ in self?.close() }
-        panel.onMove = { [weak self] delta in self?.model.moveSelection(by: delta) }
+        panel.onMove = { [weak self] delta in self?.moveSelection(by: delta) }
+        panel.onMoveDay = { [weak self] days in self?.perform(.moveDay(days)) }
+        panel.onToggleTitles = { [weak self] in self?.perform(.toggleTitles) }
         panel.onJoin = { [weak self] in self?.join() }
         panel.onRefresh = { [weak self] in self?.refresh() }
         panel.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
@@ -370,9 +418,12 @@ final class ScheduleController: NSObject {
                                 onJoin: { [weak self] id in self?.join(rowID: id) },
                                 onJoinSelected: { [weak self] in self?.join() },
                                 onClose: { [weak self] in self?.close() },
-                                onShowActions: { [weak self] in self?.onShowActions?() })
+                                onShowActions: { [weak self] in self?.onShowActions?() },
+                                perform: { [weak self] in self?.perform($0) })
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
+        // The hidden title bar would push the card down by its height, away from the panel's top edge.
+        hosting.safeAreaRegions = []
         panel.contentView = hosting
         self.panel = panel
         return panel

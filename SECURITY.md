@@ -36,8 +36,11 @@ latest published version.
   events) when you click Allow Calendar Access. It only reads: it never creates,
   changes or deletes events. It reads the calendars you select while its panel or
   Settings loads them, and periodically if you opt in to calendar rows in Selecta.
-  Selecta can hide event titles and omits events you declined. Ting displays only
-  your own accepted or tentative RSVP when Calendar supplies it. Other attendees’
+  Selecta can hide event titles and omits events you declined. `H` in My Schedule
+  hides titles, locations and calendar names in that panel until Ting quits; times,
+  calendar colors and statuses stay visible, other apps are not affected and Ting
+  does not detect screen sharing. Ting displays only your own status (accepted,
+  tentative, pending or declined) when Calendar supplies it. Other attendees’
   responses are not retained. Ting keeps no calendar data on disk and inspects
   event notes only to find a recognized meeting link (Google Meet, Zoom, Teams,
   TrueConf and others, including custom servers listed in `schedule.meetingHosts`

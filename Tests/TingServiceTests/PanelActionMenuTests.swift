@@ -11,14 +11,18 @@ actor QuietSchedule: ScheduleServing {
     let data: ScheduleData
     private(set) var loads = 0
 
-    init(now: Date = Date()) {
+    /// Without `now` both events are still today, whenever the test runs: Week shows no later week.
+    init(now fixed: Date? = nil) {
+        let now = fixed ?? Date()
+        let today = ScheduleDates.day(1, after: now, calendar: .autoupdatingCurrent).timeIntervalSince(now)
+        let pace = fixed == nil ? min(1, today / 9_001) : 1
         let meeting = ScheduleMeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, platform: .googleMeet)
         data = ScheduleData(access: .fullAccess,
                             calendars: [ScheduleCalendarInfo(id: "work", title: "Work", source: "iCloud", colorHex: "FF8800")],
                             events: [ScheduleEvent(id: "sync", calendarID: "work", calendarTitle: "Work", title: "Demo sync",
-                                                   meeting: meeting, start: now.addingTimeInterval(1_800), end: now.addingTimeInterval(3_600)),
+                                                   meeting: meeting, start: now.addingTimeInterval(1_800 * pace), end: now.addingTimeInterval(3_600 * pace)),
                                      ScheduleEvent(id: "lunch", calendarID: "work", calendarTitle: "Work", title: "Demo lunch",
-                                                   start: now.addingTimeInterval(7_200), end: now.addingTimeInterval(9_000))])
+                                                   start: now.addingTimeInterval(7_200 * pace), end: now.addingTimeInterval(9_000 * pace))])
     }
 
     func load(from start: Date, to end: Date, calendarIDs: [String]?, meetingHosts: [ScheduleMeetingHost]) async throws -> ScheduleData {
@@ -708,7 +712,8 @@ final class PanelActionMenuTests: XCTestCase {
         try await waitUntil("the first refresh") { !model.isLoading }
         XCTAssertEqual(model.selectedEvent?.id, "sync")
         let sync = menu(.schedule, controller.panelActions())
-        XCTAssertEqual(sync.titles, ["Join Meeting", "—", "Refresh", "—", "Settings…"])
+        XCTAssertEqual(sync.titles, ["Join Meeting", "—", "Refresh", "Hide Event Titles", "—", "Settings…"])
+        XCTAssertEqual(sync.item(titled: "Hide Event Titles").flatMap(PanelActionMenu.keys(of:)), "H")
         XCTAssertEqual(sync.item(titled: "Refresh").flatMap(PanelActionMenu.keys(of:)), "⌘R")
         run("Join Meeting", sync)
         XCTAssertEqual(opened.map(\.host), ["meet.google.com"])

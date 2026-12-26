@@ -6,7 +6,7 @@ struct ScheduleRSVPBadge: View {
     var compact = false
 
     var body: some View {
-        Label(response.title, systemImage: response == .accepted ? "checkmark.circle.fill" : "questionmark.circle")
+        Label(response.title, systemImage: response.symbol)
             .labelStyle(ScheduleRSVPLabelStyle(compact: compact))
             .foregroundStyle(Color.tingMuted)
             .fixedSize()
@@ -22,6 +22,17 @@ private struct ScheduleRSVPLabelStyle: LabelStyle {
         HStack(spacing: 3) {
             configuration.icon
             if !compact { configuration.title }
+        }
+    }
+}
+
+extension ScheduleRSVP {
+    var symbol: String {
+        switch self {
+        case .accepted: "checkmark.circle.fill"
+        case .tentative: "questionmark.circle"
+        case .pending: "clock"
+        case .declined: "xmark.circle"
         }
     }
 }

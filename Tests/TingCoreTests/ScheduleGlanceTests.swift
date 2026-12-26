@@ -131,4 +131,19 @@ struct ScheduleGlanceTests {
         #expect(ScheduleGlance(events: [trueConfEvent], now: now).join?.nativeAppURL ==
             ScheduleMeetingPlatform.trueConf.appURL(for: trueConfURL))
     }
+
+    @Test func everyStatusKeepsTheFilterAndTheBusyRules() {
+        func invited(_ rsvp: ScheduleRSVP?) -> ScheduleEvent {
+            ScheduleEvent(id: "invited", calendarID: "work", calendarTitle: "Work", title: "Invited", start: now.addingTimeInterval(-60),
+                          end: now.addingTimeInterval(600), rsvp: rsvp, isDeclined: rsvp == .declined)
+        }
+        for status in ScheduleRSVP.allCases.map(Optional.some) + [nil] {
+            // Only `isDeclined` takes an event out of selecta; a pending one stays, as before it had a badge.
+            #expect((ScheduleGlance(events: [invited(status)], now: now).current == nil) == (status == .declined))
+            // Free or busy comes from the event's availability alone.
+            let availability = SchedulePlanner.availability(events: [invited(status)], now: now, calendar: Calendar(identifier: .gregorian))
+            #expect(availability == .busy(invited(status)))
+        }
+        #expect(ScheduleRSVP.allCases.map(\.title) == ["Accepted", "Tentative", "Pending", "Declined"])
+    }
 }

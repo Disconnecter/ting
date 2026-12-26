@@ -234,11 +234,11 @@ final class PanelFooterTests: XCTestCase {
         let spy = Spy()
         let model = ScheduleModel(service: MockScheduleService(startedAt: Date(timeIntervalSince1970: 43_200)))
         let actions = ScheduleView.actions(model: model, onJoinSelected: spy.record("join"), onRefresh: spy.record("refresh"),
-                                           onClose: spy.record("close"))
+                                           onClose: spy.record("close"), perform: { spy.log.append("\($0)") })
         XCTAssertEqual(texts(actions.footerCommands), ["↩ join", "esc close"])
-        XCTAssertEqual(texts(every(actions)), ["↩ join", "⌘R refresh", "esc close"])
+        XCTAssertEqual(texts(every(actions)), ["↩ join", "⌘R refresh", "H hide titles", "esc close"])
         assertFooterStyle(every(actions))
-        assertEachCallsOnce(every(actions), spy, ["join", "refresh", "close"])
+        assertEachCallsOnce(every(actions), spy, ["join", "refresh", "toggleTitles", "close"])
         assertEachCallsOnce(ScheduleView.footerCommands(model: model, onJoinSelected: spy.record("join"), onRefresh: spy.record("refresh"),
                                                         onClose: spy.record("close")), spy, ["join", "close"])
     }
