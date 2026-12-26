@@ -31,11 +31,11 @@
     {
       "id": "swap-layout",
       "title": "Swap EN ↔ RU Letters",
-      "description": "Swap English and Russian letters by keyboard position (ghbdtn ↔ привет). Keep case, punctuation and letters on symbol keys unchanged.",
+      "description": "Swap English and Russian keyboard layouts in selected text (k.,jdm ↔ любовь). Mixed text swaps letters only. Ё and ё stay unchanged. EN → RU converts commas and periods to б and ю, so a second run may not restore punctuation.",
       "dataAccess": "Reads selected text and pastes the result back into the front app. No network requests.",
       "requirements": "Accessibility permission, an editable selection, and python3 (Xcode Command Line Tools).",
       "minimumTingVersion": "0.7.28",
-      "sha256": "3ffccd0a4e3684391bf11e66dc3cf34b20356af4b2fbbe8a487a947164f15ade"
+      "sha256": "4d9f7d0acd749621f5efc547191ea807d9e79c92017e06e69459918d40dd1278"
     },
     {
       "id": "copy-page-link",

@@ -17,7 +17,7 @@ not `main`. Gallery changes reach the app with the next Ting release.
 | [Format JSON](format-json.yaml) | Format clipboard JSON and sort object keys. |
 | [Count Words](count-text.yaml) | Count words, characters, and newlines in clipboard text. |
 | [Sort Selected Lines](sort-selection.yaml) | Sort text in place in the front app. |
-| [Swap EN ↔ RU Letters](swap-layout.yaml) | Swap selected letters by keyboard position: `ghbdtn` ↔ `привет`, `руддщ` ↔ `hello`. |
+| [Swap EN ↔ RU Letters](swap-layout.yaml) | [Fix text typed in the wrong keyboard layout](#swap-en--ru-letters): `k.,jdm` ↔ `любовь`, `'nj` ↔ `это`. |
 | [Copy Page Link](copy-page-link.yaml) | Copy the front browser tab as a Markdown link. |
 | [Finder Checksum](finder-checksum.yaml) | Show SHA-256 checksums for files selected in Finder. |
 | [Change Case](change-case.yaml) | Convert clipboard text to upper, lower, or title case. |
@@ -32,6 +32,16 @@ not `main`. Gallery changes reach the app with the next Ting release.
 See [`catalog.json`](catalog.json) for what each tool reads or writes, any network
 use, and what permissions or tools it needs. Curated by Ting means reviewed for
 listing, not automatically approved to run. Local files are never overwritten.
+
+## Swap EN ↔ RU Letters
+
+The selection sets the direction. English-only or Russian-only text uses the symbol keys
+for `х ъ ж э б ю` and their uppercase forms. With both alphabets selected, only keys
+that produce letters in both layouts swap (`ghbdtn, руддщ!` → `привет, hello!`).
+`ё` and `Ё` stay unchanged because their key varies between Russian layouts.
+
+EN → RU turns even real commas and periods into `б` and `ю` (`ghbdtn,` → `приветб`).
+Running twice may not restore punctuation: `привет,` → `ghbdtn,` → `приветб`.
 
 ## Propose a listing
 
