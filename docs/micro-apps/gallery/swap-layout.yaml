@@ -1,0 +1,18 @@
+format: ting.microapp/2
+name: Swap EN ↔ RU letters
+description: Swap selected English and Russian letters by keyboard position.
+
+context: [selection]
+input: none
+steps:
+  - python: |
+      import sys
+
+      en = 'qwertyuiopasdfghjklzxcvbnm'
+      ru = 'йцукенгшщзфывапролдячсмить'
+      pairs = str.maketrans(en + ru + en.upper() + ru.upper(),
+                            ru + en + ru.upper() + en.upper())
+      sys.stdout.write(sys.stdin.read().translate(pairs))
+    stdin: ${context.selection.text}
+output:
+  to: [app]

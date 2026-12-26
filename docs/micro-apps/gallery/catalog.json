@@ -29,6 +29,15 @@
       "sha256": "8da4f90a56d4ed9368aeccb166629d69c8c7eb0d644da28d9f206ed4ba9af98a"
     },
     {
+      "id": "swap-layout",
+      "title": "Swap EN ↔ RU Letters",
+      "description": "Swap English and Russian letters by keyboard position (ghbdtn ↔ привет). Keep case, punctuation and letters on symbol keys unchanged.",
+      "dataAccess": "Reads selected text and pastes the result back into the front app. No network requests.",
+      "requirements": "Accessibility permission, an editable selection, and python3 (Xcode Command Line Tools).",
+      "minimumTingVersion": "0.7.28",
+      "sha256": "3ffccd0a4e3684391bf11e66dc3cf34b20356af4b2fbbe8a487a947164f15ade"
+    },
+    {
       "id": "copy-page-link",
       "title": "Copy Page Link",
       "description": "Copy the front browser tab as a Markdown link.",

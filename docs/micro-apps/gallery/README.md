@@ -17,6 +17,7 @@ not `main`. Gallery changes reach the app with the next Ting release.
 | [Format JSON](format-json.yaml) | Format clipboard JSON and sort object keys. |
 | [Count Words](count-text.yaml) | Count words, characters, and newlines in clipboard text. |
 | [Sort Selected Lines](sort-selection.yaml) | Sort text in place in the front app. |
+| [Swap EN ↔ RU Letters](swap-layout.yaml) | Swap selected letters by keyboard position: `ghbdtn` ↔ `привет`, `руддщ` ↔ `hello`. |
 | [Copy Page Link](copy-page-link.yaml) | Copy the front browser tab as a Markdown link. |
 | [Finder Checksum](finder-checksum.yaml) | Show SHA-256 checksums for files selected in Finder. |
 | [Change Case](change-case.yaml) | Convert clipboard text to upper, lower, or title case. |
