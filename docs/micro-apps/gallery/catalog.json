@@ -30,12 +30,12 @@
     },
     {
       "id": "swap-layout",
-      "title": "Swap EN ↔ RU Letters",
-      "description": "Swap English and Russian keyboard layouts in selected text (k.,jdm ↔ любовь). Mixed text swaps letters only. Ё and ё stay unchanged. EN → RU converts commas and periods to б and ю, so a second run may not restore punctuation.",
-      "dataAccess": "Reads selected text and pastes the result back into the front app. No network requests.",
-      "requirements": "Accessibility permission, an editable selection, and python3 (Xcode Command Line Tools).",
-      "minimumTingVersion": "0.7.28",
-      "sha256": "4d9f7d0acd749621f5efc547191ea807d9e79c92017e06e69459918d40dd1278"
+      "title": "Swap Keyboard Layouts",
+      "description": "Fix text typed in the wrong layout (English ↔ Russian: k.,jdm ↔ любовь). Mixed text swaps letters only. EN → RU converts commas and periods to б and ю, so running twice may not restore punctuation.",
+      "dataAccess": "Reads enabled macOS keyboard layouts and selected text. Pastes the result into the front app without switching input sources. No network requests.",
+      "requirements": "Accessibility, editable text, Xcode or Command Line Tools, and two enabled keyboard layouts with distinct letters. If more are enabled, set both IDs in the YAML.",
+      "minimumTingVersion": "0.8.0",
+      "sha256": "a777f510a3253bbcf4177883b7659d453304381405025b1bdc87e65b86ac4572"
     },
     {
       "id": "copy-page-link",

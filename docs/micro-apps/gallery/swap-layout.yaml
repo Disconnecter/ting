@@ -1,32 +1,117 @@
 format: ting.microapp/2
-name: Swap EN ↔ RU letters
-description: EN → RU maps , . to б ю. Two runs may alter punctuation. Keeps ё.
-
+name: Swap Keyboard Layouts
+description: Swap selected text by key position. Punctuation may become letters.
 context: [selection]
 input: none
+timeout: 60
 steps:
-  - python: |
-      import sys
+  - swift: |
+      import Carbon
+      import Foundation
 
-      en = 'qwertyuiopasdfghjklzxcvbnm'
-      ru = 'йцукенгшщзфывапролдячсмить'
-      en += en.upper()
-      ru += ru.upper()
-      symbols = "[];',.{}:\"<>"
-      extra = 'хъжэбюХЪЖЭБЮ'
+      // Same slot in each layout = same physical key and Shift state.
+      // Omit Option layers: they can add letters from another alphabet.
+      typealias Layout = [Character?]
 
-      text = sys.stdin.read()
-      chars = set(text)
-      has_en = not chars.isdisjoint(en)
-      has_ru = not chars.isdisjoint(ru + extra + 'ёЁ')
+      func readLayout(_ data: CFData) -> Layout {
+          guard let bytes = CFDataGetBytePtr(data) else { return [] }
+          let layout = UnsafeRawPointer(bytes)
+              .assumingMemoryBound(to: UCKeyboardLayout.self)
+          let keyboard = UInt32(LMGetKbdType())
+          var keys: Layout = []
+          for modifiers: UInt32 in [0, 2] {
+              for code in UInt16(0)...50 {
+                  var dead: UInt32 = 0
+                  var count = 0
+                  var buffer = [UniChar](repeating: 0, count: 4)
+                  let status = UCKeyTranslate(
+                      layout, code, UInt16(kUCKeyActionDisplay), modifiers,
+                      keyboard, OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                      &dead, buffer.count, &count, &buffer)
+                  let text = String(decoding: buffer.prefix(count),
+                                    as: UTF16.self)
+                  if status == noErr, text.count == 1, let c = text.first,
+                     !c.isWhitespace,
+                     !c.unicodeScalars.contains(where: {
+                         $0.properties.generalCategory == .control
+                     }) {
+                      keys.append(c)
+                  } else {
+                      keys.append(nil)
+                  }
+              }
+          }
+          return keys
+      }
 
-      # Only swap symbol keys when one alphabet sets the direction.
-      table = str.maketrans(en + ru, ru + en)
-      if has_en and not has_ru:
-          table.update(str.maketrans(symbols, extra))
-      elif has_ru and not has_en:
-          table.update(str.maketrans(extra, symbols))
-      sys.stdout.write(text.translate(table))
+      func enabledLayouts() -> [String: Layout] {
+          let filter = [
+              kTISPropertyInputSourceCategory as String:
+                  kTISCategoryKeyboardInputSource as String,
+              kTISPropertyInputSourceIsSelectCapable as String: true
+          ] as CFDictionary
+          guard let sources = TISCreateInputSourceList(filter, false)?
+              .takeRetainedValue() as? [TISInputSource] else { return [:] }
+          var result: [String: Layout] = [:]
+          for source in sources {
+              guard let name = TISGetInputSourceProperty(
+                  source, kTISPropertyInputSourceID),
+                  let ptr = TISGetInputSourceProperty(
+                      source, kTISPropertyUnicodeKeyLayoutData)
+              else { continue }
+              let id = Unmanaged<CFString>.fromOpaque(name)
+                  .takeUnretainedValue() as String
+              let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue()
+              let keys = readLayout(data)
+              if keys.contains(where: { $0?.isLetter == true }) {
+                  result[id] = keys
+              }
+          }
+          return result
+      }
+
+      func swap(_ text: String, _ a: Layout, _ b: Layout) -> String {
+          // Only letters unique to one layout establish direction.
+          let letters = Set(text.filter(\.isLetter))
+          let left = Set(a.compactMap { $0 })
+          let right = Set(b.compactMap { $0 })
+          let fromA = !letters.isDisjoint(with: left.subtracting(right))
+          let fromB = !letters.isDisjoint(with: right.subtracting(left))
+          guard fromA || fromB else { return text }
+
+          var table: [Character: Character] = [:]
+          for (x, y) in zip(a, b) {
+              guard let x, let y, x.isLetter || y.isLetter else { continue }
+              // Mixed selections swap only unambiguous letter pairs.
+              if fromA && fromB {
+                  guard x.isLetter, y.isLetter, !right.contains(x),
+                        !left.contains(y) else { continue }
+              }
+              if fromA && table[x] == nil { table[x] = y }
+              if fromB && table[y] == nil { table[y] = x }
+          }
+          return String(text.map { table[$0] ?? $0 })
+      }
+
+      let layouts = enabledLayouts()
+      let env = ProcessInfo.processInfo.environment
+      let ids = [env["SWAP_LAYOUT_A"], env["SWAP_LAYOUT_B"]].compactMap { $0 }
+      let pair = ids.isEmpty ? layouts.keys.sorted() : ids
+      guard pair.count == 2, pair[0] != pair[1],
+            let a = layouts[pair[0]], let b = layouts[pair[1]] else {
+          let available = layouts.keys.sorted().joined(separator: ", ")
+          let message = "Choose two enabled layouts in the YAML env block "
+              + "(SWAP_LAYOUT_A and SWAP_LAYOUT_B). Available: \(available)\n"
+          FileHandle.standardError.write(Data(message.utf8))
+          exit(1)
+      }
+      let data = FileHandle.standardInput.readDataToEndOfFile()
+      let text = String(decoding: data, as: UTF8.self)
+      FileHandle.standardOutput.write(Data(swap(text, a, b).utf8))
     stdin: ${context.selection.text}
+    # With more than two enabled layouts, uncomment and set both IDs.
+    # env:
+    #   SWAP_LAYOUT_A: com.apple.keylayout.ABC
+    #   SWAP_LAYOUT_B: com.apple.keylayout.Russian
 output:
   to: [app]

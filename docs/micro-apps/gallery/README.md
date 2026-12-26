@@ -17,7 +17,7 @@ not `main`. Gallery changes reach the app with the next Ting release.
 | [Format JSON](format-json.yaml) | Format clipboard JSON and sort object keys. |
 | [Count Words](count-text.yaml) | Count words, characters, and newlines in clipboard text. |
 | [Sort Selected Lines](sort-selection.yaml) | Sort text in place in the front app. |
-| [Swap EN ↔ RU Letters](swap-layout.yaml) | [Fix text typed in the wrong keyboard layout](#swap-en--ru-letters): `k.,jdm` ↔ `любовь`, `'nj` ↔ `это`. |
+| [Swap Keyboard Layouts](swap-layout.yaml) | [Fix selected text typed in the wrong layout](#swap-keyboard-layouts): `k.,jdm` ↔ `любовь`, `ghbdsn` ↔ `привіт`. |
 | [Copy Page Link](copy-page-link.yaml) | Copy the front browser tab as a Markdown link. |
 | [Finder Checksum](finder-checksum.yaml) | Show SHA-256 checksums for files selected in Finder. |
 | [Change Case](change-case.yaml) | Convert clipboard text to upper, lower, or title case. |
@@ -33,15 +33,28 @@ See [`catalog.json`](catalog.json) for what each tool reads or writes, any netwo
 use, and what permissions or tools it needs. Curated by Ting means reviewed for
 listing, not automatically approved to run. Local files are never overwritten.
 
-## Swap EN ↔ RU Letters
+## Swap Keyboard Layouts
 
-The selection sets the direction. English-only or Russian-only text uses the symbol keys
-for `х ъ ж э б ю` and their uppercase forms. With both alphabets selected, only keys
-that produce letters in both layouts swap (`ghbdtn, руддщ!` → `привет, hello!`).
-`ё` and `Ё` stay unchanged because their key varies between Russian layouts.
+Select text in an editor and run the micro-app. It uses the unmodified and Shift keys
+of two enabled macOS layouts, including the actual key for `ё` on Russian layouts.
+It replaces the selection without switching your input source. The first run needs
+Xcode or Command Line Tools to compile the [Swift step](../FORMAT.md#swift-experimental).
 
-EN → RU turns even real commas and periods into `б` and `ю` (`ghbdtn,` → `приветб`).
-Running twice may not restore punctuation: `привет,` → `ghbdtn,` → `приветб`.
+With exactly two enabled keyboard layouts, no setup is needed. With more, the first
+run lists their IDs instead of guessing. Uncomment the `env` block at the end of the
+installed YAML and set both IDs, for example:
+
+```yaml
+    env:
+      SWAP_LAYOUT_A: com.apple.keylayout.ABC
+      SWAP_LAYOUT_B: com.apple.keylayout.Russian
+```
+
+Letters unique to each layout set the direction. If none are present, the text stays
+unchanged. Mixed selections swap only unambiguous letter pairs (`ghbdtn, руддщ!` →
+`привет, hello!`). With English alone, even real commas and periods become `б` and
+`ю` on Russian layouts. Running twice may not restore punctuation: `привет,` →
+`ghbdtn,` → `приветб`.
 
 ## Propose a listing
 
